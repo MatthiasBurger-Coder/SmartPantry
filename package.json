@@ -10,6 +10,7 @@
     "backend": "node scripts/dev.mjs backend",
     "admin": "node scripts/dev.mjs admin",
     "mobile": "npm start -w @smartpantry/mobile",
+    "mobile:wsl": "node scripts/dev.mjs metro",
     "bridge:check": "node.exe scripts/windows-bridge.mjs --check",
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test:node && npm run test:web && npm run test:shared && npm run test:android && npm run test:architecture",

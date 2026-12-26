@@ -14,7 +14,7 @@ Voraussetzungen sind Node.js 24.19 mit npm 11 und Docker mit Compose. Java 25 LT
 | --- | --- | --- |
 | `npm run backend` | [Spring Boot](apps/backend) mit PostgreSQL 18 und Mailpit | [Serverstatus](http://127.0.0.1:28080/api/health) · [Testpostfach](http://127.0.0.1:28025/) |
 | `npm run admin` | [React-Administration](apps/admin) für den PC | [localhost:25173](http://localhost:25173) |
-| `npm run mobile` | [Android-App mit Expo](docs/android.md) | Metro auf localhost, standardmäßig Port 8081 |
+| `npm run mobile` | [Android-App mit Expo](docs/android.md) | Metro auf localhost, standardmäßig Port 8081. Für den Windows-Emulator aus WSL `npm run mobile:wsl` verwenden. |
 
 Beim ersten Start lädt der Gradle Wrapper die Abhängigkeiten herunter. In der Administration nach dem Serverstart „Erneut prüfen“ wählen. Die Android-Demo zeigt zuerst einen Fehler und bei Wiederholung „Server bereit“. [APK, Emulator und ADB einrichten](docs/android.md).
 
