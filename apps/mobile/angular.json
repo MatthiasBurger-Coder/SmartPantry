@@ -1,0 +1,37 @@
+{
+  "$schema": "../../node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "cli": { "analytics": false },
+  "projects": {
+    "mobile": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts",
+            "index": "src/index.html",
+            "tsConfig": "tsconfig.json",
+            "styles": ["src/style.css"],
+            "assets": [{ "glob": "**/*", "input": "public" }],
+            "outputPath": "dist/mobile"
+          },
+          "configurations": {
+            "production": { "serviceWorker": "ngsw-config.json" },
+            "development": { "optimization": false, "sourceMap": true }
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": {
+            "buildTarget": "mobile:build:development",
+            "proxyConfig": "proxy.json"
+          }
+        }
+      }
+    }
+  }
+}

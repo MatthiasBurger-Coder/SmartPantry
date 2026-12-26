@@ -4,7 +4,39 @@
 
 SmartPantry soll diese Fragen für einen gemeinsamen Haushalt beantworten. Die App verbindet eine Einkaufsliste auf zwei Handys mit bestätigten Kassenbons, dem aktuellen Vorrat und regionalen Wochenangeboten. Sie soll erklären, wann sich ein Vorratskauf lohnt, wann eine kleine Menge genügt und wann der Haushalt besser wartet.
 
-**Projektstand** — Dieses Repository enthält das Konzept. Die folgenden Funktionen sind geplant. Die Anwendung und der separat entwickelte React-Prototyp für den PC sind hier noch nicht enthalten.
+**Projektstand** — Das Monorepo enthält ein lauffähiges Entwicklungsgerüst. Die Administration und der Handy-Client prüfen die Verbindung zum Backend. Die unten beschriebenen Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC ist weiterhin außerhalb dieses Repositories.
+
+## Lokal entwickeln
+
+Voraussetzungen sind Node.js 24.19 mit npm 11 und Docker mit Compose. Java 21 und Maven laufen im Container. Im Projektordner einmal `npm ci` ausführen und danach die gewünschten Dienste jeweils in einem eigenen Terminal starten.
+
+| Befehl | Anwendung | Lokale Adresse |
+| --- | --- | --- |
+| `npm run backend` | [Spring Boot](apps/backend) mit PostgreSQL 18 | [Serverstatus](http://127.0.0.1:8080/api/health) |
+| `npm run admin` | [React-Administration](apps/admin) für den PC | [localhost:5173](http://localhost:5173) |
+| `npm run mobile` | [Angular-PWA](apps/mobile) für das Handy | [localhost:4200](http://localhost:4200) |
+
+Beim ersten Start lädt Maven Abhängigkeiten herunter. Sobald der Server bereit ist, zeigen beide Oberflächen nach „Erneut prüfen“ den Status „Server bereit“. Für einen Test auf einem Android-Handy mit eingerichtetem USB-Debugging leitet `adb reverse tcp:4200 tcp:4200` den Port zum Entwicklungsrechner weiter. Anschließend auf dem Handy `http://localhost:4200` öffnen. Der Service Worker ist nur im Produktionsbuild aktiv.
+
+### Aufteilung und Schnittstellen
+
+- Die beiden Oberflächen und der [gemeinsame API-Client](packages/api) bilden npm-Workspaces mit einer Lockdatei. Beide Entwicklungsserver leiten `/api` an Spring Boot weiter. Der Client prüft bei `GET /api/health` den HTTP-Erfolg und das JSON-Feld `status` auf `UP`. Bei einem Ausfall oder nach fünf Sekunden ohne Antwort lässt sich die Prüfung wiederholen.
+- Das Backend hat einen eigenen Maven-Build und alleinigen Zugriff auf PostgreSQL. Die künftige Fachlogik für Einkauf, Vorrat und Empfehlungen bleibt unabhängig von Spring, HTTP, Datenbank und Benutzeroberflächen. Adapter übernehmen die Anbindung.
+- Die [Compose-Konfiguration](compose.yaml) ist für die lokale Entwicklung ausgelegt. Nur der Backend-Port wird auf dem Loopback-Interface veröffentlicht. PostgreSQL nutzt ein persistentes Volume. Ein eigenes `DB_PASSWORD` lässt sich vor der ersten Initialisierung in einer lokalen `.env` setzen. Für die Entwicklung nur synthetische Daten verwenden.
+
+### Prüfen und verwalten
+
+| Befehl | Wirkung |
+| --- | --- |
+| `npm run verify` | API-Client testen, beide Oberflächen bauen und das Backend mit H2 testen und paketieren. Docker muss laufen, PostgreSQL kann gestoppt bleiben. |
+| `npm run build` | Beide Webanwendungen nach `apps/admin/dist` und `apps/mobile/dist/mobile/browser` bauen |
+| `docker compose ps` | Zustand der lokalen Dienste anzeigen |
+| `docker compose logs -f backend` | Serverprotokoll verfolgen |
+| `docker compose restart backend` | Backend nach Java-Änderungen neu kompilieren und starten |
+| `docker compose exec db psql -U smartpantry -d smartpantry` | Lokale Datenbankkonsole öffnen |
+| `docker compose down` | Server und Datenbank entfernen, Daten und Maven-Cache in Volumes behalten |
+
+Die Entwicklungsserver der Oberflächen lassen sich jeweils mit Strg+C stoppen.
 
 ## Beispiel aus dem Alltag
 

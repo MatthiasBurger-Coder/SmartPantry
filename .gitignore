@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.angular/
+target/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.idea/
+*.iml
+.DS_Store

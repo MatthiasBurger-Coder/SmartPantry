@@ -1,0 +1,4 @@
+body { background: #f2f6fa; color: #183659; font: 1.1rem system-ui, sans-serif; }
+main { margin: 12vh auto; padding: 1rem; max-width: 48rem; }
+button { background: #183659; color: white; font: inherit; border: 0; border-radius: .4rem; padding: .8rem 1.5rem; cursor: pointer; }
+button:disabled { opacity: .6; cursor: wait; }
