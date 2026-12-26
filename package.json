@@ -3,9 +3,10 @@
   "private": true,
   "workspaces": ["apps/admin", "apps/mobile", "packages/*"],
   "scripts": {
-    "backend": "docker compose up backend",
-    "admin": "npm start -w @smartpantry/admin",
-    "mobile": "npm start -w @smartpantry/mobile",
+    "backend": "node scripts/dev.mjs backend",
+    "admin": "node scripts/dev.mjs admin",
+    "mobile": "node scripts/dev.mjs mobile",
+    "bridge:check": "node.exe scripts/windows-bridge.mjs --check",
     "build": "npm run build --workspaces --if-present",
     "test": "node --test packages/api/*.test.js",
     "verify": "npm test && npm run build && docker compose run --rm --no-deps backend ./gradlew --no-daemon build"

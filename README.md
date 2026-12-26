@@ -18,6 +18,22 @@ Voraussetzungen sind Node.js 24.19 mit npm 11 und Docker mit Compose. Java 25 LT
 
 Beim ersten Start lädt der Gradle Wrapper Gradle und die Abhängigkeiten herunter. Sobald der Server bereit ist, zeigen beide Oberflächen nach „Erneut prüfen“ den Status „Server bereit“. Für einen Test auf einem Android-Handy mit eingerichtetem USB-Debugging leitet `adb reverse tcp:4200 tcp:4200` den Port zum Entwicklungsrechner weiter. Anschließend auf dem Handy `http://localhost:4200` öffnen. Der Service Worker ist nur im Produktionsbuild aktiv.
 
+### Aus WSL in Windows-Chrome entwickeln
+
+Unter WSL die drei npm-Befehle aus der Tabelle oben verwenden. Der [Startprozess](scripts/dev.mjs) richtet die [Windows-Brücke](scripts/windows-bridge.mjs) bei jedem Start automatisch ein. Dafür muss auch unter Windows Node.js 24.19 oder neuer installiert und aus WSL mit `node.exe --version` erreichbar sein. Eine separate Installation der Brücke ist nicht nötig.
+
+| Dienst | Adresse in Windows-Chrome | Ziel in WSL |
+| --- | --- | --- |
+| Handy-Client | [127.0.0.1:14200](http://127.0.0.1:14200) | 127.0.0.1:4200 |
+| Administration | [127.0.0.1:15173](http://127.0.0.1:15173) | 127.0.0.1:5173 |
+| Backend | [127.0.0.1:18088/api/health](http://127.0.0.1:18088/api/health) | 127.0.0.1:8080 |
+
+Die im Terminal mit `Chrome` markierte Adresse ist reserviert, sobald der Windows-Prozess lauscht. Den Abschluss des jeweiligen Builds abwarten. Mit `npm run bridge:check` aus dem Projektordner alle drei Wege von Windows bis zum Backend prüfen. In PowerShell funktioniert bei Bedarf auch `node scripts/windows-bridge.mjs --check`.
+
+Die Brücke transportiert TCP-Verbindungen einschließlich WebSockets über die Standardstreams des Windows-Prozesses. Beide Enden bleiben an die lokale Loopback-Adresse gebunden. Ein Wechsel der WSL-IP erfordert keine Konfigurationsänderung. Firewall, `netsh`, Autostart und andere Projekte bleiben unverändert. Strg+C beendet die Weiterleitung zusammen mit dem Dienst. Bei einem direkten Start über Docker oder die einzelnen Workspaces entfällt die Brücke.
+
+Bei belegtem Windows-Port zeigt das Terminal `EADDRINUSE`. Den Port prüfen und den betroffenen npm-Befehl nach Freigabe erneut starten. Bei WSL-Startfehlern mit Exitcode 1 versucht die Brücke den Start bis zu zweimal erneut. Bleibt Windows-Interop gestört, zuerst `node.exe --version` aus WSL prüfen. Mit `SMARTPANTRY_BRIDGE=0 npm run admin` lässt sich die Weiterleitung für einen Start deaktivieren. Das funktioniert analog für `mobile` und `backend`.
+
 ### Aufteilung und Schnittstellen
 
 - Die beiden Oberflächen und der [gemeinsame API-Client](packages/api) bilden npm-Workspaces mit einer Lockdatei. Beide Entwicklungsserver leiten `/api` an Spring Boot weiter. Der Client prüft bei `GET /api/health` den HTTP-Erfolg und das JSON-Feld `status` auf `UP`. Bei einem Ausfall oder nach fünf Sekunden ohne Antwort lässt sich die Prüfung wiederholen.
