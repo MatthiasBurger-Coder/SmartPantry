@@ -56,3 +56,51 @@ Referenzen. Der Lifecycle bestimmt den Umfang der Prüfung.
 - Der Auftrag bestimmt die Freigabe für Änderungen und Veröffentlichung.
   Die Workflows erteilen keine zusätzlichen Rechte. Produktentscheidungen
   bei ungelösten Zielkonflikten bleiben beim Auftraggeber.
+
+## Teststrategie und Definition of Done
+
+Ordne jedem geänderten Akzeptanzkriterium einen konkreten Prüffall mit
+erwartetem Ergebnis zu. Wähle die niedrigste Testebene, die den Fehler
+zuverlässig erkennt. Ergänze höhere Ebenen für Risiken an Systemgrenzen.
+Halte die Zuordnung von Kriterium, Risiko, Test und Ergebnis im Ticket
+oder Arbeitsbericht aktuell. Ergänze bei Fehlerkorrekturen einen Regressionstest.
+
+### Zielwerkzeuge
+
+| Prüfung | Angular-PWA und React-Administration | Java-Backend |
+| --- | --- | --- |
+| Unit und Abdeckung | Vitest mit V8 | JUnit 6 Jupiter mit JaCoCo |
+| UI-Komponenten | Angular bzw. React Testing Library mit Vitest | entfällt |
+| Integration | Vitest, Testing Library und MSW | JUnit, MockMvc und Testcontainers mit PostgreSQL 18 |
+| API-Verträge | Client gegen OpenAPI prüfen | Antworten gegen dieselbe Spezifikation prüfen |
+| Architektur | dependency-cruiser für Importgrenzen | ArchUnit für Paketgrenzen und Abhängigkeiten |
+| E2E, visuelle Regression und Barrierefreiheit | Playwright mit toHaveScreenshot() und axe-core | echtes Backend für E2E |
+| Optionale ausführbare BDD-Szenarien | playwright-bdd | Cucumber mit JUnit Platform |
+| Mutation | StrykerJS mit Vitest | PIT mit JUnit-Plugin |
+
+Halte Fachlogik frei von Abhängigkeiten zu Adaptern. Prüfe Datenbankverhalten
+wie konkurrierende Schreibzugriffe und Rollback mit PostgreSQL. Nutze H2
+für Tests ohne produktspezifische Datenbanksemantik. Erhalte bestehende
+Node- und Compose-Tests, solange kein gleichwertiger Ersatz nachgewiesen ist.
+
+### Prüfzeitpunkte und Abschluss
+
+- Lokal und bei jedem Push die betroffenen Unit-, Komponenten- und
+  Architekturtests ausführen.
+- Bei jedem Pull Request zusätzlich Integration, API-Verträge, Barrierefreiheit
+  und kritische E2E-Pfade prüfen. Bei geänderten Fachregeln gezielt
+  Mutationstests und gegebenenfalls BDD-Szenarien ausführen.
+- Nachtläufe und Releaseprüfungen umfassen alle anwendbaren Prüfungen
+  einschließlich vollständiger E2E-, Screenshot-, BDD- und Mutationstests.
+  Prüfe visuelle Abweichungen vor einer Aktualisierung der Referenzbilder.
+- Für Zeilen, Zweige und Mutation Score gelten zunächst Richtwerte von
+  80 %, 75 % und 70 %, für kritische Fachlogik 90 %, 90 % und 85 %.
+  Miss zuerst den Ausgangsstand. Prüfe überlebende Mutanten und begründe
+  Ausnahmen. Verwende erst kalibrierte, bestätigte Grenzen als Merge-Sperre.
+- Prüfe vor dem Einsatz die vorhandenen Skripte und Gradle-Tasks. Die Tabelle
+  beschreibt den Zielzustand. Melde fehlende Werkzeuge und ausgefallene
+  Prüfungen ausdrücklich. Prüfe insbesondere PIT mit Java 25, Gradle und
+  JUnit 6 sowie StrykerJS mit Angular und Vitest vor dem Einsatz als Gate.
+- Melde ein Kriterium erst als geprüft, wenn die zugehörigen Nachweise für
+  den aktuellen Stand vorliegen. Nenne Befehle, Ergebnisse und offene Risiken.
+  Für reine Dokumentationsänderungen gilt die Prüfung aus den Projektregeln.
