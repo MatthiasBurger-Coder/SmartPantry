@@ -13,7 +13,7 @@
     "mobile:wsl": "node scripts/dev.mjs metro",
     "bridge:check": "node.exe scripts/windows-bridge.mjs --check",
     "build": "npm run build --workspaces --if-present",
-    "test": "npm run test:node && npm run test:web && npm run test:shared && npm run test:android && npm run test:architecture",
+    "test": "npm run test:node && npm run test:web && npm run test:shared && npm run test:android && npm run test:architecture && npm run test:logging",
     "verify": "npm test && npm run build && docker compose run --rm --no-deps backend-test ./gradlew --no-daemon build",
     "test:registration": "docker compose -f compose.registration.yaml up --exit-code-from registration",
     "test:mail": "docker compose up -d --wait mailpit && docker compose run --rm backend-test ./gradlew --no-daemon mailpitTest",
@@ -23,15 +23,18 @@
     "test:android": "npm test -w @smartpantry/mobile",
     "test:architecture": "node scripts/architecture.mjs",
     "test:smoke": "playwright test --grep @smoke",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:logging": "tsc -p packages/logging && vitest run packages/logging"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^13.1.0",
     "@playwright/test": "^1.66.1",
+    "@types/react": "^19.3.4",
     "ajv": "^8.21.0",
     "ajv-formats": "^3.0.1",
     "dependency-cruiser": "^18.9.1",
     "json-dup-key-validator": "^1.0.3",
+    "typescript": "~6.0.3",
     "vitest": "^5.1.2"
   }
 }

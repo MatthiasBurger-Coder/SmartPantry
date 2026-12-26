@@ -1,0 +1,12 @@
+{
+  "name": "@smartpantry/logging",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./createLogger.ts",
+    "./react": "./adapters/react.tsx"
+  },
+  "peerDependencies": {
+    "react": "^19.2.0"
+  }
+}

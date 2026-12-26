@@ -1,15 +1,20 @@
 import { statusText } from './status.js';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { isBackendReady, correlatedFetch } from '@smartpantry/api';
+import { isBackendReady } from '@smartpantry/api';
+import { createLogger } from '@smartpantry/logging';
+import { LoggerProvider } from '@smartpantry/logging/react';
 import './style.css';
+
+const telemetry = createLogger('admin');
+if (import.meta.hot) import.meta.hot.dispose(telemetry.dispose);
 
 function Administration() {
   const [ready, setReady] = useState(null);
 
   async function check() {
     setReady(null);
-    setReady(await isBackendReady(correlatedFetch(fetch, () => crypto.randomUUID())));
+    setReady(await isBackendReady(telemetry.request));
   }
 
   useEffect(() => { check(); }, []);
@@ -29,4 +34,6 @@ function Administration() {
   );
 }
 
-createRoot(document.getElementById('root')).render(<Administration />);
+createRoot(document.getElementById('root')).render(
+  <LoggerProvider logger={telemetry.logger}><Administration /></LoggerProvider>
+);

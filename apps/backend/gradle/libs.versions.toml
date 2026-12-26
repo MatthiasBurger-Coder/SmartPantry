@@ -6,6 +6,7 @@ bouncycastle = "1.87"
 archunit = "1.4.1"
 
 [libraries]
+aspectj = { module = "org.aspectj:aspectjweaver" }
 json-schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "json-schema-validator" }
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 security-crypto = { module = "org.springframework.security:spring-security-crypto" }

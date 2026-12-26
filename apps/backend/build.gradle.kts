@@ -18,6 +18,7 @@ repositories {
 dependencies {
     implementation(platform(libs.spring.boot.bom))
     implementation(libs.spring.boot.webmvc)
+    implementation(libs.aspectj)
     implementation(libs.spring.boot.actuator)
     implementation(libs.spring.boot.jdbc)
     implementation(libs.spring.boot.mail)
