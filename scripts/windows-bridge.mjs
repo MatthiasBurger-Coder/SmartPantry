@@ -72,14 +72,17 @@ export function startBridge(service, retries = 2) {
   }
 
   function launch(path) {
-    child = spawn('node.exe', [path, service], { stdio: ['pipe', 'pipe', 'inherit'] });
-    child.once('error', error => { if (!stopped) warn(error.message); });
-    child.once('close', code => {
+    const current = spawn('node.exe', [path, service], { stdio: ['pipe', 'pipe', 'inherit'] });
+    child = current;
+    current.once('error', error => { if (!stopped) warn(error.message); });
+    current.once('close', (code, signal) => {
       session?.destroy();
       session = undefined;
       child = undefined;
       if (stopped || code < 0) return;
-      if (code === listenerError) {
+      if (code === null) {
+        warn(`Windows-Node durch Signal ${signal} beendet`);
+      } else if (code === listenerError) {
         warn(`Windows-Port ${windowsPort} nicht verfügbar, kein erneuter Start`);
       } else if (code === 1 && retries > 0) {
         retries--;
@@ -91,9 +94,9 @@ export function startBridge(service, retries = 2) {
     });
     // Erst nach dem HTTP/2-Verbindungsaufbau der Gegenseite schreiben.
     // Bei Startfehlern kann stdin bereits beim spawn-Ereignis geschlossen sein.
-    child.stdout.once('readable', () => {
-      if (stopped || !child.stdout.readableLength || !child.stdin.writable) return;
-      const pipe = Duplex.from({ readable: child.stdout, writable: child.stdin });
+    current.stdout.once('readable', () => {
+      if (stopped || current !== child || !current.stdout.readableLength || !current.stdin.writable) return;
+      const pipe = Duplex.from({ readable: current.stdout, writable: current.stdin });
       session = performServerHandshake(pipe);
       session.on('error', error => { if (!stopped) warn(error.message); });
       session.on('stream', stream => {

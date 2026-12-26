@@ -32,7 +32,7 @@ test('Healthcheck unterscheidet HTML, HTTP-Fehler und Backend-Status', async () 
 });
 
 // Linux-Test ohne Windows-Installation oder belegte Entwicklungsports.
-test('stop bricht den geplanten Neustart ab und Portkonflikte starten nie neu', {
+test('Kein Neustart nach stop, Portkonflikt oder Signal', {
   skip: process.platform !== 'linux', timeout: 8000
 }, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'smartpantry-'));
@@ -45,16 +45,19 @@ test('stop bricht den geplanten Neustart ab und Portkonflikte starten nie neu', 
   const stub = (name, body) => writeFileSync(join(dir, name), '#!/bin/sh\n' + body, { mode: 0o700 });
   stub('wslpath', 'echo bridge.mjs');
   const log = t.mock.method(console, 'error', () => {});
-  for (const code of [1, 2]) {
-    stub('node.exe', 'exit ' + code);
+  for (const [command, text] of [
+    ['exit 1', 'Neuer Versuch'],
+    ['exit 2', 'Windows-Port 15173'],
+    ['kill -TERM $$', 'Signal SIGTERM']
+  ]) {
+    stub('node.exe', command);
     const bridge = startBridge('admin');
     t.after(bridge.stop);
-    const text = code === 1 ? 'Neuer Versuch' : 'Windows-Port 15173';
     for (let i = 0; i < 100 && !log.mock.calls.some(c => c.arguments[0].includes(text)); i++) {
       await delay(10);
     }
     assert.ok(log.mock.calls.some(c => c.arguments[0].includes(text)));
-    if (code === 1) bridge.stop();
+    if (command === 'exit 1') bridge.stop();
   }
   const count = log.mock.callCount();
   await delay(2150);
