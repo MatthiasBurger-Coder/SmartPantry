@@ -1,11 +1,20 @@
 import { spawn, execFileSync } from 'node:child_process';
+import { Console } from 'node:console';
 import { connect as http2Connect, performServerHandshake } from 'node:http2';
 import { connect, createServer } from 'node:net';
+import { resolve } from 'node:path';
 import { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 const ports = { mobile: [14200, 4200], admin: [15173, 5173], backend: [18088, 8080] };
 const host = '127.0.0.1';
+const script = fileURLToPath(import.meta.url);
+const listenerError = 2;
+
+function servicePorts(service) {
+  if (!Object.hasOwn(ports, service)) throw new Error(`Unbekannter Dienst: ${service}`);
+  return ports[service];
+}
 
 function relay(left, right) {
   left.on('error', () => left.destroy());
@@ -15,66 +24,112 @@ function relay(left, right) {
   left.pipe(right).pipe(left);
 }
 
-// HTTP/2 transportiert unabhängige TCP-Verbindungen ueber die WSL-Standardstreams.
-// Die eigentlichen HTTP- und WebSocket-Daten bleiben unverändert.
-function listenOnWindows(windowsPort, linuxPort) {
-  const pipe = Duplex.from({ readable: process.stdin, writable: process.stdout });
-  const session = http2Connect('http://localhost', { createConnection: () => pipe });
-  session.on('close', () => process.exit());
-  session.on('error', error => { console.error(error.message); process.exit(1); });
-  const listener = createServer(socket => {
+export function openTunnel(session, socket) {
+  if (session.closed || session.destroyed) {
+    socket.destroy();
+    return;
+  }
+  try {
     const stream = session.request({ ':method': 'CONNECT', ':authority': 'localhost' });
     relay(socket, stream);
-  });
+  } catch (error) {
+    socket.destroy();
+    console.error('CONNECT fehlgeschlagen:', error.message);
+  }
+}
+
+// HTTP/2 transportiert unabhängige TCP-Verbindungen über die WSL-Standardstreams.
+function listenOnWindows(windowsPort, linuxPort) {
+  // stdout gehört ausschließlich dem Protokoll, auch console.log muss nach stderr.
+  globalThis.console = new Console(process.stderr, process.stderr);
+  const listener = createServer();
   listener.on('error', error => {
     console.error(`Windows-Port ${windowsPort}: ${error.message}`);
-    process.exit(2);
+    process.exit(listenerError);
   });
-  listener.listen(windowsPort, host, () => console.error(`Chrome: http://${host}:${windowsPort} -> WSL :${linuxPort}`));
+  listener.listen(windowsPort, host, () => {
+    const pipe = Duplex.from({ readable: process.stdin, writable: process.stdout });
+    const session = http2Connect('http://localhost', { createConnection: () => pipe });
+    session.on('close', () => process.exit());
+    session.on('error', error => { console.error(error.message); process.exit(1); });
+    listener.on('connection', socket => openTunnel(session, socket));
+    console.error(`Chrome: http://${host}:${windowsPort} -> WSL :${linuxPort}`);
+  });
 }
 
 export function startBridge(service, retries = 2) {
-  const [, linuxPort] = ports[service];
+  const [windowsPort, linuxPort] = servicePorts(service);
   const warn = message => console.error(`Windows-Brücke für ${service} inaktiv: ${message}`);
-  let path;
+  let child, session, timer;
+  let stopped = false;
+
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(timer);
+    session?.destroy();
+    child?.kill();
+  }
+
+  function launch(path) {
+    child = spawn('node.exe', [path, service], { stdio: ['pipe', 'pipe', 'inherit'] });
+    child.once('error', error => { if (!stopped) warn(error.message); });
+    child.once('close', code => {
+      session?.destroy();
+      session = undefined;
+      child = undefined;
+      if (stopped || code < 0) return;
+      if (code === listenerError) {
+        warn(`Windows-Port ${windowsPort} nicht verfügbar, kein erneuter Start`);
+      } else if (code === 1 && retries > 0) {
+        retries--;
+        warn('Neuer Versuch in zwei Sekunden');
+        timer = setTimeout(launch, 2000, path);
+      } else {
+        warn(`Windows-Node beendet (Code ${code})`);
+      }
+    });
+    // Erst nach dem HTTP/2-Verbindungsaufbau der Gegenseite schreiben.
+    // Bei Startfehlern kann stdin bereits beim spawn-Ereignis geschlossen sein.
+    child.stdout.once('readable', () => {
+      if (stopped || !child.stdout.readableLength || !child.stdin.writable) return;
+      const pipe = Duplex.from({ readable: child.stdout, writable: child.stdin });
+      session = performServerHandshake(pipe);
+      session.on('error', error => { if (!stopped) warn(error.message); });
+      session.on('stream', stream => {
+        stream.respond({ ':status': 200 });
+        relay(stream, connect(linuxPort, host));
+      });
+    });
+  }
+
   try {
-    path = execFileSync('wslpath', ['-w', fileURLToPath(import.meta.url)], { encoding: 'utf8' }).trim();
+    launch(execFileSync('wslpath', ['-w', script], { encoding: 'utf8' }).trim());
   } catch (error) {
     warn(error.message);
-    return;
   }
-  const child = spawn('node.exe', [path, service], { stdio: ['pipe', 'pipe', 'inherit'] });
-  child.on('error', error => warn(error.message));
-  child.on('exit', code => {
-    // WSL kann beim Start eines Windows-Prozesses vorübergehend ausfallen.
-    if (code === 1 && retries > 0) {
-      warn('Neuer Versuch in zwei Sekunden');
-      setTimeout(() => startBridge(service, retries - 1), 2000);
-    } else {
-      warn(`Windows-Node beendet (Code ${code})`);
-    }
-  });
-  child.once('spawn', () => {
-    const pipe = Duplex.from({ readable: child.stdout, writable: child.stdin });
-    const session = performServerHandshake(pipe);
-    session.on('error', error => warn(error.message));
-    session.on('stream', stream => {
-      stream.respond({ ':status': 200 });
-      relay(stream, connect(linuxPort, host));
-    });
-  });
+  return { stop };
 }
 
-if (process.platform === 'win32' && import.meta.main) {
+export async function checkHealth(response) {
+  if (!response.ok) throw new Error(`HTTP ${response.status}, Backend und /api-Proxy prüfen`);
+  let health;
+  try {
+    health = await response.json();
+  } catch {
+    throw new Error('Ungültiges JSON von /api/health. Zielport und /api-Proxy prüfen.');
+  }
+  if (health?.status !== 'UP') throw new Error('Backend nicht bereit');
+}
+
+const isMain = import.meta.main ?? (process.argv[1] && script === resolve(process.argv[1]));
+if (process.platform === 'win32' && isMain) {
   const service = process.argv[2];
   if (service === '--check') {
     for (const [name, [port]] of Object.entries(ports)) {
       const url = `http://${host}:${port}/api/health`;
       try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
-        if (!response.ok || (await response.json()).status !== 'UP') {
-          throw new Error(`HTTP ${response.status}, Backend nicht bereit`);
-        }
+        await checkHealth(await fetch(url, { signal: AbortSignal.timeout(8000) }));
         console.log(`${name} ${url} OK`);
       } catch (error) {
         console.error(url, error.cause?.message || error.message);
@@ -82,7 +137,6 @@ if (process.platform === 'win32' && import.meta.main) {
       }
     }
   } else {
-    if (!Object.hasOwn(ports, service)) throw new Error('Unbekannter Dienst');
-    listenOnWindows(...ports[service]);
+    listenOnWindows(...servicePorts(service));
   }
 }

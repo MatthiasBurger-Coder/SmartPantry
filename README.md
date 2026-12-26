@@ -30,7 +30,9 @@ Unter WSL die drei npm-Befehle aus der Tabelle oben verwenden. Der [Startprozess
 
 Die im Terminal mit `Chrome` markierte Adresse ist reserviert, sobald der Windows-Prozess lauscht. Den Abschluss des jeweiligen Builds abwarten. Mit `npm run bridge:check` aus dem Projektordner alle drei Wege von Windows bis zum Backend prüfen. In PowerShell funktioniert bei Bedarf auch `node scripts/windows-bridge.mjs --check`.
 
-Die Brücke transportiert TCP-Verbindungen einschließlich WebSockets über die Standardstreams des Windows-Prozesses. Beide Enden bleiben an die lokale Loopback-Adresse gebunden. Ein Wechsel der WSL-IP erfordert keine Konfigurationsänderung. Firewall, `netsh`, Autostart und andere Projekte bleiben unverändert. Strg+C beendet die Weiterleitung zusammen mit dem Dienst. Bei einem direkten Start über Docker oder die einzelnen Workspaces entfällt die Brücke.
+Die Brücke transportiert TCP-Verbindungen einschließlich WebSockets über die Standardstreams des Windows-Prozesses. Beide Enden bleiben an die lokale Loopback-Adresse gebunden. Ein Wechsel der WSL-IP erfordert keine Konfigurationsänderung. Firewall, `netsh`, Autostart und andere Projekte bleiben unverändert. Strg+C beendet die Weiterleitung zusammen mit dem Dienst und bricht ausstehende Neustartversuche ab. Bei einem direkten Start über Docker oder die einzelnen Workspaces entfällt die Brücke.
+
+Meldet der Check ungültiges JSON, die Zieladresse und die Weiterleitung von `/api` in [Angular](apps/mobile/proxy.json) oder [Vite](apps/admin/vite.config.js) prüfen. Während Spring Boot startet, kann der Proxy vorübergehend HTTP 502 melden. Erst nach dem Serverstart erneut prüfen.
 
 Bei belegtem Windows-Port zeigt das Terminal `EADDRINUSE`. Den Port prüfen und den betroffenen npm-Befehl nach Freigabe erneut starten. Bei WSL-Startfehlern mit Exitcode 1 versucht die Brücke den Start bis zu zweimal erneut. Bleibt Windows-Interop gestört, zuerst `node.exe --version` aus WSL prüfen. Mit `SMARTPANTRY_BRIDGE=0 npm run admin` lässt sich die Weiterleitung für einen Start deaktivieren. Das funktioniert analog für `mobile` und `backend`.
 

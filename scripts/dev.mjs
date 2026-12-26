@@ -17,5 +17,12 @@ app.on('exit', code => process.exit(code ?? 1));
 
 // Die Standardports bleiben auch ohne Windows-Node oder bei Portkonflikten nutzbar.
 if (process.platform === 'linux' && /microsoft/i.test(release()) && process.env.SMARTPANTRY_BRIDGE !== '0') {
-  startBridge(service);
+  const bridge = startBridge(service);
+  process.once('exit', bridge.stop);
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, () => {
+      bridge.stop();
+      app.kill(signal);
+    });
+  }
 }
