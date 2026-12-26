@@ -14,12 +14,12 @@ services:
       retries: 20
 
   backend:
-    image: maven:3.9-eclipse-temurin-21
+    image: eclipse-temurin:25-jdk
     working_dir: /app
-    command: mvn spring-boot:run
+    command: ./gradlew --no-daemon bootRun
     volumes:
       - ./apps/backend:/app
-      - maven:/root/.m2
+      - gradle:/root/.gradle
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/smartpantry
       SPRING_DATASOURCE_USERNAME: smartpantry
@@ -32,4 +32,4 @@ services:
 
 volumes:
   pgdata:
-  maven:
+  gradle:

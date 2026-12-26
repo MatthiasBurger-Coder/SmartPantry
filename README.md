@@ -8,7 +8,7 @@ SmartPantry soll diese Fragen für einen gemeinsamen Haushalt beantworten. Die A
 
 ## Lokal entwickeln
 
-Voraussetzungen sind Node.js 24.19 mit npm 11 und Docker mit Compose. Java 21 und Maven laufen im Container. Im Projektordner einmal `npm ci` ausführen und danach die gewünschten Dienste jeweils in einem eigenen Terminal starten.
+Voraussetzungen sind Node.js 24.19 mit npm 11 und Docker mit Compose. Java 25 LTS und Gradle laufen im Container. Im Projektordner einmal `npm ci` ausführen und danach die gewünschten Dienste jeweils in einem eigenen Terminal starten.
 
 | Befehl | Anwendung | Lokale Adresse |
 | --- | --- | --- |
@@ -16,13 +16,19 @@ Voraussetzungen sind Node.js 24.19 mit npm 11 und Docker mit Compose. Java 21 un
 | `npm run admin` | [React-Administration](apps/admin) für den PC | [localhost:5173](http://localhost:5173) |
 | `npm run mobile` | [Angular-PWA](apps/mobile) für das Handy | [localhost:4200](http://localhost:4200) |
 
-Beim ersten Start lädt Maven Abhängigkeiten herunter. Sobald der Server bereit ist, zeigen beide Oberflächen nach „Erneut prüfen“ den Status „Server bereit“. Für einen Test auf einem Android-Handy mit eingerichtetem USB-Debugging leitet `adb reverse tcp:4200 tcp:4200` den Port zum Entwicklungsrechner weiter. Anschließend auf dem Handy `http://localhost:4200` öffnen. Der Service Worker ist nur im Produktionsbuild aktiv.
+Beim ersten Start lädt der Gradle Wrapper Gradle und die Abhängigkeiten herunter. Sobald der Server bereit ist, zeigen beide Oberflächen nach „Erneut prüfen“ den Status „Server bereit“. Für einen Test auf einem Android-Handy mit eingerichtetem USB-Debugging leitet `adb reverse tcp:4200 tcp:4200` den Port zum Entwicklungsrechner weiter. Anschließend auf dem Handy `http://localhost:4200` öffnen. Der Service Worker ist nur im Produktionsbuild aktiv.
 
 ### Aufteilung und Schnittstellen
 
 - Die beiden Oberflächen und der [gemeinsame API-Client](packages/api) bilden npm-Workspaces mit einer Lockdatei. Beide Entwicklungsserver leiten `/api` an Spring Boot weiter. Der Client prüft bei `GET /api/health` den HTTP-Erfolg und das JSON-Feld `status` auf `UP`. Bei einem Ausfall oder nach fünf Sekunden ohne Antwort lässt sich die Prüfung wiederholen.
-- Das Backend hat einen eigenen Maven-Build und alleinigen Zugriff auf PostgreSQL. Die künftige Fachlogik für Einkauf, Vorrat und Empfehlungen bleibt unabhängig von Spring, HTTP, Datenbank und Benutzeroberflächen. Adapter übernehmen die Anbindung.
+- Das Backend hat einen eigenen Gradle-Build und alleinigen Zugriff auf PostgreSQL. Die künftige Fachlogik für Einkauf, Vorrat und Empfehlungen bleibt unabhängig von Spring, HTTP, Datenbank und Benutzeroberflächen. Adapter übernehmen die Anbindung.
 - Die [Compose-Konfiguration](compose.yaml) ist für die lokale Entwicklung ausgelegt. Nur der Backend-Port wird auf dem Loopback-Interface veröffentlicht. PostgreSQL nutzt ein persistentes Volume. Ein eigenes `DB_PASSWORD` lässt sich vor der ersten Initialisierung in einer lokalen `.env` setzen. Für die Entwicklung nur synthetische Daten verwenden.
+
+### Backend mit Gradle entwickeln
+
+Der [Gradle Wrapper](apps/backend/gradle/wrapper/gradle-wrapper.properties) legt Gradle 9.9.4 fest. Mit lokalem JDK 25 lässt sich das Backend auch ohne Docker bauen. Unter Linux und macOS im Verzeichnis `apps/backend` den Befehl `./gradlew build` ausführen, unter Windows `gradlew.bat build`. Für den Serverstart mit PostgreSQL steht im Projektordner `npm run backend` bereit.
+
+Die Bibliotheken und das Spring-Boot-Plugin sind im [Versionskatalog](apps/backend/gradle/libs.versions.toml) definiert. Der Eintrag `spring-boot` legt für das Plugin und die Spring Boot BOM gemeinsam Version 4.2.1 fest. Die BOM bestimmt die Versionen der verwalteten Bibliotheken. Neue Bibliotheken im Katalog eintragen und ihren Alias in [build.gradle.kts](apps/backend/build.gradle.kts) dem passenden Bereich wie `implementation` oder `testRuntimeOnly` zuordnen.
 
 ### Prüfen und verwalten
 
@@ -34,7 +40,7 @@ Beim ersten Start lädt Maven Abhängigkeiten herunter. Sobald der Server bereit
 | `docker compose logs -f backend` | Serverprotokoll verfolgen |
 | `docker compose restart backend` | Backend nach Java-Änderungen neu kompilieren und starten |
 | `docker compose exec db psql -U smartpantry -d smartpantry` | Lokale Datenbankkonsole öffnen |
-| `docker compose down` | Server und Datenbank entfernen, Daten und Maven-Cache in Volumes behalten |
+| `docker compose down` | Server und Datenbank entfernen, Daten und Gradle-Cache in Volumes behalten |
 
 Die Entwicklungsserver der Oberflächen lassen sich jeweils mit Strg+C stoppen.
 

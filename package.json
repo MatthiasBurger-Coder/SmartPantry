@@ -8,6 +8,6 @@
     "mobile": "npm start -w @smartpantry/mobile",
     "build": "npm run build --workspaces --if-present",
     "test": "node --test packages/api/*.test.js",
-    "verify": "npm test && npm run build && docker compose run --rm --no-deps backend mvn -B verify"
+    "verify": "npm test && npm run build && docker compose run --rm --no-deps backend ./gradlew --no-daemon build"
   }
 }
