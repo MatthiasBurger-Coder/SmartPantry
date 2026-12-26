@@ -76,3 +76,10 @@ Für den ersten Durchlauf sind zwei Handys, ein echter Bon und ein aktueller reg
 - [ ] Abgelaufene Angebote und nicht nutzbare Coupons lösen keine Kaufempfehlung aus.
 - [ ] Das Kaffeebeispiel ergibt zwei Packungen und bei 15 € Restbudget eine Packung.
 - [ ] Nach einer Bestandskorrektur sehen beide Personen die aktualisierte Empfehlung.
+
+## KI-gestützte Entwicklung
+
+SmartPantry verwendet die Entwicklungsworkflows aus
+[ai-capabilities](https://github.com/MatthiasBurger-Coder/ai-capabilities).
+Die [Projektregeln](AGENTS.md) legen die verwendete Version fest und zeigen,
+welche Workflows für Planung, Umsetzung, Prüfung und Auslieferung gelten.
