@@ -47,7 +47,7 @@ test('Kein Neustart nach stop, Portkonflikt oder Signal', {
   const log = t.mock.method(console, 'error', () => {});
   for (const [command, text] of [
     ['exit 1', 'Neuer Versuch'],
-    ['exit 2', 'Windows-Port 15173'],
+    ['exit 2', 'Windows-Port 35173'],
     ['kill -TERM $$', 'Signal SIGTERM']
   ]) {
     stub('node.exe', command);

@@ -28,6 +28,7 @@
           "builder": "@angular/build:dev-server",
           "options": {
             "buildTarget": "mobile:build:development",
+            "port": 24200,
             "proxyConfig": "proxy.json"
           }
         }

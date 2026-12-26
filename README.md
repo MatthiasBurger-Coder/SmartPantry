@@ -12,11 +12,11 @@ Voraussetzungen sind Node.js 24.19 mit npm 11 und Docker mit Compose. Java 25 LT
 
 | Befehl | Anwendung | Lokale Adresse |
 | --- | --- | --- |
-| `npm run backend` | [Spring Boot](apps/backend) mit PostgreSQL 18 | [Serverstatus](http://127.0.0.1:8080/api/health) |
-| `npm run admin` | [React-Administration](apps/admin) für den PC | [localhost:5173](http://localhost:5173) |
-| `npm run mobile` | [Angular-PWA](apps/mobile) für das Handy | [localhost:4200](http://localhost:4200) |
+| `npm run backend` | [Spring Boot](apps/backend) mit PostgreSQL 18 | [Serverstatus](http://127.0.0.1:28080/api/health) |
+| `npm run admin` | [React-Administration](apps/admin) für den PC | [localhost:25173](http://localhost:25173) |
+| `npm run mobile` | [Angular-PWA](apps/mobile) für das Handy | [localhost:24200](http://localhost:24200) |
 
-Beim ersten Start lädt der Gradle Wrapper Gradle und die Abhängigkeiten herunter. Sobald der Server bereit ist, zeigen beide Oberflächen nach „Erneut prüfen“ den Status „Server bereit“. Für einen Test auf einem Android-Handy mit eingerichtetem USB-Debugging leitet `adb reverse tcp:4200 tcp:4200` den Port zum Entwicklungsrechner weiter. Anschließend auf dem Handy `http://localhost:4200` öffnen. Der Service Worker ist nur im Produktionsbuild aktiv.
+Beim ersten Start lädt der Gradle Wrapper Gradle und die Abhängigkeiten herunter. Sobald der Server bereit ist, zeigen beide Oberflächen nach „Erneut prüfen“ den Status „Server bereit“. Für einen Test auf einem Android-Handy mit eingerichtetem USB-Debugging leitet `adb reverse tcp:24200 tcp:24200` den Port zum Entwicklungsrechner weiter. Anschließend auf dem Handy `http://localhost:24200` öffnen. Der Service Worker ist nur im Produktionsbuild aktiv.
 
 ### Aus WSL in Windows-Chrome entwickeln
 
@@ -24,9 +24,9 @@ Unter WSL die drei npm-Befehle aus der Tabelle oben verwenden. Der [Startprozess
 
 | Dienst | Adresse in Windows-Chrome | Ziel in WSL |
 | --- | --- | --- |
-| Handy-Client | [127.0.0.1:14200](http://127.0.0.1:14200) | 127.0.0.1:4200 |
-| Administration | [127.0.0.1:15173](http://127.0.0.1:15173) | 127.0.0.1:5173 |
-| Backend | [127.0.0.1:18088/api/health](http://127.0.0.1:18088/api/health) | 127.0.0.1:8080 |
+| Handy-Client | [127.0.0.1:34200](http://127.0.0.1:34200) | 127.0.0.1:24200 |
+| Administration | [127.0.0.1:35173](http://127.0.0.1:35173) | 127.0.0.1:25173 |
+| Backend | [127.0.0.1:38080/api/health](http://127.0.0.1:38080/api/health) | 127.0.0.1:28080 |
 
 Die im Terminal mit `Chrome` markierte Adresse ist reserviert, sobald der Windows-Prozess lauscht. Den Abschluss des jeweiligen Builds abwarten. Mit `npm run bridge:check` aus dem Projektordner alle drei Wege von Windows bis zum Backend prüfen. In PowerShell funktioniert bei Bedarf auch `node scripts/windows-bridge.mjs --check`.
 
