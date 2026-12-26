@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "SmartPantry",
+    "slug": "smartpantry",
+    "version": "0.1.0",
+    "platforms": ["android"],
+    "userInterfaceStyle": "automatic",
+    "android": { "package": "de.smartpantry.mobile" }
+  }
+}

@@ -1,0 +1,21 @@
+[
+  {"name":"Original","valid":true},
+  {"name":"Voll","count":20,"valid":true},
+  {"name":"Leer","count":0},
+  {"name":"Überlauf","count":21},
+  {"name":"Version","root":{"schemaVersion":2}},
+  {"name":"Unbekannt","root":{"extra":0}},
+  {"name":"Doppelt","duplicate":true},
+  {"name":"Zu groß","padding":65536},
+  {"name":"Gerät","event":{"deviceId":"synthetic"}},
+  {"name":"Einfügezeit","event":{"insertedAt":0}},
+  {"name":"Versuche","event":{"retryCount":2}},
+  {"name":"Freitext","event":{"message":"synthetic\r\n"}},
+  {"name":"Kennung","event":{"eventId":"123"}},
+  {"name":"Korrelation","event":{"correlationId":null}},
+  {"name":"Server","event":{"source":"BACKEND"}},
+  {"name":"Stufe","event":{"level":"INFO"}},
+  {"name":"Code","event":{"eventCode":"UNKNOWN"}},
+  {"name":"Typ","event":{"level":1}},
+  {"name":"Zeit","event":{"timestamp":"2026-12-25T10:00:00+00:00"}}
+]

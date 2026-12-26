@@ -1,12 +1,8 @@
 {
+  "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
-    "target": "ES2022",
-    "module": "preserve",
-    "experimentalDecorators": true,
-    "skipLibCheck": true,
-    "types": []
+    "types": ["jest", "react"]
   },
-  "angularCompilerOptions": { "strictTemplates": true },
-  "include": ["src/**/*.ts"]
+  "include": ["index.ts", "src/**/*.ts", "src/**/*.tsx"]
 }

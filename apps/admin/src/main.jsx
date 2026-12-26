@@ -1,6 +1,7 @@
+import { statusText } from './status.js';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { isBackendReady } from '@smartpantry/api';
+import { isBackendReady, correlatedFetch } from '@smartpantry/api';
 import './style.css';
 
 function Administration() {
@@ -8,7 +9,7 @@ function Administration() {
 
   async function check() {
     setReady(null);
-    setReady(await isBackendReady());
+    setReady(await isBackendReady(correlatedFetch(fetch, () => crypto.randomUUID())));
   }
 
   useEffect(() => { check(); }, []);
@@ -20,7 +21,7 @@ function Administration() {
         <h1>Serverstatus</h1>
         <p role="status" className={`sp-badge ${ready === null ? '' :
           ready ? 'sp-badge--success' : 'sp-badge--error'}`}>
-          {ready === null ? 'Prüfe Verbindung …' : ready ? 'Server bereit' : 'Server nicht verfügbar'}
+          {statusText(ready)}
         </p>
         <button className="sp-button" disabled={ready === null} onClick={check}>Erneut prüfen</button>
       </section>

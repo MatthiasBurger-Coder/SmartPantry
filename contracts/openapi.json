@@ -1,0 +1,71 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "SmartPantry", "version": "1.0.0"},
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "Öffentlicher Serverstatus",
+        "parameters": [{"in":"header","name":"X-Correlation-ID","schema":{"$ref":"#/components/schemas/Id"}}],
+        "responses": {
+          "200": {
+            "description": "Bereit",
+            "headers": {"X-Correlation-ID":{"required":true,"schema":{"$ref":"#/components/schemas/Id"}}},
+            "content": {"application/json":{"schema":{"$ref":"#/components/schemas/Health"},"example":{"status":"UP"}}}
+          },
+          "503": {
+            "description": "Dienst ausgefallen",
+            "content": {"application/json":{"schema":{"type":"object","required":["status"],"properties":{"status":{"enum":["DOWN","OUT_OF_SERVICE"]}},"additionalProperties":false},"example":{"status":"DOWN"}}}
+          }
+        }
+      }
+    },
+    "/api/telemetry/logs": {
+      "post": {
+        "summary": "Geplant in #9 – anonyme Client-Ereignisse",
+        "x-planned": true,
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "description": "UTF-8 ohne Kompression, maximal 65536 Bytes einschließlich Hülle. Doppelte Schlüssel oder ein ungültiges Ereignis verwerfen den gesamten Batch.",
+          "content": {"application/json":{
+            "schema":{"$ref":"#/components/schemas/Batch"},
+            "examples":{
+              "ADMIN":{"value":{"schemaVersion":1,"events":[{"source":"ADMIN","timestamp":"2026-12-25T10:00:00Z","eventId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","level":"WARN","eventCode":"UI_ERROR"}]}},
+              "MOBILE":{"value":{"schemaVersion":1,"events":[{"source":"MOBILE","timestamp":"2026-12-25T10:00:00.010Z","eventId":"bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb","level":"ERROR","eventCode":"API_TIMEOUT","correlationId":"cccccccc-cccc-4ccc-accc-cccccccccccc"}]}}
+            }
+          }}
+        },
+        "responses": {
+          "204":{"description":"Alle angenommen oder bereits bekannt"},
+          "400":{"description":"Ungültiger Batch","content":{"application/json":{"schema":{"type":"object","required":["code"],"properties":{"code":{"const":"INVALID"}},"additionalProperties":false},"example":{"code":"INVALID"}}}},
+          "413":{"description":"Zu groß","content":{"application/json":{"schema":{"type":"object","required":["code"],"properties":{"code":{"const":"TOO_LARGE"}},"additionalProperties":false},"example":{"code":"TOO_LARGE"}}}},
+          "415":{"description":"Format oder Kompression unbekannt","content":{"application/json":{"schema":{"type":"object","required":["code"],"properties":{"code":{"const":"UNSUPPORTED"}},"additionalProperties":false},"example":{"code":"UNSUPPORTED"}}}},
+          "429":{"description":"Anfragelimit","headers":{"Retry-After":{"required":true,"schema":{"type":"integer","minimum":1},"example":60}},"content":{"application/json":{"schema":{"type":"object","required":["code"],"properties":{"code":{"const":"RATE_LIMITED"}},"additionalProperties":false},"example":{"code":"RATE_LIMITED"}}}},
+          "503":{"description":"Annahme vorübergehend ausgefallen","content":{"application/json":{"schema":{"type":"object","required":["code"],"properties":{"code":{"const":"UNAVAILABLE"}},"additionalProperties":false},"example":{"code":"UNAVAILABLE"}}}}
+        }
+      }
+    }
+  },
+  "components":{"schemas":{
+    "Health":{"type":"object","required":["status"],"properties":{"status":{"const":"UP"}},"additionalProperties":false},
+    "Id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"},
+    "Batch":{
+      "type":"object","required":["schemaVersion","events"],"additionalProperties":false,
+      "properties":{
+        "schemaVersion":{"const":1},
+        "events":{"type":"array","minItems":1,"maxItems":20,"items":{
+          "type":"object","additionalProperties":false,
+          "required":["eventId","timestamp","level","source","eventCode"],
+          "properties":{
+            "eventId":{"$ref":"#/components/schemas/Id"},
+            "correlationId":{"$ref":"#/components/schemas/Id"},
+            "timestamp":{"type":"string","format":"date-time","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$"},
+            "source":{"enum":["ADMIN","MOBILE"]},
+            "level":{"enum":["WARN","ERROR"]},
+            "eventCode":{"enum":["UI_ERROR","UNHANDLED_REJECTION","API_FAILURE","API_TIMEOUT"]}
+          }
+        }}
+      }
+    }
+  }}
+}

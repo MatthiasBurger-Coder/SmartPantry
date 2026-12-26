@@ -1,11 +1,20 @@
 [versions]
+jacoco = "0.8.16"
+json-schema-validator = "3.0.9"
 spring-boot = "4.2.1"
+bouncycastle = "1.87"
+archunit = "1.4.1"
 
 [libraries]
+json-schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "json-schema-validator" }
+archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
+security-crypto = { module = "org.springframework.security:spring-security-crypto" }
+bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 spring-boot-webmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
 spring-boot-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
 spring-boot-jdbc = { module = "org.springframework.boot:spring-boot-starter-jdbc" }
+spring-boot-mail = { module = "org.springframework.boot:spring-boot-starter-mail" }
 spring-boot-test = { module = "org.springframework.boot:spring-boot-starter-test" }
 postgresql = { module = "org.postgresql:postgresql" }
 h2 = { module = "com.h2database:h2" }

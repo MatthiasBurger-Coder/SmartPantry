@@ -6,7 +6,6 @@ const service = process.argv[2];
 const commands = {
   backend: ['docker', 'compose', 'up', 'backend'],
   admin: [process.execPath, process.env.npm_execpath, 'start', '-w', '@smartpantry/admin'],
-  mobile: [process.execPath, process.env.npm_execpath, 'start', '-w', '@smartpantry/mobile']
 };
 if (!Object.hasOwn(commands, service)) throw new Error('Unbekannter Dienst');
 

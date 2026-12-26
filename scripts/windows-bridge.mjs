@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
-const ports = { mobile: [34200, 24200], admin: [35173, 25173], backend: [38080, 28080] };
+const ports = { admin: [35173, 25173], backend: [38080, 28080] };
 const host = '127.0.0.1';
 const script = fileURLToPath(import.meta.url);
 const listenerError = 2;

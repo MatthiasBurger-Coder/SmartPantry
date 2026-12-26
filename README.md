@@ -4,7 +4,7 @@
 
 SmartPantry soll diese Fragen für einen gemeinsamen Haushalt beantworten. Die App verbindet eine Einkaufsliste auf zwei Handys mit bestätigten Kassenbons, dem aktuellen Vorrat und regionalen Wochenangeboten. Sie soll erklären, wann sich ein Vorratskauf lohnt, wann eine kleine Menge genügt und wann der Haushalt besser wartet.
 
-**Projektstand** — Das Monorepo enthält ein lauffähiges Entwicklungsgerüst. Die Administration und der Handy-Client prüfen die Verbindung zum Backend. Die unten beschriebenen Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC ist weiterhin außerhalb dieses Repositories.
+**Projektstand** — Die Administration prüft Spring Boot. Die native Android-App demonstriert den Verbindungswechsel mit simulierten Antworten. Die Selbstregistrierung steht als Java-Anwendungsport bereit. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprintbericht und Testnachweise](docs/sprint-1.md)
 
 ## Lokal entwickeln
 
@@ -12,37 +12,54 @@ Voraussetzungen sind Node.js 24.19 mit npm 11 und Docker mit Compose. Java 25 LT
 
 | Befehl | Anwendung | Lokale Adresse |
 | --- | --- | --- |
-| `npm run backend` | [Spring Boot](apps/backend) mit PostgreSQL 18 | [Serverstatus](http://127.0.0.1:28080/api/health) |
+| `npm run backend` | [Spring Boot](apps/backend) mit PostgreSQL 18 und Mailpit | [Serverstatus](http://127.0.0.1:28080/api/health) · [Testpostfach](http://127.0.0.1:28025/) |
 | `npm run admin` | [React-Administration](apps/admin) für den PC | [localhost:25173](http://localhost:25173) |
-| `npm run mobile` | [Angular-PWA](apps/mobile) für das Handy | [localhost:24200](http://localhost:24200) |
+| `npm run mobile` | [Android-App mit Expo](docs/android.md) | Metro auf localhost, standardmäßig Port 8081 |
 
-Beim ersten Start lädt der Gradle Wrapper Gradle und die Abhängigkeiten herunter. Sobald der Server bereit ist, zeigen beide Oberflächen nach „Erneut prüfen“ den Status „Server bereit“. Für einen Test auf einem Android-Handy mit eingerichtetem USB-Debugging leitet `adb reverse tcp:24200 tcp:24200` den Port zum Entwicklungsrechner weiter. Anschließend auf dem Handy `http://localhost:24200` öffnen. Der Service Worker ist nur im Produktionsbuild aktiv.
+Beim ersten Start lädt der Gradle Wrapper die Abhängigkeiten herunter. In der Administration nach dem Serverstart „Erneut prüfen“ wählen. Die Android-Demo zeigt zuerst einen Fehler und bei Wiederholung „Server bereit“. [APK, Emulator und ADB einrichten](docs/android.md).
+
+### Selbstregistrierung im Backend
+
+Der Anwendungsport [Registration](apps/backend/src/main/java/de/smartpantry/registration/Registration.java) nimmt Anzeigename, E-Mail-Adresse, Passwort, ausdrückliche Zustimmung und optionale Profildaten entgegen. `register` liefert nach erfolgreicher Anlage die UUID. Das Konto wartet mit `PENDING_VERIFICATION` auf die Bestätigung und hat keinen Haushaltszugriff. REST, Oberfläche, Versand, Aktivierung und Anmeldung sind außerhalb von [Issue #2](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/2).
+
+Für lokale Versuche die geltende Version der Bedingungen über `SMARTPANTRY_TERMS_VERSION` in der lokalen `.env` setzen und das Backend mit `npm run backend` neu starten. Ohne Version lehnt der Service die Anlage mit `TermsUnavailable` ab. Der Server erfasst den Zeitpunkt der Zustimmung. Ungültige Eingaben führen zu `InvalidInput`. Unterstützte Sprachen über `SMARTPANTRY_SUPPORTED_LOCALES` kommagetrennt konfigurieren. Vorgabe ist ausschließlich `de-DE`. Passwörter umfassen 15 bis 256 Unicode-Codepunkte und dürfen nicht nur aus Leerraum bestehen. Telefonnummer und Typ gemeinsam angeben oder beide weglassen.
+
+Beim Start legt Spring die fehlenden [Tabellen](apps/backend/src/main/resources/schema.sql) an. Der JDBC-Adapter speichert Konto, Zustimmung, Adresse und separate Zugangsdaten mit Argon2id-Hash in einer Transaktion. PostgreSQL entscheidet über die Eindeutigkeit der bereinigten, kleingeschriebenen E-Mail-Adresse auch bei parallelen Anfragen. Nur ein Konflikt auf dieser Adresse ergibt `EmailConflict`. Bei einem Datenbankfehler bricht der Service mit `StorageFailure` ab.
+
+`npm run test:registration` startet ein eigenes [Compose-Projekt](compose.registration.yaml) mit PostgreSQL 18 ohne Hostport. Die Testdaten liegen im Arbeitsspeicher und verschwinden beim Stoppen des Containers. Der Test setzt Uhr und Version selbst und prüft auch konkurrierende Anfragen und den Rollback bei einem Fehler beim Speichern der Zugangsdaten.
+
+### E-Mail-Versand lokal prüfen
+
+`npm run test:mail` startet Mailpit bei Bedarf und führt den Spring-Boot-Integrationstest mit H2 in einem eigenen Container aus. Das funktioniert auch bei laufendem Backend. Beim ersten Start lädt der Testcontainer Gradle und die Abhängigkeiten in einen eigenen Cache.
+
+Der Test sendet eine Nachricht an eine zufällige Adresse unter `example.invalid` und prüft über die Mailpit-API Empfänger, Betreff und Text. Die Nachricht bleibt zur Kontrolle im [Testpostfach](http://127.0.0.1:28025/). Mailpit speichert Nachrichten nur vorübergehend. Beim Entfernen des Containers gehen sie verloren.
+
+Spring Boot verwendet im Compose-Netz `mailpit:1025` ohne Zugangsdaten. Die Weboberfläche und die API teilen sich den lokalen Port 28025. Es ist keine Weiterleitung an externe Empfänger eingerichtet. Der Test prüft den Transport. Registrierung, Bestätigungslinks und Kontoaktivierung sind eigene Aufgaben.
 
 ### Aus WSL in Windows-Chrome entwickeln
 
-Unter WSL die drei npm-Befehle aus der Tabelle oben verwenden. Der [Startprozess](scripts/dev.mjs) richtet die [Windows-Brücke](scripts/windows-bridge.mjs) bei jedem Start automatisch ein. Dafür muss auch unter Windows Node.js 24.19 oder neuer installiert und aus WSL mit `node.exe --version` erreichbar sein. Eine separate Installation der Brücke ist nicht nötig.
+Unter WSL die Befehle für Backend und Administration aus der Tabelle oben verwenden. Der [Startprozess](scripts/dev.mjs) richtet die [Windows-Brücke](scripts/windows-bridge.mjs) bei jedem Start automatisch ein. Dafür muss auch unter Windows Node.js 24.19 oder neuer installiert und aus WSL mit `node.exe --version` erreichbar sein. Eine separate Installation der Brücke ist nicht nötig.
 
 | Dienst | Adresse in Windows-Chrome | Ziel in WSL |
 | --- | --- | --- |
-| Handy-Client | [127.0.0.1:34200](http://127.0.0.1:34200) | 127.0.0.1:24200 |
 | Administration | [127.0.0.1:35173](http://127.0.0.1:35173) | 127.0.0.1:25173 |
 | Backend | [127.0.0.1:38080/api/health](http://127.0.0.1:38080/api/health) | 127.0.0.1:28080 |
 
-Die im Terminal mit `Chrome` markierte Adresse ist reserviert, sobald der Windows-Prozess lauscht. Den Abschluss des jeweiligen Builds abwarten. Mit `npm run bridge:check` aus dem Projektordner alle drei Wege von Windows bis zum Backend prüfen. In PowerShell funktioniert bei Bedarf auch `node scripts/windows-bridge.mjs --check`.
+Die im Terminal mit `Chrome` markierte Adresse ist reserviert, sobald der Windows-Prozess lauscht. Den Abschluss des jeweiligen Builds abwarten. Mit `npm run bridge:check` aus dem Projektordner beide Wege von Windows bis zum Backend prüfen. In PowerShell funktioniert bei Bedarf auch `node scripts/windows-bridge.mjs --check`.
 
 Die Brücke transportiert TCP-Verbindungen einschließlich WebSockets über die Standardstreams des Windows-Prozesses. Beide Enden bleiben an die lokale Loopback-Adresse gebunden. Ein Wechsel der WSL-IP erfordert keine Konfigurationsänderung. Firewall, `netsh`, Autostart und andere Projekte bleiben unverändert. Strg+C beendet die Weiterleitung zusammen mit dem Dienst und bricht ausstehende Neustartversuche ab. Bei einem direkten Start über Docker oder die einzelnen Workspaces entfällt die Brücke.
 
-Meldet der Check ungültiges JSON, die Zieladresse und die Weiterleitung von `/api` in [Angular](apps/mobile/proxy.json) oder [Vite](apps/admin/vite.config.js) prüfen. Während Spring Boot startet, kann der Proxy vorübergehend HTTP 502 melden. Erst nach dem Serverstart erneut prüfen.
+Meldet der Check ungültiges JSON, die Zieladresse und die Weiterleitung von `/api` in [Vite](apps/admin/vite.config.js) prüfen. Während Spring Boot startet, kann der Proxy vorübergehend HTTP 502 melden. Erst nach dem Serverstart erneut prüfen.
 
-Bei belegtem Windows-Port zeigt das Terminal `EADDRINUSE`. Den Port prüfen und den betroffenen npm-Befehl nach Freigabe erneut starten. Bei WSL-Startfehlern mit Exitcode 1 versucht die Brücke den Start bis zu zweimal erneut. Bleibt Windows-Interop gestört, zuerst `node.exe --version` aus WSL prüfen. Mit `SMARTPANTRY_BRIDGE=0 npm run admin` lässt sich die Weiterleitung für einen Start deaktivieren. Das funktioniert analog für `mobile` und `backend`.
+Bei belegtem Windows-Port zeigt das Terminal `EADDRINUSE`. Den Port prüfen und den betroffenen npm-Befehl nach Freigabe erneut starten. Bei WSL-Startfehlern mit Exitcode 1 versucht die Brücke den Start bis zu zweimal erneut. Bleibt Windows-Interop gestört, zuerst `node.exe --version` aus WSL prüfen. Mit `SMARTPANTRY_BRIDGE=0 npm run admin` lässt sich die Weiterleitung für einen Start deaktivieren. Das funktioniert analog für `backend`.
 
 ### Aufteilung und Schnittstellen
 
-Die React-Administration und der Angular-Client laden dasselbe [Design-System](packages/design-system/DESIGN.md). Farben, Typografie, Logo und Komponentenstile werden in `packages/design-system` gepflegt. Das Layout bleibt bei der jeweiligen Anwendung. Beide Statusseiten folgen der hellen oder dunklen Systemeinstellung.
+Die Administration nutzt CSS, Android die nativen Tokens aus dem [Design-System](packages/design-system/DESIGN.md). Beide Oberflächen folgen der hellen oder dunklen Systemeinstellung.
 
-- Die beiden Oberflächen und der [gemeinsame API-Client](packages/api) bilden npm-Workspaces mit einer Lockdatei. Beide Entwicklungsserver leiten `/api` an Spring Boot weiter. Der Client prüft bei `GET /api/health` den HTTP-Erfolg und das JSON-Feld `status` auf `UP`. Bei einem Ausfall oder nach fünf Sekunden ohne Antwort lässt sich die Prüfung wiederholen.
+- Die beiden Oberflächen und der [gemeinsame API-Client](packages/api) bilden npm-Workspaces mit einer Lockdatei. Der Vite-Server der Administration leitet `/api` an Spring Boot weiter. Der Client prüft bei `GET /api/health` den HTTP-Erfolg und das JSON-Feld `status` auf `UP`. Bei einem Ausfall oder nach fünf Sekunden ohne Antwort lässt sich die Prüfung wiederholen.
 - Das Backend hat einen eigenen Gradle-Build und alleinigen Zugriff auf PostgreSQL. Die künftige Fachlogik für Einkauf, Vorrat und Empfehlungen bleibt unabhängig von Spring, HTTP, Datenbank und Benutzeroberflächen. Adapter übernehmen die Anbindung.
-- Die [Compose-Konfiguration](compose.yaml) ist für die lokale Entwicklung ausgelegt. Nur der Backend-Port wird auf dem Loopback-Interface veröffentlicht. PostgreSQL nutzt ein persistentes Volume. Ein eigenes `DB_PASSWORD` lässt sich vor der ersten Initialisierung in einer lokalen `.env` setzen. Für die Entwicklung nur synthetische Daten verwenden.
+- Die [Compose-Konfiguration](compose.yaml) ist für die lokale Entwicklung ausgelegt. Backend und Mailpit-Weboberfläche lauschen am Host nur auf Loopback. PostgreSQL und SMTP bleiben intern. PostgreSQL nutzt ein persistentes Volume. Ein eigenes `DB_PASSWORD` lässt sich vor der ersten Initialisierung in einer lokalen `.env` setzen. Für die Entwicklung nur synthetische Daten verwenden.
 
 ### Backend mit Gradle entwickeln
 
@@ -55,12 +72,14 @@ Die Bibliotheken und das Spring-Boot-Plugin sind im [Versionskatalog](apps/backe
 | Befehl | Wirkung |
 | --- | --- |
 | `npm run verify` | API-Client testen, beide Oberflächen bauen und das Backend mit H2 testen und paketieren. Docker muss laufen, PostgreSQL kann gestoppt bleiben. |
-| `npm run build` | Beide Webanwendungen nach `apps/admin/dist` und `apps/mobile/dist/mobile/browser` bauen |
+| `npm run build` | Admin nach `apps/admin/dist` bauen, TSX prüfen und Android-Bundle in `apps/mobile/dist` erzeugen |
+| `npm test` | Node, Vitest für Admin und Verträge, Jest für Android und Importgrenzen prüfen |
+| `npm run test:smoke` und `npm run test:e2e` | Chromium mit isoliertem Spring Boot und PostgreSQL prüfen. Vorher `npx playwright install chromium --only-shell` ausführen. |
 | `docker compose ps` | Zustand der lokalen Dienste anzeigen |
 | `docker compose logs -f backend` | Serverprotokoll verfolgen |
 | `docker compose restart backend` | Backend nach Java-Änderungen neu kompilieren und starten |
 | `docker compose exec db psql -U smartpantry -d smartpantry` | Lokale Datenbankkonsole öffnen |
-| `docker compose down` | Server und Datenbank entfernen, Daten und Gradle-Cache in Volumes behalten |
+| `docker compose down` | Server, Mailpit und Datenbank entfernen, PostgreSQL-Daten und Gradle-Caches in Volumes behalten |
 
 Die Entwicklungsserver der Oberflächen lassen sich jeweils mit Strg+C stoppen.
 
@@ -104,7 +123,7 @@ Die Budgetübersicht trennt mögliche Preisvorteile, belegte Einsparungen und ta
 
 ## Technischer Entwurf
 
-- **Mobil** – Eine installierbare Angular-PWA für Einkaufsliste, Bonaufnahme, Vorräte und Empfehlungen.
+- **Mobil** – Eine native Android-App mit Expo und React Native für Einkaufsliste, Bonaufnahme, Vorräte und Empfehlungen.
 - **Am PC** – Der separate React-Prototyp zeigt die Bonprüfung und die Verwaltung von Produkten, Beständen, Angeboten und Budget mit Beispieldaten.
 - **Backend** – Spring Boot und PostgreSQL. Die hexagonale Architektur trennt die Fachlogik für Einkäufe, Vorräte und Empfehlungen von der Texterkennung, den Prospektquellen und den Benachrichtigungen.
 - **Bonerkennung** – OpenCV und PaddleOCR sind mögliche Werkzeuge für Bildverarbeitung und Texterkennung. Optional kann Cognitive Gateway bei unklaren Artikelkürzeln helfen.

@@ -1,16 +1,18 @@
 # Gemeinsames Design-System
 
-React und Angular nutzen das private npm-Paket `@smartpantry/design-system`. Die gemeinsame CSS-Datei funktioniert in beiden Frameworks und wird beim Build mitgeliefert. Damit können beide Oberflächen auch bei einem Serverausfall ihren Status anzeigen. Spring Boot muss dafür keine Gestaltungsdaten liefern.
+Die Administration und die native Android-App verwenden das private npm-Paket `@smartpantry/design-system`. Beide Builds enthalten die benötigten Gestaltungsdaten. Sie bleiben bei einem Serverausfall verfügbar.
 
 ## Einbinden
 
-Beide Anwendungen führen das Paket als Workspace-Abhängigkeit. In [React](../../apps/admin/src/style.css) und [Angular](../../apps/mobile/src/style.css) steht am Anfang der globalen CSS-Datei derselbe Import.
+Die [Administration](../../apps/admin/src/style.css) lädt das Webdesign über den Paketnamen.
 
 ```css
 @import '@smartpantry/design-system';
 ```
 
-[Der Einstiegspunkt](index.css) lädt Inter Variable aus dem npm-Paket von Fontsource, die [Design-Tokens](tokens.css) und die [Komponentenstile](components.css). Das [Logo](assets/icon.svg) gehört zur Klasse `.sp-brand`. Das Installationssymbol und die Startfarben der PWA liegen separat in [public](../../apps/mobile/public) und [index.html](../../apps/mobile/src/index.html). Bei einer Änderung der Markenfarbe auch diese statischen Angaben abgleichen.
+[Der Web-Einstiegspunkt](index.css) lädt Inter Variable aus dem npm-Paket von Fontsource, die [Design-Tokens](tokens.css) und die [Komponentenstile](components.css). Das [Logo](assets/icon.svg) gehört zur Klasse `.sp-brand`.
+
+Die [Android-Ansicht](../../apps/mobile/src/Connection.tsx) importiert `@smartpantry/design-system/native`. Die [nativen Tokens](native.json) bilden die verwendeten Farben und Abstände für beide Systemdesigns ab. Ein rem entspricht hier 16 dp. Die App verwendet die Systemschrift mit der Android-Schriftvergrößerung. Bei Änderungen an den gemeinsamen Werten beide Dateien anpassen. Der [Abgleich](contrast.test.mjs) prüft Farben und Abstände.
 
 ## Gestalten
 
@@ -19,8 +21,8 @@ Beide Anwendungen führen das Paket als Workspace-Abhängigkeit. In [React](../.
 - Pro Arbeitsschritt eine Hauptaktion mit `.sp-button` hervorheben. Für Nebenaktionen zusätzlich `.sp-button--secondary` verwenden. Eingabefelder mit `.sp-input` brauchen ein sichtbares Label.
 - `.sp-card` gruppiert Inhalte. `.sp-kpi` hebt Kennzahlen hervor. Die Grundschrift verwendet gleich breite Ziffern. Geldbeträge in der Anwendung rechtsbündig setzen und nach deutscher Konvention formatieren.
 - `.sp-badge` ist neutral. Die Zusatzklassen `.sp-badge--pending`, `.sp-badge--success` und `.sp-badge--error` unterscheiden Prüfbedarf, Erfolg und Fehler. Immer einen verständlichen Text ergänzen.
-- Seitenaufbau, Navigation, Daten, Ereignisse und Formularlogik liegen in den Anwendungen. Die Statusseiten verwenden bereits Logo, Karte, Status und Button. Eingaben und Kennzahlen sind für spätere Ansichten vorbereitet.
+- Seitenaufbau, Navigation, Daten, Ereignisse und Formularlogik liegen in den Anwendungen. Beide Statusseiten zeigen Wortmarke, Karte, Status und Button. Eingaben und Kennzahlen sind für spätere Ansichten vorbereitet.
 
 ## Prüfen
 
-Im Projektstamm nach der Installation `npm test` und `npm run build` ausführen. Die Kontrasttests prüfen die im Test aufgeführten Hex-Farbpaare in beiden Modi auf mindestens 4,5 zu 1. Bei neuen Paaren den Test erweitern. Anschließend beide Seiten bei schmalem und breitem Fenster, mit Tastatur und in beiden Farbschemata prüfen. Für die Auslieferung nach gemeinsamen Änderungen beide Anwendungen neu bauen.
+Im Projektstamm nach der Installation `npm test` und `npm run build` ausführen. Die Kontrasttests prüfen die im Test aufgeführten Hex-Farbpaare in beiden Modi auf mindestens 4,5 zu 1. Bei neuen Paaren den Test erweitern. Anschließend die Administration mit Tastatur und die Android-App mit TalkBack und großer Schrift prüfen. Jeweils ein schmales und ein breites Fenster in beiden Farbschemata verwenden. Für die Auslieferung nach gemeinsamen Änderungen beide Anwendungen neu bauen.

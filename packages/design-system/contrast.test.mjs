@@ -35,3 +35,17 @@ for (const [theme, label] of ['hell', 'dunkel'].entries()) {
     }
   });
 }
+
+test('native Farb- und Abstandswerte folgen den Design-Tokens', () => {
+  const native = JSON.parse(readFileSync(new URL('./native.json', import.meta.url), 'utf8'));
+  for (const [theme, palette] of [native.light, native.dark].entries()) {
+    for (const [name, hex] of Object.entries(palette)) {
+      const pair = colors.get(name);
+      assert.equal(hex, pair[theme] ?? pair[0], name);
+    }
+  }
+  for (const [name, dp] of Object.entries(native.space)) {
+    const rem = css.match(new RegExp(`--sp-space-${name}: ([.0-9]+)rem`))[1];
+    assert.equal(dp, Number(rem) * 16, name);
+  }
+});

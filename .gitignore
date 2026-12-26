@@ -13,3 +13,6 @@ coverage/
 
 .gradle/
 build/
+
+test-results/
+playwright-report/

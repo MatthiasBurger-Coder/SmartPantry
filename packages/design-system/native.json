@@ -1,0 +1,37 @@
+{
+  "space": {
+    "sm": 8,
+    "md": 16,
+    "lg": 24
+  },
+  "light": {
+    "background": "#f4faf6",
+    "text": "#0f291e",
+    "action": "#14783d",
+    "action-hover": "#106433",
+    "on-action": "#fff",
+    "surface": "#fff",
+    "border": "#e2ece5",
+    "success-bg": "#dcfce7",
+    "success-text": "#166534",
+    "error-bg": "#ffebe8",
+    "error-text": "#942c23",
+    "pending": "#fde68a",
+    "on-pending": "#0f291e"
+  },
+  "dark": {
+    "background": "#0c1a14",
+    "text": "#effbf3",
+    "action": "#79e2a5",
+    "action-hover": "#a4efc2",
+    "on-action": "#0f291e",
+    "surface": "#152a21",
+    "border": "#345346",
+    "success-bg": "#19482e",
+    "success-text": "#acf5c8",
+    "error-bg": "#512728",
+    "error-text": "#ffc5bf",
+    "pending": "#fde68a",
+    "on-pending": "#0f291e"
+  }
+}

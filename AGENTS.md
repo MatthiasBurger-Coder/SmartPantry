@@ -67,16 +67,20 @@ oder Arbeitsbericht aktuell. Ergänze bei Fehlerkorrekturen einen Regressionstes
 
 ### Zielwerkzeuge
 
-| Prüfung | Angular-PWA und React-Administration | Java-Backend |
+| Prüfung | React-Administration und gemeinsame Pakete | Java-Backend |
 | --- | --- | --- |
 | Unit und Abdeckung | Vitest mit V8 | JUnit 6 Jupiter mit JaCoCo |
-| UI-Komponenten | Angular bzw. React Testing Library mit Vitest | entfällt |
+| UI-Komponenten | React Testing Library mit Vitest | entfällt |
 | Integration | Vitest, Testing Library und MSW | JUnit, MockMvc und Testcontainers mit PostgreSQL 18 |
 | API-Verträge | Client gegen OpenAPI prüfen | Antworten gegen dieselbe Spezifikation prüfen |
 | Architektur | dependency-cruiser für Importgrenzen | ArchUnit für Paketgrenzen und Abhängigkeiten |
 | E2E, visuelle Regression und Barrierefreiheit | Playwright mit toHaveScreenshot() und axe-core | echtes Backend für E2E |
 | Optionale ausführbare BDD-Szenarien | playwright-bdd | Cucumber mit JUnit Platform |
 | Mutation | StrykerJS mit Vitest | PIT mit JUnit-Plugin |
+
+Für Android Jest mit jest-expo und React Native Testing Library separat
+ausführen. TSX und Metro-Bundle prüfen. Installations-, TalkBack- und
+Fokusnachweise am Emulator getrennt von Chromium dokumentieren.
 
 Halte Fachlogik frei von Abhängigkeiten zu Adaptern. Prüfe Datenbankverhalten
 wie konkurrierende Schreibzugriffe und Rollback mit PostgreSQL. Nutze H2
@@ -100,7 +104,7 @@ Node- und Compose-Tests, solange kein gleichwertiger Ersatz nachgewiesen ist.
 - Prüfe vor dem Einsatz die vorhandenen Skripte und Gradle-Tasks. Die Tabelle
   beschreibt den Zielzustand. Melde fehlende Werkzeuge und ausgefallene
   Prüfungen ausdrücklich. Prüfe insbesondere PIT mit Java 25, Gradle und
-  JUnit 6 sowie StrykerJS mit Angular und Vitest vor dem Einsatz als Gate.
+  JUnit 6 sowie StrykerJS mit Vitest vor dem Einsatz als Gate.
 - Melde ein Kriterium erst als geprüft, wenn die zugehörigen Nachweise für
   den aktuellen Stand vorliegen. Nenne Befehle, Ergebnisse und offene Risiken.
   Für reine Dokumentationsänderungen gilt die Prüfung aus den Projektregeln.
