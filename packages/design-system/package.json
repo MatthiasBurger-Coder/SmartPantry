@@ -1,0 +1,8 @@
+{
+  "name": "@smartpantry/design-system",
+  "private": true,
+  "exports": "./index.css",
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.0"
+  }
+}

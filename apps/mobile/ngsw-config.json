@@ -3,6 +3,6 @@
   "assetGroups": [{
     "name": "app",
     "installMode": "prefetch",
-    "resources": { "files": ["/index.html", "/*.css", "/*.js", "/manifest.webmanifest", "/icon.svg"] }
+    "resources": { "files": ["/index.html", "/*.css", "/*.js", "/manifest.webmanifest", "/icon.svg", "/media/*.woff2", "/media/*.svg"] }
   }]
 }

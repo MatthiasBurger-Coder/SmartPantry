@@ -7,11 +7,15 @@ import { isBackendReady } from '@smartpantry/api';
   selector: 'app-root',
   template: `
     <main>
-      <strong>SmartPantry</strong>
-      <h1>Verbindung</h1>
-      <p role="status">{{ ready() === null ? 'Prüfe Verbindung …' :
-        ready() ? 'Server bereit' : 'Server nicht verfügbar' }}</p>
-      <button [disabled]="ready() === null" (click)="check()">Erneut prüfen</button>
+      <header class="sp-brand">SmartPantry</header>
+      <section class="sp-card">
+        <h1>Verbindung</h1>
+        <p role="status" class="sp-badge" [class.sp-badge--success]="ready() === true"
+           [class.sp-badge--error]="ready() === false">
+          {{ ready() === null ? 'Prüfe Verbindung …' : ready() ? 'Server bereit' : 'Server nicht verfügbar' }}
+        </p>
+        <button class="sp-button" [disabled]="ready() === null" (click)="check()">Erneut prüfen</button>
+      </section>
     </main>
   `
 })

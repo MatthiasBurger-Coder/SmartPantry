@@ -15,11 +15,15 @@ function Administration() {
 
   return (
     <main>
-      <strong>SmartPantry / Administration</strong>
-      <h1>Serverstatus</h1>
-      <p role="status">{ready === null ? 'Prüfe Verbindung …' :
-        ready ? 'Server bereit' : 'Server nicht verfügbar'}</p>
-      <button disabled={ready === null} onClick={check}>Erneut prüfen</button>
+      <header className="sp-brand">SmartPantry <span>Administration</span></header>
+      <section className="sp-card">
+        <h1>Serverstatus</h1>
+        <p role="status" className={`sp-badge ${ready === null ? '' :
+          ready ? 'sp-badge--success' : 'sp-badge--error'}`}>
+          {ready === null ? 'Prüfe Verbindung …' : ready ? 'Server bereit' : 'Server nicht verfügbar'}
+        </p>
+        <button className="sp-button" disabled={ready === null} onClick={check}>Erneut prüfen</button>
+      </section>
     </main>
   );
 }

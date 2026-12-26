@@ -3,7 +3,7 @@
   "short_name": "SmartPantry",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#faf9f2",
-  "theme_color": "#155842",
+  "background_color": "#f4faf6",
+  "theme_color": "#064e3b",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }

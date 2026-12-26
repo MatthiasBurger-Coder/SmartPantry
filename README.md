@@ -38,6 +38,8 @@ Bei belegtem Windows-Port zeigt das Terminal `EADDRINUSE`. Den Port prüfen und 
 
 ### Aufteilung und Schnittstellen
 
+Die React-Administration und der Angular-Client laden dasselbe [Design-System](packages/design-system/DESIGN.md). Farben, Typografie, Logo und Komponentenstile werden in `packages/design-system` gepflegt. Das Layout bleibt bei der jeweiligen Anwendung. Beide Statusseiten folgen der hellen oder dunklen Systemeinstellung.
+
 - Die beiden Oberflächen und der [gemeinsame API-Client](packages/api) bilden npm-Workspaces mit einer Lockdatei. Beide Entwicklungsserver leiten `/api` an Spring Boot weiter. Der Client prüft bei `GET /api/health` den HTTP-Erfolg und das JSON-Feld `status` auf `UP`. Bei einem Ausfall oder nach fünf Sekunden ohne Antwort lässt sich die Prüfung wiederholen.
 - Das Backend hat einen eigenen Gradle-Build und alleinigen Zugriff auf PostgreSQL. Die künftige Fachlogik für Einkauf, Vorrat und Empfehlungen bleibt unabhängig von Spring, HTTP, Datenbank und Benutzeroberflächen. Adapter übernehmen die Anbindung.
 - Die [Compose-Konfiguration](compose.yaml) ist für die lokale Entwicklung ausgelegt. Nur der Backend-Port wird auf dem Loopback-Interface veröffentlicht. PostgreSQL nutzt ein persistentes Volume. Ein eigenes `DB_PASSWORD` lässt sich vor der ersten Initialisierung in einer lokalen `.env` setzen. Für die Entwicklung nur synthetische Daten verwenden.

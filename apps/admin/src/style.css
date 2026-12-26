@@ -1,4 +1,17 @@
-body { background: #f2f6fa; color: #183659; font: 1.1rem system-ui, sans-serif; }
-main { margin: 12vh auto; padding: 1rem; max-width: 48rem; }
-button { background: #183659; color: white; font: inherit; border: 0; border-radius: .4rem; padding: .8rem 1.5rem; cursor: pointer; }
-button:disabled { opacity: .6; cursor: wait; }
+@import '@smartpantry/design-system';
+
+main {
+  max-width: 38rem;
+  margin: 12vh auto;
+  padding: var(--sp-space-md);
+}
+
+.sp-brand { flex-wrap: wrap; margin-bottom: var(--sp-space-lg); }
+.sp-brand span { margin-left: auto; font-size: var(--sp-body); font-weight: 500; }
+.sp-card { display: grid; align-items: center; gap: var(--sp-space-lg); }
+.sp-badge { margin: 0; justify-self: start; }
+
+@media (min-width: 34rem) {
+  .sp-card { grid-template-columns: 1fr auto; }
+  h1 { grid-column: 1 / -1; }
+}

@@ -1,0 +1,38 @@
+:root {
+  color-scheme: light dark;
+  --sp-brand: #064e3b;
+  --sp-primary: light-dark(#22a055, #64d996);
+  --sp-action: light-dark(#14783d, #79e2a5);
+  --sp-action-hover: light-dark(#106433, #a4efc2);
+  --sp-on-action: light-dark(#fff, #0f291e);
+  --sp-active: light-dark(#e9f7ef, #214637);
+  --sp-background: light-dark(#f4faf6, #0c1a14);
+  --sp-surface: light-dark(#fff, #152a21);
+  --sp-border: light-dark(#e2ece5, #345346);
+  --sp-text: light-dark(#0f291e, #effbf3);
+  --sp-outline: light-dark(#678472, #93b7a3);
+  --sp-pending: #fde68a;
+  --sp-pending-selected: #fcd34d;
+  --sp-on-pending: #0f291e;
+  --sp-success-bg: light-dark(#dcfce7, #19482e);
+  --sp-success-text: light-dark(#166534, #acf5c8);
+  --sp-error-bg: light-dark(#ffebe8, #512728);
+  --sp-error-text: light-dark(#942c23, #ffc5bf);
+
+  --sp-font-family: 'Inter Variable', system-ui, sans-serif;
+  --sp-title: clamp(1.75rem, 4vw, 2rem);
+  --sp-card-title: 1.25rem;
+  --sp-kpi: 2.5rem;
+  --sp-body: .9375rem;
+  --sp-meta: .8125rem;
+  --sp-space-sm: .5rem;
+  --sp-space-md: 1rem;
+  --sp-space-lg: 1.5rem;
+  --sp-radius-card: 1rem;
+  --sp-radius-input: .5rem;
+  --sp-radius-pill: 9999px;
+  --sp-shadow: 0 8px 32px rgb(6 50 32 / 6%);
+}
+
+[data-theme="light"] { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }

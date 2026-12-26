@@ -1,4 +1,11 @@
-body { background: #faf9f2; color: #155842; font: 1.1rem system-ui, sans-serif; }
-main { margin: 12vh auto; padding: 1rem; max-width: 24rem; }
-button { background: #155842; color: white; font: inherit; border: 0; border-radius: 2rem; padding: .8rem 1.5rem; cursor: pointer; }
-button:disabled { opacity: .6; cursor: wait; }
+@import '@smartpantry/design-system';
+
+main {
+  max-width: 26rem;
+  margin: 8vh auto;
+  padding: var(--sp-space-md);
+}
+
+.sp-brand { margin-bottom: var(--sp-space-lg); }
+.sp-badge { margin: var(--sp-space-lg) 0; }
+.sp-button { display: block; width: 100%; }

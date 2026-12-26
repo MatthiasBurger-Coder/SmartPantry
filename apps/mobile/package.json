@@ -7,6 +7,7 @@
   },
   "dependencies": {
     "@smartpantry/api": "*",
+    "@smartpantry/design-system": "*",
     "@angular/core": "22.3.4",
     "@angular/compiler": "22.3.4",
     "@angular/platform-browser": "22.3.4",

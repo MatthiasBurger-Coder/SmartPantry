@@ -1,0 +1,88 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--sp-background);
+  color: var(--sp-text);
+  font: var(--sp-body)/1.5 var(--sp-font-family);
+  font-variant-numeric: tabular-nums;
+}
+
+h1 { margin: 0; font-size: var(--sp-title); line-height: 1.2; }
+h2 { margin: 0; font-size: var(--sp-card-title); font-weight: 600; }
+.sp-kpi { font-size: var(--sp-kpi); font-weight: 800; }
+
+.sp-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-space-sm);
+  font-size: var(--sp-card-title);
+  font-weight: 800;
+}
+
+.sp-brand::before {
+  content: "";
+  width: 2.5rem;
+  height: 2.5rem;
+  background: url('./assets/icon.svg') center / contain no-repeat;
+}
+
+.sp-card {
+  padding: var(--sp-space-lg);
+  border: 1px solid var(--sp-border);
+  border-radius: var(--sp-radius-card);
+  background: var(--sp-surface);
+  box-shadow: var(--sp-shadow);
+}
+
+.sp-button, .sp-input {
+  min-height: 2.75rem;
+  padding: var(--sp-space-sm) var(--sp-space-md);
+  border-radius: var(--sp-radius-input);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-input {
+  width: 100%;
+  border: 1px solid var(--sp-outline);
+  color: var(--sp-text);
+  background: var(--sp-surface);
+}
+
+.sp-button {
+  border: 1px solid transparent;
+  background: var(--sp-action);
+  color: var(--sp-on-action);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sp-button:enabled:hover { background: var(--sp-action-hover); }
+.sp-button:disabled { opacity: .65; cursor: not-allowed; }
+.sp-button--secondary { background: transparent; border-color: currentColor; color: var(--sp-action); }
+.sp-button--secondary:enabled:hover { background: var(--sp-active); }
+:focus-visible { outline: 3px solid var(--sp-action); outline-offset: 3px; }
+
+.sp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-space-sm);
+  padding: .375rem .75rem;
+  border-radius: var(--sp-radius-pill);
+  background: var(--sp-active);
+  font-size: var(--sp-meta);
+  font-weight: 600;
+}
+
+.sp-badge::before {
+  content: "";
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.sp-badge--success { background: var(--sp-success-bg); color: var(--sp-success-text); }
+.sp-badge--pending { background: var(--sp-pending); color: var(--sp-on-pending); }
+.sp-badge--error { background: var(--sp-error-bg); color: var(--sp-error-text); }

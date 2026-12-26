@@ -8,7 +8,7 @@
     "mobile": "node scripts/dev.mjs mobile",
     "bridge:check": "node.exe scripts/windows-bridge.mjs --check",
     "build": "npm run build --workspaces --if-present",
-    "test": "node --test packages/api/*.test.js scripts/*.test.mjs",
+    "test": "node --test packages/api/*.test.js packages/design-system/*.test.mjs scripts/*.test.mjs",
     "verify": "npm test && npm run build && docker compose run --rm --no-deps backend ./gradlew --no-daemon build"
   }
 }
