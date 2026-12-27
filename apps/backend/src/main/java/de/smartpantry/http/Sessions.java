@@ -16,7 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/v1/session")
+@RequestMapping("/api/v1")
 class Sessions {
     private static final String COOKIE = "sp_session";
     private final Argon2PasswordEncoder passwords = new Argon2PasswordEncoder(16, 32, 1, 19456, 2);
@@ -29,8 +29,9 @@ class Sessions {
     private final AccessLimits limits;
     private final boolean local;
     private final Set<String> origins;
+    private final Profiles profiles;
 
-    Sessions(JdbcTemplate db, TransactionTemplate tx, Clock clock, AccountPolicy policy, AccessLimits limits,
+    Sessions(JdbcTemplate db, TransactionTemplate tx, Clock clock, AccountPolicy policy, AccessLimits limits, Profiles profiles,
              @Value("${smartpantry.local-test:false}") boolean local,
              @Value("${smartpantry.web-origins:}") Set<String> origins) {
         this.db = db;
@@ -40,6 +41,7 @@ class Sessions {
         this.limits = limits;
         this.local = local;
         this.origins = origins;
+        this.profiles = profiles;
     }
 
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 3600000, initialDelay = 3600000)
@@ -49,8 +51,17 @@ class Sessions {
                 Timestamp.from(now.minusSeconds(policy.idle())), Timestamp.from(now.minusSeconds(policy.absolute())));
     }
 
-    @RequestMapping(method = {RequestMethod.POST, RequestMethod.GET, RequestMethod.DELETE})
+    @RequestMapping(path = "/session", method = {RequestMethod.POST, RequestMethod.GET, RequestMethod.DELETE})
     ResponseEntity<?> handle(HttpServletRequest request, HttpServletResponse response) {
+        return handle(request, response, false);
+    }
+
+    @RequestMapping(path = "/me/profile", method = {RequestMethod.GET, RequestMethod.PATCH})
+    ResponseEntity<?> profile(HttpServletRequest request, HttpServletResponse response) {
+        return handle(request, response, true);
+    }
+
+    private ResponseEntity<?> handle(HttpServletRequest request, HttpServletResponse response, boolean profile) {
         response.setHeader("Cache-Control", "no-store");
         String origin = request.getHeader("Origin");
         String client = request.getHeader("X-Client");
@@ -67,7 +78,7 @@ class Sessions {
         boolean android = "android".equals(client) || auth != null;
         if (android && (origin != null || cookies || "web".equals(client))) return ResponseEntity.status(403).build();
         if (login && auth != null) return JsonInput.error(400);
-        if (!android && (login || logout) && (origin == null || !"web".equals(client)))
+        if (!android && (login || logout || request.getMethod().equals("PATCH")) && (origin == null || !"web".equals(client)))
             return ResponseEntity.status(403).build();
         try {
             if (login) {
@@ -86,7 +97,7 @@ class Sessions {
                     token = cookie.getValue();
                 }
             String key = AccessLimits.hash(token == null ? "" : token);
-            return tx.execute(status -> use(key, android, logout));
+            return tx.execute(status -> use(key, android, logout, profile ? request : null));
         } catch (Registration.InvalidInput invalid) { return denied(); }
         catch (JsonInput.Invalid e) { return JsonInput.error(e.status); }
         catch (RuntimeException failure) { return JsonInput.error(503); }
@@ -94,9 +105,9 @@ class Sessions {
 
     private ResponseEntity<?> denied() { return ResponseEntity.status(401).build(); }
 
-    private String cookie(String value, int seconds) {
+    private String cookie(String value, int seconds, String path) {
         return ResponseCookie.from(COOKIE, value).httpOnly(true).secure(!local)
-                .sameSite("Strict").path("/api/v1/session").maxAge(seconds).build().toString();
+                .sameSite("Strict").path(path).maxAge(seconds).build().toString();
     }
 
     private boolean eligible(Map<String,Object> row) {
@@ -129,16 +140,16 @@ class Sessions {
         body.put("id", id);
         body.put("displayName", user.get("display_name"));
         if (android) body.put("token", token);
-        else result.header("Set-Cookie", cookie(token, policy.absolute()));
+        else result.header("Set-Cookie", cookie(token, policy.absolute(), "/api/v1"), cookie("", 0, "/api/v1/session"));
         return result.body(body);
     }
 
-    private ResponseEntity<?> use(String key, boolean android, boolean logout) {
+    private ResponseEntity<?> use(String key, boolean android, boolean logout, HttpServletRequest profileRequest) {
         String transport = android ? "android" : "web";
         if (logout) {
             db.update("DELETE FROM account_session WHERE digest=? AND transport=?", key, transport);
             var result = ResponseEntity.noContent();
-            if (!android) result.header("Set-Cookie", cookie("", 0));
+            if (!android) result.header("Set-Cookie", cookie("", 0, "/api/v1"), cookie("", 0, "/api/v1/session"));
             return result.build();
         }
         var rows = db.queryForList("""
@@ -154,7 +165,11 @@ class Sessions {
             db.update("DELETE FROM account_session WHERE digest=?", key);
             return denied();
         }
-        db.update("UPDATE account_session SET touched=? WHERE digest=?", Timestamp.from(now), key);
-        return ResponseEntity.ok(Map.of("id", row.get("id"), "displayName", row.get("display_name")));
+        ResponseEntity<?> result = profileRequest == null
+                ? ResponseEntity.ok(Map.of("id", row.get("id"), "displayName", row.get("display_name")))
+                : profiles.handle((UUID) row.get("id"), profileRequest, now);
+        if (result.getStatusCode().is2xxSuccessful())
+            db.update("UPDATE account_session SET touched=? WHERE digest=?", Timestamp.from(now), key);
+        return result;
     }
 }

@@ -1,6 +1,9 @@
+import { changes, draft, emptyAddress, invalid } from './profile.js';
+
 // Nur der Sitzungsadapter darf auf das geschützte native Token zugreifen.
 const identityId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
-const blank = { password: '', code: '', displayName: '', consent: false, terms: null };
+const blank = { password: '', code: '', displayName: '', consent: false, terms: null,
+  profile: null, profileError: null, reloadProfile: false };
 const pending = 'sp-logout';
 const credential = 'sp-token';
 
@@ -9,11 +12,14 @@ export function createAccount({ request, storage, uuid, android = false }) {
     name: '', resendAt: 0, retryAt: 0 };
   const listeners = new Set();
   let intent;
+  let original;
+  let revision = 0;
   function set(values) {
     state = { ...state, ...values };
     listeners.forEach(callback => callback());
   }
   function navigate(screen, message = '') {
+    original = undefined;
     intent = undefined;
     set({ ...blank, screen, message, name: '', retryAt: 0 });
   }
@@ -27,18 +33,19 @@ export function createAccount({ request, storage, uuid, android = false }) {
         redirect: 'error', body: body && JSON.stringify(body)
       });
       const wait = Number(response.headers.get('Retry-After')) || 60;
-      const data = [200, 201, 409].includes(response.status) ? await response.json() : {};
+      const read = [200, 201, 409].includes(response.status) || (path === 'me/profile' && response.status === 400);
+      const data = read ? await response.json() : {};
       return { status: response.status, data, wait };
     } finally { clearTimeout(timeout); }
   }
-  async function session(method, body) {
+  async function session(method, body, path = 'session', current = revision) {
     const headers = { 'X-Client': android ? 'android' : 'web' };
     if (android && method !== 'POST') {
       const token = await storage.get(credential);
-      if (!token) return { status: 401 };
+      if (!token || current !== revision) return { status: 401 };
       headers.Authorization = 'Bearer ' + token;
     }
-    return send('session', method, body, headers);
+    return send(path, method, body, headers);
   }
   async function logout() {
     navigate('pending', 'Abmeldung noch nicht bestätigt. Verbindung prüfen.');
@@ -50,10 +57,13 @@ export function createAccount({ request, storage, uuid, android = false }) {
     navigate('login', 'Du bist abgemeldet.');
   }
   async function authenticate(login) {
+    const current = revision;
     if (await storage.get(pending)) return logout();
+    if (current !== revision) return;
     const body = login ? { email: state.email, password: state.password } : undefined;
     set({ password: '', name: '' });
     const { status, data, wait } = await session(login ? 'POST' : 'GET', body);
+    if (current !== revision) return;
     if (status === 401) {
       if (android) await storage.remove(credential);
       return navigate('login', login ? 'Anmeldung fehlgeschlagen. Prüfe deine Angaben und die Bestätigung.' : '');
@@ -65,7 +75,37 @@ export function createAccount({ request, storage, uuid, android = false }) {
       await storage.set(credential, data.token);
     }
     navigate('account');
-    set({ name: data.displayName });
+    set({ name: data.displayName, email: '' });
+  }
+  function closeProfile(message = '', name = state.name) {
+    original = undefined;
+    set({ ...blank, screen: 'account', name, message });
+  }
+  async function profile(save, current) {
+    if (!['account', 'profile'].includes(state.screen)) return;
+    let body;
+    if (save) {
+      if (!state.profile || state.reloadProfile) return;
+      const result = changes(original, state.profile);
+      if (!result.patch) return set(result);
+      body = result.patch;
+      if (!Object.keys(body).length) return closeProfile();
+    } else {
+      original = undefined;
+      set({ ...blank, screen: 'profile' });
+    }
+    const { status, data } = await session(save ? 'PATCH' : 'GET', body, 'me/profile', current);
+    if (current !== revision) return;
+    if (status === 401) {
+      navigate('login', 'Sitzung abgelaufen. Bitte erneut anmelden.');
+      if (android) await storage.remove(credential);
+      return;
+    }
+    if (save && status === 400) return set(invalid(data.fields?.[0]));
+    if (status !== 200) throw Error();
+    original = draft(data);
+    if (save) return closeProfile('Profil gespeichert.', original.displayName);
+    set({ profile: original, name: original.displayName });
   }
   function throttle(seconds, key = 'retryAt') {
     set({ [key]: Date.now() + seconds * 1000, message: 'Zu viele Versuche. Bitte warte kurz.' });
@@ -114,10 +154,23 @@ export function createAccount({ request, storage, uuid, android = false }) {
     set({ resendAt: Date.now() + 60000, message: 'Falls eine Bestätigung aussteht, prüfe dein Postfach.' });
   }
   async function act(action) {
-    if (state.busy) return;
+    if (action === 'invalidate') {
+      revision++;
+      navigate('login');
+      return set({ email: '', busy: false });
+    }
+    const leave = state.screen === 'profile' && (action === 'logout' || action === 'cancelProfile');
+    if (state.busy && !leave) return;
+    const current = ++revision;
     set({ busy: true, message: '' });
     try {
       switch (action) {
+        case 'profile': return await profile(false, current);
+        case 'saveProfile': return await profile(true, current);
+        case 'cancelProfile': if (leave) closeProfile(); return;
+        case 'removeAddress':
+          if (state.profile) set({ profile: { ...state.profile, ...emptyAddress }, profileError: null });
+          return;
         case 'start': return await authenticate(false);
         case 'logout': return await logout();
         case 'register': return await terms('');
@@ -126,15 +179,23 @@ export function createAccount({ request, storage, uuid, android = false }) {
         default: navigate(action);
       }
     } catch {
-      if (state.screen === 'pending') set({ message: 'Abmeldung noch nicht bestätigt. Verbindung prüfen.' });
+      if (current !== revision) return;
+      if (state.screen === 'profile') set({ reloadProfile: true, profileError: null,
+        message: action === 'saveProfile' ? 'Ergebnis ungewiss. Bitte Profil neu laden.' :
+          'Profil konnte nicht geladen werden. Bitte erneut laden.' });
+      else if (state.screen === 'pending') set({ message: 'Abmeldung noch nicht bestätigt. Verbindung prüfen.' });
       else if (state.screen === 'verify') set({ message: 'Ergebnis ungewiss. Versuche die Anmeldung oder wiederhole die Anfrage manuell.' });
       else if (state.screen === 'checking') navigate('login', 'Sitzung nicht geprüft. Verbindung prüfen.');
       else set({ message: 'Keine sichere Antwort. Prüfe die Verbindung und versuche es erneut.' });
-    } finally { set({ busy: false }); }
+    } finally { if (current === revision) set({ busy: false }); }
   }
   return {
     subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback); },
     snapshot: () => state, act,
+    editProfile(field, value) {
+      if (state.busy || !state.profile || state.reloadProfile) return;
+      set({ profile: { ...state.profile, [field]: value }, profileError: null, message: '' });
+    },
     edit(field, value) {
       if (state.busy || state[field] === value) return;
       intent = undefined;
