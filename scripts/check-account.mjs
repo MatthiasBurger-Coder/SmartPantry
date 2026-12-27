@@ -38,6 +38,23 @@ try {
   await page.goto(url);
   await title('Anmelden');
   await scan();
+  await page.getByLabel('E-Mail-Adresse').focus();
+  for (const name of ['Passwort', 'Anmelden', 'Konto erstellen', 'E-Mail bestätigen']) {
+    await page.keyboard.press('Tab');
+    const target = name === 'Passwort' ? page.getByLabel(name) : page.getByRole('button',{name,exact:true});
+    await expect(target).toBeFocused();
+  }
+  await page.keyboard.press('Enter');
+  await title('E-Mail bestätigen');
+  await page.getByLabel('E-Mail-Adresse').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Bestätigungscode')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button',{name:'Neuen Code anfordern'})).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await title('Anmelden');
   await button('Konto erstellen');
   await field('Anzeigename', 'Testperson');
   await field('E-Mail-Adresse', email);
