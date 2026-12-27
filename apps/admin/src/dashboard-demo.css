@@ -1,0 +1,103 @@
+:is(.demo-content, .demo-tools, .demo-nav) button, .demo-settings {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: 0;
+  border: 0;
+  border-radius: .5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+:is(.demo-content, .demo-tools, .demo-nav, .demo-settings) svg { flex: none; }
+.demo-nav { display: grid; gap: .15rem; }
+.demo-nav button { padding: .5rem .65rem; gap: 1rem; }
+.demo-nav [aria-current], .demo-tools > span { background: var(--sp-active); color: var(--sp-action-hover); }
+.demo-tools, .demo-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1.2rem; }
+.demo-tools { gap: .75rem; width: min(100%, 27.5rem); }
+.demo-tools > span { border-radius: var(--sp-radius-pill); padding: .25rem .65rem; font-size: .875rem; }
+.demo-tools button { padding: .4rem; }
+.demo-tools label, .demo-actions button, button.demo-settings {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-outline);
+  border-radius: .5rem;
+  box-shadow: 0 1px 3px #14271a12;
+  min-height: 2.375rem;
+}
+.demo-tools label { flex: 1 1 14rem; min-width: 0; padding-inline: .5rem; gap: .35rem; }
+.demo-tools label svg, .demo-previews svg { width: 1.2rem; }
+.demo-tools input { width: 100%; min-width: 0; border: 0; background: transparent; font: inherit; font-size: .85rem; }
+.demo-tools input::placeholder { color: inherit; opacity: .8; }
+.demo-actions button { min-height: 2.75rem; padding-inline: 1.5rem; }
+.demo-actions button:first-child { background: var(--sp-action-hover); color: var(--sp-on-action); }
+
+.demo-content { container-type: inline-size; font-size: 1.0625rem; line-height: 1.35; }
+.demo-cards, .demo-previews {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 1.625rem;
+}
+.demo-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.demo-cards button, .demo-previews section, .demo-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  background: var(--sp-surface);
+  border: 1px solid color-mix(in srgb, var(--sp-outline) 36%, var(--sp-surface));
+  box-shadow: 0 2px 4px #102e1b14;
+  border-radius: .7rem;
+  overflow-wrap: anywhere;
+}
+.demo-cards button { padding: 1rem 1.125rem; gap: .35rem; min-height: 10.625rem; font-size: .875rem; }
+.demo-cards span:first-child { display: flex; align-items: center; justify-content: space-between; font-size: 1rem; }
+.demo-cards strong { font-size: 1.5625rem; letter-spacing: -.035em; }
+.demo-cards small {
+  margin-top: auto;
+  align-self: flex-start;
+  font-size: .85rem;
+  padding: .3rem .6rem;
+  background: light-dark(#edf0f1, #283c34);
+  border-radius: .4rem;
+}
+.demo-cards button:first-child small { background: var(--sp-active); }
+.demo-cards button:first-child :is(small, strong + span), .demo-previews .demo-link, .demo-previews svg {
+  color: var(--sp-action-hover);
+}
+
+.demo-previews section { min-height: 21.625rem; padding: 1.25rem 1.45rem .65rem; }
+.demo-previews h2 { font-size: 1.375rem; font-weight: 700; margin-bottom: .8rem; letter-spacing: -.025em; }
+.demo-previews label, .demo-previews button { display: flex; align-items: center; gap: .7rem; min-height: 2.7rem; cursor: pointer; }
+.demo-previews input { margin: 0; width: 1.25rem; height: 1.25rem; accent-color: var(--sp-action); flex: none; }
+.demo-previews .demo-receipt { justify-content: space-between; min-height: 3.5rem; font-weight: 600; }
+.demo-receipt span:last-child { text-align: right; }
+.demo-receipt small { display: block; font-size: .875rem; font-weight: 400; }
+.demo-previews .demo-link { margin-top: auto; justify-content: center; font-weight: 600; gap: .45rem; }
+:is(.demo-content, .demo-nav, .demo-tools) button:hover, button.demo-settings:hover, .demo-previews label:hover {
+  box-shadow: inset 0 0 0 2px var(--sp-action);
+}
+.demo-notice {
+  position: fixed;
+  inset: 1rem 1rem auto auto;
+  z-index: 1;
+  width: min(21rem, 100% - 2rem);
+  gap: .75rem;
+  padding: 1rem;
+  box-shadow: 0 6px 24px #102e1b33;
+}
+.demo-notice strong { font-size: var(--sp-card-title); }
+@container (width < 62rem) {
+  .demo-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (width < 49rem) {
+  .demo-previews { grid-template-columns: minmax(0, 1fr); }
+}
+@container (width < 31rem) {
+  .demo-cards { grid-template-columns: minmax(0, 1fr); }
+}

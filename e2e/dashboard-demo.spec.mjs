@@ -1,0 +1,100 @@
+import { expect, test } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+test.use({ viewport: { width: 1347, height: 756 } });
+test.describe.configure({ timeout: 30000 });
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/tests/dashboard.html');
+  await expect(page.getByText('14 Produkte')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+});
+
+test('HOME-02 · vier Kacheln über zwei gleich breiten Vorschauen', async ({ page }, testInfo) => {
+  const bounds = selector => page.locator(selector).evaluateAll(nodes =>
+    nodes.map(node => node.getBoundingClientRect().toJSON()));
+  const cards = await bounds('.demo-cards button');
+  const previews = await bounds('.demo-previews section');
+  const tools = await bounds('.demo-tools > *');
+  const centers = tools.map(tool => tool.top + tool.height / 2);
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+  expect(cards).toHaveLength(4);
+  expect(previews).toHaveLength(2);
+  expect(cards.every(card => card.top === cards[0].top && card.bottom < previews[0].top)).toBe(true);
+  expect(previews[0].top).toBe(previews[1].top);
+  expect(previews[0].width).toBeCloseTo(previews[1].width, 1);
+  for (const link of await page.locator('.demo-link').all()) await expect(link).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]))
+    .toEqual([1347, 756]);
+  const path = testInfo.outputPath('dashboard.png');
+  await page.screenshot({ path });
+  await testInfo.attach('Übersicht im Testrahmen', { path, contentType: 'image/png' });
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(item => item.id)).toEqual([]);
+});
+
+test('HOME-03/04 · elf Einstiege, acht Rückmeldungen und vier lokale Auswahlen', async ({ page }) => {
+  const effects = [];
+  page.on('request', request => effects.push(request.resourceType()));
+  page.on('filechooser', () => effects.push('Dateiauswahl'));
+  await page.evaluate(() => {
+    window.demoEffects = [];
+    document.addEventListener('submit', event => {
+      event.preventDefault();
+      window.demoEffects.push('Formular');
+    });
+    for (const method of ['setItem', 'removeItem', 'clear']) {
+      Storage.prototype[method] = () => window.demoEffects.push(method);
+    }
+  });
+  const button = name => page.getByRole('button', { name, exact: true });
+  const dialog = page.getByRole('dialog');
+  async function check(trigger, title) {
+    await trigger.click();
+    await expect(dialog).toHaveAccessibleName(title);
+    await expect(button('Schließen')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
+  for (const title of ['Einkaufsliste', 'Kassenbons', 'Gemeinschaften', 'Einstellungen']) {
+    await check(button(title), title);
+    await check(page.locator('.demo-cards button').filter({ hasText: title }), title);
+  }
+  await check(button('Zur Einkaufsliste'), 'Einkaufsliste');
+  await check(button('10 weitere Artikel auf der Liste'), 'Einkaufsliste');
+  await check(button('Alle Kassenbons'), 'Kassenbons');
+  await button('Einkaufsliste').click();
+  await button('Übersicht').click();
+  await expect(dialog).toHaveCount(0);
+
+  const boxes = page.getByRole('checkbox');
+  await expect(boxes).toHaveCount(4);
+  const cards = page.locator('.demo-cards');
+  const totals = await cards.innerText();
+  for (const box of await boxes.all()) {
+    await box.check();
+    await expect(page.locator(':checked')).toHaveCount(1);
+    expect(await cards.innerText()).toBe(totals);
+    await box.uncheck();
+  }
+  await boxes.first().check();
+  for (const title of ['Bon hochladen', 'Artikel hinzufügen', 'Benachrichtigungen']) await check(button(title), title);
+  for (const store of ['REWE', 'ALDI Süd', 'EDEKA', 'Lidl']) {
+    await check(page.locator('.demo-receipt').filter({ hasText: store }), store);
+  }
+  const search = page.getByRole('searchbox');
+  await search.fill('Milch');
+  await search.press('Enter');
+  await expect(dialog).toHaveAccessibleName('Suche');
+  await button('Schließen').click();
+  await expect(search).toBeFocused();
+  await page.getByText('Premium').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(boxes.first()).toBeChecked();
+  expect(await page.evaluate(() => window.demoEffects)).toEqual([]);
+  expect(effects).toEqual([]);
+  await page.reload();
+  await expect(boxes).toHaveCount(4);
+  await expect(page.locator(':checked')).toHaveCount(0);
+  expect(await cards.innerText()).toBe(totals);
+});
