@@ -1,6 +1,10 @@
 package de.smartpantry.http;
 
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
 import de.smartpantry.registration.Registration;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -303,7 +307,8 @@ abstract class AccountPostgresCases {
         String first = login(), second = login();
         for (int i=0; i<2; i++) call(delete(SESSION).header("Authorization", first),204);
         call(get(SESSION).header("Authorization", first),401);
-        call(get(SESSION).header("Authorization", second),200);
+        assertEquals("1800000", call(get(SESSION).header("Authorization", second),200)
+                .getHeader("X-Session-Remaining-Ms"));
         clock.seconds = 1800;
         call(get(SESSION).header("Authorization", second),401);
         String third = login();
@@ -311,6 +316,8 @@ abstract class AccountPostgresCases {
             clock.seconds += 1799;
             call(get(SESSION).header("Authorization", third),200);
         }
+        assertEquals("48000", call(get(SESSION).header("Authorization", third),200)
+                .getHeader("X-Session-Remaining-Ms"));
         clock.seconds = 1800 + 86400;
         call(get(SESSION).header("Authorization", third),401);
         String fourth = login();
@@ -325,6 +332,7 @@ abstract class AccountPostgresCases {
         call(post(SESSION).content(LOGIN).header("Origin", ORIGIN),403);
         var web = call(post(SESSION).content(LOGIN).header("Origin",ORIGIN).header("X-Client","web"),200);
         var cookie = web.getCookie("sp_session");
+        assertEquals("1800000", web.getHeader("X-Session-Remaining-Ms"));
         assertTrue(cookie.isHttpOnly() && cookie.getSecure());
         assertFalse(web.getContentAsString().contains("token"));
         call(delete(SESSION).cookie(cookie).header("Origin","https://foreign.invalid").header("X-Client","web"),403);
@@ -332,5 +340,207 @@ abstract class AccountPostgresCases {
         call(get(SESSION).cookie(cookie),200);
         call(delete(SESSION).cookie(cookie).header("Origin",ORIGIN).header("X-Client","web"),204);
         call(get(SESSION).cookie(cookie),401);
+    }
+
+    private static final String PROFILE = "/api/v1/me/profile";
+    private static final String CONTACT = """
+            {"displayName":"Alex","firstName":"A","lastName":"B","phoneNumber":"+493511234",
+             "address":{"street":"Testweg","houseNumber":"12a","postalCode":"01067","city":"Dresden",
+                        "countryCode":"DE","addressAddition":"Haus B"}}
+            """;
+
+    private JsonNode profileCall(MockHttpServletRequestBuilder request, int status) throws Exception {
+        var result = mvc.perform(request.secure(true).contentType("application/json")).andReturn();
+        var response = result.getResponse();
+        assertEquals(status == 200 ? "1800000" : null, response.getHeader("X-Session-Remaining-Ms"));
+        assertEquals(status, response.getStatus());
+        assertEquals("no-store", response.getHeader("Cache-Control"));
+        var api = JsonInput.JSON.readTree(getClass().getResourceAsStream("/openapi.json"));
+        var operation = api.path("paths").required(PROFILE).required(result.getRequest()
+                .getMethod().toLowerCase(Locale.ROOT));
+        var definition = operation.required("responses").required(Integer.toString(status));
+        if (response.getContentAsByteArray().length == 0) {
+            assertFalse(definition.has("content"));
+            return null;
+        }
+        var body = JsonInput.JSON.readTree(response.getContentAsByteArray());
+        var schema = JsonInput.JSON.createObjectNode();
+        schema.set("components", api.required("components"));
+        schema.setAll((ObjectNode) definition.required("content").required("application/json").required("schema"));
+        var validator = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(schema);
+        assertTrue(validator.validate(body).isEmpty(), "Antwort weicht vom Profilvertrag ab");
+        return body;
+    }
+
+    private JsonNode readProfile(String token) throws Exception {
+        return profileCall(get(PROFILE).header("Authorization", token), 200);
+    }
+
+    private JsonNode updateProfile(String token, String patch) throws Exception {
+        var result = profileCall(patch(PROFILE).header("Authorization", token).content(patch), 200);
+        assertEquals(result, readProfile(token));
+        return result;
+    }
+
+    @Test void profileReplacementAndDeletion() throws Exception {
+        deliver();
+        call(verify(code), 204);
+        String token = login();
+        var result = updateProfile(token, CONTACT);
+        assertEquals(EMAIL, result.get("email").asString());
+        assertEquals("01067", result.at("/address/postalCode").asString());
+        assertEquals("12a", result.at("/address/houseNumber").asString());
+        assertEquals("Haus B", result.at("/address/addressAddition").asString());
+        db.update("UPDATE user_account SET phone_verified=TRUE,validated_by_provider=TRUE");
+        var cleared = updateProfile(token, "{\"firstName\":null}");
+        assertTrue(cleared.get("firstName").isNull());
+        assertEquals("B", cleared.get("lastName").asString());
+        assertTrue(db.queryForObject("SELECT phone_verified AND validated_by_provider FROM user_account", Boolean.class));
+        assertTrue(updateProfile(token, "{\"lastName\":null}").get("lastName").isNull());
+        cleared = updateProfile(token, "{\"phoneNumber\":null}");
+        assertTrue(cleared.get("phoneNumber").isNull());
+        assertEquals(result.get("address"), cleared.get("address"));
+        assertTrue(db.queryForObject("SELECT NOT phone_verified AND validated_by_provider FROM user_account", Boolean.class));
+        var replacement = (ObjectNode) result.get("address");
+        replacement.remove("addressAddition");
+        replacement.put("houseNumber", "14");
+        var changed = updateProfile(token, "{\"address\":" + replacement + "}");
+        assertTrue(changed.at("/address/addressAddition").isNull());
+        assertEquals("14", changed.at("/address/houseNumber").asString());
+        assertFalse(db.queryForObject("SELECT validated_by_provider FROM user_account", Boolean.class));
+        cleared = updateProfile(token, "{\"address\":null}");
+        assertTrue(cleared.get("address").isNull());
+        assertEquals("Alex", cleared.get("displayName").asString());
+    }
+
+    @Test void invalidProfileChangesAreAtomic() throws Exception {
+        deliver();
+        call(verify(code), 204);
+        String token = login();
+        var before = updateProfile(token, CONTACT);
+        List<String> cases = List.of("displayName", "displayName", "phoneNumber", "address.countryCode",
+                "address.street", "address.houseNumber", "address.postalCode", "address.city", "address.countryCode");
+        for (int i = 0; i < cases.size(); i++) {
+            var patch = (ObjectNode) JsonInput.JSON.readTree(CONTACT);
+            patch.put("displayName", "Unzulässig");
+            switch (i) {
+                case 0 -> patch.putNull("displayName");
+                case 1 -> patch.put("displayName", " ");
+                case 2 -> patch.put("phoneNumber", "abc");
+                case 3 -> ((ObjectNode) patch.get("address")).put("countryCode", "XX");
+                default -> ((ObjectNode) patch.get("address")).remove(cases.get(i).substring(8));
+            }
+            var error = profileCall(patch(PROFILE).header("Authorization", token).content(patch.toString()), 400);
+            assertEquals(JsonInput.JSON.valueToTree(Map.of("code","INVALID","fields", List.of(cases.get(i)))), error);
+            assertEquals(before, readProfile(token));
+        }
+    }
+
+    @Test void wrongTypesAndInvalidTextLeaveProfileIntact() throws Exception {
+        deliver();
+        call(verify(code), 204);
+        String token = login();
+        var before = updateProfile(token, CONTACT);
+        for (String invalid : List.of("{\"address\":[]}", "{\"address\":{\"postalCode\":1067}}",
+                "{\"firstName\":42}", "{\"lastName\":\"A\\u0000B\"}", "{\"displayName\":\"A\",\"displayName\":\"B\"}")) {
+            profileCall(patch(PROFILE).header("Authorization", token).content(invalid), 400);
+            assertEquals(before, readProfile(token));
+        }
+        assertEquals(before, updateProfile(token, "{}"));
+    }
+
+    @Test void profileIsBoundToSessionOwner() throws Exception {
+        deliver();
+        call(verify(code), 204);
+        String token = login();
+        UUID other = registration.register(new Registration.Request("Bea", "bea@example.invalid", PASS, true,
+                null, null, null, null, null, null, null));
+        db.update("UPDATE user_account SET email_verified=TRUE WHERE id=?", other);
+        db.update("UPDATE user_credentials SET status='ACTIVE' WHERE user_id=?", other);
+        String second = "Bearer " + JsonInput.JSON.readTree(call(nativeLogin().content(LOGIN.replace(EMAIL,"bea@example.invalid")),
+                200).getContentAsString()).get("token").asString();
+        var alex = updateProfile(token, CONTACT);
+        var bea = readProfile(second);
+        assertEquals("Bea", bea.get("displayName").asString());
+        assertTrue(bea.get("address").isNull());
+        for (String field : List.of("id","accountId","email","password","roles","membership","phoneType",
+                "phoneVerified","emailVerified","validatedByProvider","other")) {
+            var patch = JsonInput.JSON.createObjectNode().put("displayName", "Fremd").put(field, other.toString());
+            profileCall(patch(PROFILE).header("Authorization", token).content(patch.toString()), 400);
+        }
+        profileCall(patch(PROFILE).header("Authorization", token)
+                .content("{\"displayName\":\"Fremd\",\"address\":{\"unknown\":true}}"),400);
+        assertEquals(alex, readProfile(token));
+        assertEquals(bea, readProfile(second));
+    }
+
+    @Test void simultaneousSessionsKeepUnrelatedChanges() throws Exception {
+        deliver();
+        call(verify(code), 204);
+        String first = login(), second = login();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var barrier = new CyclicBarrier(2);
+            var rename = pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return call(patch(PROFILE).header("Authorization", first).content("{\"displayName\":\"Alex\"}"), 200);
+            });
+            var phone = pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return call(patch(PROFILE).header("Authorization", second).content("{\"phoneNumber\":\"+493511234\"}"), 200);
+            });
+            rename.get();
+            phone.get();
+        }
+        var fresh = readProfile(first);
+        assertEquals("Alex", fresh.get("displayName").asString());
+        assertEquals("+493511234", fresh.get("phoneNumber").asString());
+    }
+
+    @Test void profileRollbackOnFailedSessionRefresh() throws Exception {
+        deliver();
+        call(verify(code), 204);
+        String token = login();
+        var before = readProfile(token);
+        clock.seconds = 1;
+        db.execute("ALTER TABLE account_session ADD CONSTRAINT test_refresh CHECK (touched=created)");
+        try {
+            call(patch(PROFILE).header("Authorization", token).content(CONTACT), 503);
+        } finally {
+            db.execute("ALTER TABLE account_session DROP CONSTRAINT test_refresh");
+        }
+        assertEquals(before, readProfile(token));
+    }
+
+    @Test void profileTransportsAndExpiry() throws Exception {
+        deliver();
+        call(verify(code), 204);
+        String token = login();
+        var web = call(post(SESSION).content(LOGIN).header("Origin",ORIGIN).header("X-Client","web"),200);
+        var cookie = web.getCookie("sp_session");
+        assertEquals("/api/v1", cookie.getPath());
+        profileCall(get(PROFILE),401);
+        profileCall(patch(PROFILE).header("X-Client","android").content(CONTACT),401);
+        profileCall(patch(PROFILE).header("Origin",ORIGIN).header("X-Client","web").content(CONTACT),401);
+        profileCall(get(PROFILE).cookie(cookie).header("Origin","https://foreign.invalid"),403);
+        profileCall(patch(PROFILE).cookie(cookie).header("Origin","https://foreign.invalid")
+                .header("X-Client","web").content(CONTACT),403);
+        profileCall(patch(PROFILE).cookie(cookie).content(CONTACT),403);
+        profileCall(get(PROFILE).header("Authorization",token).header("Origin",ORIGIN),403);
+        profileCall(patch(PROFILE).cookie(cookie).header("Authorization",token).content(CONTACT),400);
+        assertEquals("Test", readProfile(token).get("displayName").asString());
+        var updated = profileCall(patch(PROFILE).cookie(cookie).header("Origin",ORIGIN)
+                .header("X-Client","web").content(CONTACT),200);
+        assertEquals(updated, readProfile(token));
+        var cleared = updateProfile(token, "{\"phoneNumber\":null}");
+        assertEquals(cleared, profileCall(get(PROFILE).cookie(cookie),200));
+        call(delete(SESSION).cookie(cookie).header("Origin",ORIGIN).header("X-Client","web"),204);
+        profileCall(get(PROFILE).cookie(cookie),401);
+        profileCall(patch(PROFILE).cookie(cookie).header("Origin",ORIGIN).header("X-Client","web").content(CONTACT),401);
+        clock.seconds = 1799;
+        profileCall(patch(PROFILE).header("Authorization",token).content("{\"phoneNumber\":\"x\"}"),400);
+        clock.seconds++;
+        profileCall(patch(PROFILE).header("Authorization",token).content(CONTACT),401);
+        profileCall(get(PROFILE).header("Authorization",token),401);
+        assertEquals(cleared, readProfile(login()));
     }
 }

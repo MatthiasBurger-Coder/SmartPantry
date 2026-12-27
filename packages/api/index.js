@@ -37,3 +37,4 @@ export function registrationIntent(request = fetch, nextId = () => crypto.random
   });
 }
 export { createAccount } from './account.js';
+export { profileLabels } from './profile.js';

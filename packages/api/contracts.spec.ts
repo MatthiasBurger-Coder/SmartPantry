@@ -13,6 +13,20 @@ const logs = api.paths['/api/telemetry/logs'].post;
 const media = logs.requestBody.content['application/json'];
 const validate = validator.compile(media.schema);
 
+test('PRO-1 bis PRO-3 · beide Clients verwenden denselben Profilvertrag', async () => {
+  const { get, patch } = api.paths['/api/v1/me/profile'];
+  const input = patch.requestBody.content['application/json'];
+  const output = get.responses[200].content['application/json'];
+  expect(validator.validate(input.schema, input.example)).toBe(true);
+  expect(validator.validate(output.schema, output.example)).toBe(true);
+  expect(validator.validate(patch.responses[200].content['application/json'].schema, output.example)).toBe(true);
+  for (const invalid of [{ email: null }, { id: 'foreign' }, { displayName: ' ' }, { phoneNumber: 'abc' },
+    { address: { city: 'Bonn' } }, { address: { ...input.example.address, validatedByProvider: true } }])
+    expect(validator.validate(input.schema, invalid)).toBe(false);
+  expect(validator.validate(patch.responses[400].content['application/json'].schema,
+    { code: 'INVALID', fields: ['address.city'] })).toBe(true);
+});
+
 test('Health verlangt UP und keine internen Details', () => {
   const { schema, example } = health[200].content['application/json'];
   expect(example).toEqual({ status: 'UP' });

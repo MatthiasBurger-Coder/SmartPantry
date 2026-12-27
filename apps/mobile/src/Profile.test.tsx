@@ -1,0 +1,159 @@
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AppState, BackHandler } from 'react-native';
+import { Account } from './Account';
+
+jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }));
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: async (key: string) => mockStorage.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => mockStorage.set(key, value),
+  deleteItemAsync: async (key: string) => mockStorage.delete(key)
+}));
+
+const mockStorage = new Map<string, string>();
+const alex = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', displayName: 'Alex' };
+const empty = { displayName: 'Alex', email: 'alex@example.invalid', firstName: null,
+  lastName: null, phoneNumber: null, address: null };
+const address = { street: 'Testweg', houseNumber: '12a', addressAddition: 'Hof',
+  postalCode: '01067', city: 'Dresden', countryCode: 'DE' };
+const complete = { ...empty, address, phoneNumber: '+49351123456' };
+const json = (body: object, status = 200) => new Response(JSON.stringify(body), { status });
+const press = async (name: string) => fireEvent.press(await screen.findByRole('button', { name }));
+const fill = async (name: string, value: string) => fireEvent.changeText(screen.getByLabelText(name), value);
+
+async function open(profile: object | Promise<Response> = empty) {
+  mockStorage.clear();
+  mockStorage.set('sp-token', 'test-session');
+  const request = jest.fn().mockResolvedValueOnce(json(alex))
+    .mockReturnValueOnce(profile instanceof Promise ? profile : Promise.resolve(json(profile)));
+  await render(<Account request={request} diagnose={jest.fn()} />);
+  expect(await screen.findByRole('button', { name: 'Abmelden' })).toBeEnabled();
+  await press('Mein Profil');
+  expect(request).toHaveBeenLastCalledWith('/api/v1/me/profile', expect.objectContaining({
+    method: 'GET', credentials: 'omit', headers: expect.objectContaining({ Authorization: 'Bearer test-session' })
+  }));
+  return request;
+}
+
+afterEach(() => jest.restoreAllMocks());
+
+test('Bei Rückkehr ohne Netz bleibt der Entwurf verborgen', async () => {
+  const listener = jest.spyOn(AppState, 'addEventListener');
+  const request = await open();
+  await fill('Vorname', 'Entwurf');
+  const change = listener.mock.calls.find(([type]) => type === 'change')![1] as (state: string) => void;
+  await act(async () => change('background'));
+  expect(screen.queryByDisplayValue('Entwurf')).toBeNull();
+  request.mockRejectedValueOnce(Error());
+  await act(async () => change('active'));
+  expect(await screen.findByRole('button', { name: 'Anmelden' })).toBeVisible();
+  expect(screen.queryByDisplayValue('Entwurf')).toBeNull();
+});
+
+test('P55-1 · Abbrechen und Android-Zurück verwerfen den Entwurf ohne PATCH', async () => {
+  const back = jest.spyOn(BackHandler, 'addEventListener');
+  const request = await open();
+  expect(screen.getByText(/alex@example.invalid/)).toBeVisible();
+  expect(screen.queryByDisplayValue(empty.email)).toBeNull();
+  await fill('Anzeigename', 'Entwurf');
+  await press('Abbrechen');
+  expect(screen.queryByDisplayValue('Entwurf')).toBeNull();
+  request.mockResolvedValueOnce(json(empty));
+  await press('Mein Profil');
+  expect(screen.getByLabelText('Anzeigename')).toHaveDisplayValue('Alex');
+  await fill('Vorname', 'Privat');
+  await act(() => {
+    expect(back.mock.calls.at(-1)![1]({ type: 'hardwareBackPress', timeStamp: Date.now() })).toBe(true);
+  });
+  expect(screen.getByText('Mein Konto')).toBeVisible();
+  expect(screen.queryByDisplayValue('Privat')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+test('P55-2 · Eine Teilanschrift blockiert den Versand, die vollständige bleibt Text', async () => {
+  const request = await open();
+  await fill('Anzeigename', 'Alex Neu');
+  await fill('Telefonnummer', complete.phoneNumber);
+  await fill('Straße', address.street);
+  await fill('Hausnummer', address.houseNumber);
+  await fill('Postleitzahl', address.postalCode);
+  await fill('Adresszusatz', address.addressAddition);
+  await fill('Ländercode', address.countryCode);
+  await press('Speichern');
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(screen.getByLabelText('Ort').props.accessibilityHint).toMatch(/Ort/);
+  await fill('Ort', address.city);
+  request.mockResolvedValueOnce(json({ ...complete, displayName: 'Alex bestätigt' }));
+  await press('Speichern');
+  expect(request.mock.calls[2][1].method).toBe('PATCH');
+  expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({
+    displayName: 'Alex Neu', address, phoneNumber: complete.phoneNumber
+  });
+  expect(await screen.findByText('Alex bestätigt')).toBeVisible();
+});
+
+test('P55-2 · Telefon und Anschrift separat löschen', async () => {
+  const request = await open(complete);
+  expect(screen.getByLabelText('Adresszusatz')).toHaveDisplayValue('Hof');
+  await fill('Telefonnummer', '');
+  const withoutPhone = { ...complete, phoneNumber: null };
+  request.mockResolvedValueOnce(json(withoutPhone)).mockResolvedValueOnce(json(withoutPhone))
+    .mockResolvedValueOnce(json(empty));
+  await press('Speichern');
+  expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ phoneNumber: null });
+  await press('Mein Profil');
+  expect(screen.getByLabelText('Postleitzahl')).toHaveDisplayValue('01067');
+  await press('Anschrift entfernen');
+  expect(screen.getByLabelText('Adresszusatz')).toHaveDisplayValue('');
+  await press('Speichern');
+  expect(JSON.parse(request.mock.calls[4][1].body)).toEqual({ address: null });
+});
+
+test('P55-3 · Serverfehler am Feld ansagen, bei Verbindungsabbruch nur neu laden', async () => {
+  const request = await open(complete);
+  await fill('Ort', 'Testort');
+  request.mockResolvedValueOnce(json({ code: 'INVALID', fields: ['address.city'] }, 400))
+    .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(json(complete));
+  await press('Speichern');
+  const error = screen.getByLabelText('Ort').props.accessibilityHint;
+  expect(error).toMatch(/Ort/);
+  expect(screen.getByText(error)).toHaveProp('accessibilityLiveRegion', 'assertive');
+  await fill('Ort', 'Anderer Ort');
+  await press('Speichern');
+  expect(screen.queryByRole('button', { name: 'Speichern' })).toBeNull();
+  await press('Neu laden');
+  expect(screen.getByLabelText('Ort')).toHaveDisplayValue('Dresden');
+  expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET', 'PATCH', 'PATCH', 'GET']);
+});
+
+test('P55-3 · 401 entfernt Profil, Entwurf und Sitzung', async () => {
+  const request = await open(complete);
+  await fill('Vorname', 'Entwurf');
+  request.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  await press('Speichern');
+  expect(await screen.findByRole('button', { name: 'Anmelden' })).toBeVisible();
+  expect(screen.queryByDisplayValue('Entwurf')).toBeNull();
+  expect(screen.queryByDisplayValue(address.street)).toBeNull();
+  expect(mockStorage.has('sp-token')).toBe(false);
+});
+
+test.each(['GET', 'PATCH'])('P55-3 · Verspätetes %s nach Abmeldung und Kontowechsel ignorieren', async method => {
+  const late = Promise.withResolvers<Response>();
+  const request = await open(method === 'GET' ? late.promise : complete);
+  if (method === 'PATCH') {
+    await fill('Vorname', 'Entwurf');
+    request.mockReturnValueOnce(late.promise);
+    await press('Speichern');
+  }
+  request.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(json({ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', displayName: 'Bea', token: 'new-session' }));
+  await press('Abmelden');
+  await fill('E-Mail-Adresse', 'bea@example.invalid');
+  await fill('Passwort', 'synthetisches Passwort');
+  await press('Anmelden');
+  await act(() => late.resolve(json(complete)));
+  expect(screen.getByText('Bea')).toBeVisible();
+  expect(screen.queryByText('Alex')).toBeNull();
+  expect(screen.queryByDisplayValue('Entwurf')).toBeNull();
+  expect(screen.queryByDisplayValue(address.street)).toBeNull();
+});

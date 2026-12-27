@@ -36,12 +36,7 @@ final class RegistrationValidation {
         if (request.locale() != null && !supportedLocales.contains(request.locale())) throw new InvalidInput();
         if (request.timezone() != null && !ZONES.contains(request.timezone())) throw new InvalidInput();
 
-        var address = request.address();
-        if (address != null && (blank(address.street()) || blank(address.houseNumber())
-                || blank(address.postalCode()) || blank(address.city()) || blank(address.countryCode())
-                || !Locale.getISOCountries(Locale.IsoCountryCode.PART1_ALPHA2).contains(address.countryCode()))) {
-            throw new InvalidInput();
-        }
+        if (!Profile.invalidAddressFields(request.address()).isEmpty()) throw new InvalidInput();
     }
 
     static String canonicalEmail(String input) {
@@ -62,11 +57,15 @@ final class RegistrationValidation {
 
     static PhoneType phone(String number, String type) {
         if (number == null && type == null) return null;
-        if (number == null || !number.matches("\\+[1-9][0-9]{1,14}")) throw new InvalidInput();
+        if (!validNumber(number)) throw new InvalidInput();
         return switch (type) {
             case "MOBILE", "LANDLINE" -> PhoneType.valueOf(type);
             case null, default -> throw new InvalidInput();
         };
+    }
+
+    static boolean validNumber(String number) {
+        return number != null && number.matches("\\+[1-9][0-9]{1,14}");
     }
 
     static boolean blank(String value) {

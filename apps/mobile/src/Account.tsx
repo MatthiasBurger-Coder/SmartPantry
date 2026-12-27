@@ -1,14 +1,15 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native';
+import { AppState, BackHandler, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native';
 import { addNetworkStateListener } from 'expo-network';
 import { randomUUID } from 'expo-crypto';
 import * as secure from 'expo-secure-store';
 import tokens from '@smartpantry/design-system/native';
 import { createAccount } from '@smartpantry/api';
+import { ProfileFields } from './ProfileFields';
 
 const storage = { get: secure.getItemAsync, set: secure.setItemAsync, remove: secure.deleteItemAsync };
 const titles = { login: 'Anmelden', register: 'Konto erstellen', verify: 'E-Mail bestätigen',
-  account: 'Mein Konto', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
+  account: 'Mein Konto', profile: 'Mein Profil', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
 
 export function Account({ request, diagnose }: { request: typeof fetch; diagnose: () => void }) {
   const [model] = useState(() => createAccount({ request, android: true, uuid: randomUUID, storage }));
@@ -16,11 +17,19 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
   const c = tokens[useColorScheme() === 'dark' ? 'dark' : 'light'];
   const [now, time] = useState(Date.now);
   useEffect(() => {
+    const visibility = AppState.addEventListener('change', status => {
+      void model.act(status === 'active' ? 'foreground' : 'background');
+    });
+    if (AppState.currentState === 'background') void model.act('background');
     void model.act('start');
     const listener = addNetworkStateListener(network => {
       if (network.isConnected && model.snapshot().screen === 'pending') void model.act('logout');
     });
-    return () => listener.remove();
+    return () => {
+      listener.remove();
+      visibility.remove();
+      model.dispose();
+    };
   }, [model]);
   useEffect(() => {
     if (now >= Math.max(s.retryAt, s.resendAt) && s.screen !== 'pending') return;
@@ -31,11 +40,23 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
     return () => clearTimeout(timer);
   }, [now, s.retryAt, s.resendAt, s.screen, model]);
 
+  const profile = s.screen === 'profile';
+  const saving = profile && s.busy && !!s.profile;
+  useEffect(() => {
+    if (!profile) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!saving) void model.act('cancelProfile');
+      return true;
+    });
+    return () => back.remove();
+  }, [model, profile, saving]);
+
   const text = { color: c.text, fontSize: 16 };
   const button = (label: string, action: Parameters<typeof model.act>[0], primary = false, until = 0) => {
     const left = Math.ceil((until - now) / 1000);
-    const disabled = s.busy || left > 0;
-    return <Pressable accessibilityRole="button" disabled={disabled} onPress={() => void model.act(action)}
+    const disabled = action === 'cancelProfile' ? saving : (s.busy && !(profile && action === 'logout')) || left > 0;
+    return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
+      onPress={() => void model.act(action)}
       style={{ minHeight: 48, justifyContent: 'center', backgroundColor: primary ? c.action : c.surface,
         borderRadius: 10, opacity: disabled ? 0.65 : 1 }}>
       <Text style={{ ...text, textAlign: 'center', fontWeight: '600', color: primary ? c['on-action'] : c.action }}>
@@ -54,11 +75,11 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
   const register = s.screen === 'register';
   const verify = s.screen === 'verify';
   const login = s.screen === 'login';
-  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 16 }}>
+  return <ScrollView key={s.screen} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 16 }}>
     <Text style={{ fontSize: 25, fontWeight: '700', color: c.action }}>SmartPantry</Text>
     <View style={{ backgroundColor: c.surface, padding: 18, borderRadius: 18, gap: 14 }}>
       <Text accessibilityRole="header" style={{ ...text, fontSize: 23, fontWeight: '700' }}>{titles[s.screen]}</Text>
-      {s.message && <Text accessibilityLiveRegion="polite" style={text}>{s.message}</Text>}
+      {s.message && !s.profileError && <Text accessibilityLiveRegion="polite" style={text}>{s.message}</Text>}
       {register && field('displayName', 'Anzeigename')}
       {(login || register || verify) && field('email', 'E-Mail-Adresse')}
       {(login || register) && field('password', 'Passwort')}
@@ -77,7 +98,20 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
       {login && button('Konto erstellen', 'register')}
       {login && button('E-Mail bestätigen', 'verify')}
       {(verify || register) && button('Zur Anmeldung', 'login')}
-      {s.screen === 'account' && <><Text style={text}>{s.name}</Text>{button('Abmelden', 'logout', true)}</>}
+      {s.screen === 'account' && <><Text style={text}>{s.name}</Text>{button('Mein Profil', 'profile', true)}</>}
+      {profile && <>
+        {s.busy && <Text accessibilityLiveRegion="polite" style={text}>
+          {saving ? 'Profil wird gespeichert …' : 'Profil wird geladen …'}
+        </Text>}
+        {s.profile && !s.reloadProfile && <>
+          <ProfileFields state={s} edit={model.editProfile} />
+          {button('Anschrift entfernen', 'removeAddress')}
+          {button('Speichern', 'saveProfile', true)}
+        </>}
+        {s.reloadProfile && button('Neu laden', 'profile', true)}
+        {button('Abbrechen', 'cancelProfile')}
+      </>}
+      {(profile || s.screen === 'account') && button('Abmelden', 'logout')}
       {s.screen === 'pending' && button('Abmeldung wiederholen', 'logout', true)}
     </View>
     {login && <Pressable accessibilityRole="button" disabled={s.busy} onPress={diagnose} style={{ padding: 14 }}>

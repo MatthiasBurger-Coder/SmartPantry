@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createAccount } from '@smartpantry/api';
+import { Profile } from './Profile';
 import './style.css';
 
 const storage = {
@@ -8,7 +9,7 @@ const storage = {
   remove: async key => localStorage.removeItem(key)
 };
 const titles = { login: 'Anmelden', register: 'Konto erstellen', verify: 'E-Mail bestätigen',
-  account: 'Mein Konto', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
+  account: 'Mein Konto', profile: 'Mein Profil', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
 
 export function Account() {
   const [model] = useState(() => createAccount({ request: fetch, uuid: () => crypto.randomUUID(), storage }));
@@ -19,12 +20,25 @@ export function Account() {
     const start = () => model.act('start');
     const resume = () => { if (model.snapshot().screen === 'pending') model.act('logout'); };
     const restore = event => { if (event.persisted) window.location.reload(); };
+    const hide = () => model.act('invalidate');
+    const visibility = () => model.act(document.hidden ? 'background' : 'foreground');
+    const invalidate = event => {
+      if (['sp-logout', 'sp-login'].includes(event.key) && event.newValue) hide();
+    };
+    visibility();
     start();
+    document.addEventListener('visibilitychange', visibility);
     window.addEventListener('online', resume);
     window.addEventListener('pageshow', restore);
+    window.addEventListener('pagehide', hide);
+    window.addEventListener('storage', invalidate);
     return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      model.dispose();
       window.removeEventListener('online', resume);
       window.removeEventListener('pageshow', restore);
+      window.removeEventListener('pagehide', hide);
+      window.removeEventListener('storage', invalidate);
     };
   }, [model]);
   useEffect(() => { title.current.focus(); }, [s.screen]);
@@ -52,11 +66,24 @@ export function Account() {
   const register = s.screen === 'register';
   const verify = s.screen === 'verify';
   const login = s.screen === 'login';
-  return <main className="account">
+  const profile = s.screen === 'profile';
+  return <main className={profile ? 'account profile' : 'account'}>
     <header className="sp-brand">SmartPantry</header>
-    <form className="sp-card" noValidate onSubmit={event => { event.preventDefault(); model.act('submit'); }}>
+    <form className="sp-card" noValidate onSubmit={async event => {
+      event.preventDefault();
+      if (profile) {
+        if (s.profile && !s.reloadProfile) model.act('saveProfile');
+        return;
+      }
+      await model.act('submit');
+      if (login && model.snapshot().screen === 'account') {
+        // Der Sitzungscookie hat sich auch für andere Tabs geändert.
+        localStorage.setItem('sp-login', '1');
+        localStorage.removeItem('sp-login');
+      }
+    }}>
       <h1 tabIndex={-1} ref={title}>{titles[s.screen]}</h1>
-      {s.message && <div role="alert">{s.message}</div>}
+      {s.message && !s.profileError && <div role="alert">{s.message}</div>}
       {register && field('displayName', 'Anzeigename', 'text', { autoComplete: 'nickname' })}
       {(login || register || verify) && field('email', 'E-Mail-Adresse', 'email', { autoComplete: 'username' })}
       {(login || register) && field('password', 'Passwort', 'password',
@@ -74,7 +101,9 @@ export function Account() {
       {login && button('Konto erstellen', 'register')}
       {login && button('E-Mail bestätigen', 'verify')}
       {(verify || register) && button('Zur Anmeldung', 'login')}
-      {s.screen === 'account' && <><strong>{s.name}</strong>{button('Abmelden', 'logout', 0, true)}</>}
+      {s.screen === 'account' && <><strong>{s.name}</strong>
+        {button('Mein Profil', 'profile', 0, true)}{button('Abmelden', 'logout')}</>}
+      {profile && <Profile state={s} model={model} />}
       {s.screen === 'pending' && button('Abmeldung wiederholen', 'logout', 0, true)}
     </form>
     {login && <a href="/diagnose">Verbindung prüfen</a>}

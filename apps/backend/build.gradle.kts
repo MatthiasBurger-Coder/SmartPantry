@@ -139,18 +139,21 @@ dependencies {
     pit("org.pitest:pitest-command-line:1.31.1")
     pit("org.pitest:pitest-junit5-plugin:1.2.3")
 }
-tasks.register<JavaExec>("pitRegistration") {
+fun validationMutationTest(name: String, report: String, target: String, tests: String) = tasks.register<JavaExec>(name) {
     group = "verification"
-    description = "Prüft die Validierung aus REG-02 mit PIT und JUnit."
+    description = "Prüft $target mit PIT und JUnit."
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath + pit
     mainClass = "org.pitest.mutationtest.commandline.MutationCoverageReport"
-    args("--reportDir", layout.buildDirectory.dir("reports/pit-registration").get().asFile,
-         "--targetClasses", "de.smartpantry.registration.RegistrationValidation",
-         "--targetTests", "de.smartpantry.registration.RegistrationServiceTest",
+    args("--reportDir", layout.buildDirectory.dir("reports/$report").get().asFile,
+         "--targetClasses", "de.smartpantry.registration.$target",
+         "--targetTests", "de.smartpantry.registration.$tests",
          "--sourceDirs", "src/main/java", "--outputFormats", "XML,HTML",
          "--mutators", "NEGATE_CONDITIONALS", "--excludedMethods", "canonicalEmail,phone,blank,<init>")
 }
+
+validationMutationTest("pitRegistration", "pit-registration", "RegistrationValidation", "RegistrationServiceTest")
+validationMutationTest("pitProfile", "pit-profile", "Profile", "ProfileTest")
 
 val swaggerAssets by configurations.creating
 dependencies {
