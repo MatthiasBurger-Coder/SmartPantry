@@ -24,7 +24,10 @@
     "test:architecture": "node scripts/architecture.mjs",
     "test:smoke": "playwright test --grep @smoke",
     "test:e2e": "playwright test",
-    "test:testcontainers": "docker compose -f compose.testcontainers.yaml run --rm runner"
+    "test:testcontainers": "docker compose -f compose.testcontainers.yaml run --rm runner",
+    "check": "node scripts/check.mjs",
+    "typecheck:android": "npm run typecheck -w @smartpantry/mobile",
+    "test:backend": "docker compose run --rm --no-deps backend-test ./gradlew --no-daemon checkPush"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^13.1.0",

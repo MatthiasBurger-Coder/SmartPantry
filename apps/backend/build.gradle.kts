@@ -1,3 +1,5 @@
+import javax.xml.parsers.DocumentBuilderFactory
+
 plugins {
     java
     jacoco
@@ -99,5 +101,23 @@ for (suite in listOf("postgres", "testcontainers")) {
     }
     integration.configure {
         finalizedBy(report)
+    }
+}
+
+// Separat ausführen, damit auch NO-SOURCE keinen grünen Push liefert.
+tasks.register("checkPush") {
+    group = "verification"
+    dependsOn(tasks.test)
+    val results = tasks.test.get().reports.junitXml.outputLocation
+    doLast {
+        val parser = DocumentBuilderFactory.newDefaultInstance().apply {
+            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        }.newDocumentBuilder()
+        val count = results.get().asFileTree.matching { include("TEST-*.xml") }.files.sumOf { file ->
+            val suite = parser.parse(file).documentElement
+            suite.getAttribute("tests").toInt() - suite.getAttribute("skipped").toInt()
+        }
+        check(count > 0) { "Keine JUnit-Tests ausgeführt" }
+        logger.lifecycle("JUnit: $count Testfälle")
     }
 }
