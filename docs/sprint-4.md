@@ -17,10 +17,8 @@
 
 ## Arbeitsstand vom 27.12.2026
 
-Ausgangspunkt ist `d3f05dc` auf `sprint-4`. Die folgenden Ergebnisse
-gehören zu lokalen Arbeitskopien mit ergänzten Tests und CI-Skripten.
-Die Anwendung blieb unverändert. Einen gemeinsamen Release-Commit mit
-GitHub-Actions-Ergebnissen gibt es für diese Änderungen noch nicht.
+Ausgangspunkt ist `d3f05dc` auf `sprint-4`. Die Anwendung blieb
+unverändert. Zu den lokalen Prüfungen kamen die Läufe auf GitHub hinzu.
 
 * **#49 und #48** stehen nach dem [Test im frischen Checkout](abnahme-4.md)
   und der gemeinsamen Abnahme auf Done. Die PWA lief wie in Sprint 3 im
@@ -30,8 +28,9 @@ GitHub-Actions-Ergebnissen gibt es für diese Änderungen noch nicht.
   Speicherprüfungen sind separat belegt.
 * **#39–41** verwenden denselben [Workflow und Prüfplan](ci.md).
   Die lokale Gegenprobe prüft die Auswertung mit synthetischen Ergebnissen.
-  Die [PR-Prüfung](https://github.com/MatthiasBurger-Coder/SmartPantry/pull/50)
-  läuft auf GitHub. Gesamtlauf und Release-Probelauf folgen nach Integration.
+  Nach zehn erfolgreichen Checks für `2c88820` wurde
+  [PR #50](https://github.com/MatthiasBurger-Coder/SmartPantry/pull/50)
+  als `7213c63` integriert. Beide Git-Bäume sind identisch.
 
 ### GitHub Actions
 
@@ -42,10 +41,23 @@ verwendet jetzt den SDK-Pfad des Runners. Der [Regressionstest](../scripts/ci.te
 mit und ohne lokale Command Line Tools bestand zusammen mit 25 weiteren
 Node-Tests unter Linux. Auch die Architekturprüfung und actionlint bestanden.
 
+Die [PR-Matrix](https://github.com/MatthiasBurger-Coder/SmartPantry/actions/runs/52049144318)
+und die [Push-Prüfungen](https://github.com/MatthiasBurger-Coder/SmartPantry/actions/runs/52049137628)
+bestanden. Das Android-Testpaket lief auf dem Emulator gegen Spring Boot.
+Die [Bild-Gegenprobe](https://github.com/MatthiasBurger-Coder/SmartPantry/actions/runs/52050590352)
+am Merge-Commit meldete die erwartete Abweichung im hellen Design bei
+1024 Pixeln und bewahrte das Differenzbild sowie die axe-Berichte auf.
+Zusätzlich fiel in der Abdeckungsmessung ein sporadischer Fehler im
+[Fokustest](../apps/admin/src/Administration.spec.jsx) auf. Der Test
+prüfte den Fokus nach der Textänderung, bevor React den Effekt ausgeführt
+hatte. Jetzt schließt `act` die Anfrage samt Effekt ab. Ein zweiter Fall
+prüft, dass ein zwischenzeitlich fokussierter Link den Fokus behält.
+Lokal bestanden danach 13 Webtests und alle 81 Fälle mit V8-Abdeckung.
+
 Beim Eintragen der manuellen Belege wird der jeweilige Kandidat mit
 `d3f05dc` verglichen. App- und Backend-Quellen, Verträge, Abhängigkeiten
-und Designsystem stimmen überein. Ausgenommen sind ausschließlich der
-ergänzte Test `SQLiteLogBuffer.test.tsx` und `DESIGN.md`. Die verlinkten
+und Designsystem stimmen überein. Unter `apps` und `packages` änderten sich
+nur `SQLiteLogBuffer.test.tsx`, `Administration.spec.jsx` und `DESIGN.md`. Die verlinkten
 Sichtprüfungen und Geräteproben beziehen sich auf diesen unveränderten
 Produktstand. Die automatischen Gruppen laufen für jeden Kandidaten neu.
 

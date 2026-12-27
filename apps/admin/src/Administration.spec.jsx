@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Administration } from './Administration';
 
 afterEach(() => {
@@ -35,17 +35,24 @@ test('QA-22-2 · nach Netzfehler genau eine manuelle Wiederholung', async () => 
   expect(request).toHaveBeenCalledTimes(2);
 });
 
-test('nach fehlgeschlagener Wiederholung kehrt der Fokus zur Aktion zurück', async () => {
+test.each([false, true])('QA-34 · Fokus nach fehlgeschlagener Wiederholung, neues Ziel=%s', async moved => {
   const pending = Promise.withResolvers();
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ status: 'UP' }))
     .mockReturnValueOnce(pending.promise));
-  render(<Administration />);
+  render(<><Administration /><a href="#hilfe">Hilfe</a></>);
   await screen.findByText('Server bereit');
   const retry = screen.getByRole('button', { name: 'Erneut prüfen' });
+  const help = screen.getByRole('link', { name: 'Hilfe' });
   retry.focus();
   fireEvent.click(retry);
-  retry.blur();
-  pending.reject(new Error('offline'));
-  await screen.findByText('Server nicht verfügbar');
-  expect(document.activeElement).toBe(retry);
+  expect(retry.disabled).toBe(true);
+  if (moved) help.focus();
+  else retry.blur();
+  expect(document.activeElement).toBe(moved ? help : document.body);
+
+  // Der Status erscheint vor dem Effekt, der den Fokus wiederherstellt.
+  await act(async () => { pending.reject(new Error('offline')); });
+  expect(screen.getByRole('status').textContent).toBe('Server nicht verfügbar');
+  expect(retry.disabled).toBe(false);
+  expect(document.activeElement).toBe(moved ? help : retry);
 });
