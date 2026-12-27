@@ -4,7 +4,7 @@
 
 SmartPantry soll diese Fragen für einen gemeinsamen Haushalt beantworten. Die App verbindet eine Einkaufsliste auf zwei Handys mit bestätigten Kassenbons, dem aktuellen Vorrat und regionalen Wochenangeboten. Sie soll erklären, wann sich ein Vorratskauf lohnt, wann eine kleine Menge genügt und wann der Haushalt besser wartet.
 
-**Projektstand** — Die Administration und die native Android-App prüfen die Verbindung zu Spring Boot. Die Android-App hat zusätzlich einen Demo-Modus. Die Selbstregistrierung ist über einen Java-Anwendungsport und HTTP erreichbar. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md) · [Sprint 4 und Abnahme](docs/sprint-4.md)
+**Projektstand** — PC-Webclient und Android-App bieten Registrierung, E-Mail-Bestätigung, Anmeldung und Abmeldung an. Die Verbindungsprüfung ist über „Verbindung prüfen“ erreichbar. Die Android-App hat zusätzlich einen Demo-Modus. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md) · [Sprint 4 und Abnahme](docs/sprint-4.md) · [Sprint 5 und Prüfnachweise](docs/sprint-5.md)
 
 ## Lokal entwickeln
 
@@ -16,7 +16,22 @@ Voraussetzungen sind Node.js 24.19 mit npm 11 und Docker mit Compose. Java 25 LT
 | `npm run admin` | [React-Administration](apps/admin) für den PC | [localhost:25173](http://localhost:25173) |
 | `npm run mobile` | [Android-App mit Expo](docs/android.md) | Metro auf localhost, standardmäßig Port 8081. Für den Windows-Emulator aus WSL `npm run mobile:wsl` verwenden. |
 
-Beim ersten Start lädt der Gradle Wrapper die Abhängigkeiten herunter. In der Administration nach dem Serverstart „Erneut prüfen“ wählen. Vor dem Start von Metro die Adresse mit `export EXPO_PUBLIC_API_URL=http://127.0.0.1:28080` setzen und den Backend-Port über ADB weiterleiten. Für eine Vorführung ohne Backend `EXPO_PUBLIC_DEMO=1 npm run mobile` verwenden. [APK, Emulator und ADB einrichten](docs/android.md).
+Beim ersten Start lädt der Gradle Wrapper die Abhängigkeiten herunter. In der Administration nach dem Serverstart „Verbindung prüfen“ und dann „Erneut prüfen“ wählen. Vor dem Start von Metro die Adresse mit `export EXPO_PUBLIC_API_URL=http://127.0.0.1:28080` setzen und den Backend-Port über ADB weiterleiten. Für eine Vorführung ohne Backend `EXPO_PUBLIC_DEMO=1 npm run mobile` verwenden. [APK, Emulator und ADB einrichten](docs/android.md).
+
+### Lokaler Kontotest
+
+Für einen isolierten Test mit [Mailpit](http://127.0.0.1:28025/) in der lokalen `.env` die folgenden Werte setzen. Zwei **verschiedene** zufällige Geheimnisse mit je `openssl rand -hex 32` erzeugen und als `SMARTPANTRY_REPLAY_SECRETS` und `SMARTPANTRY_CODE_SECRET` ergänzen. Das zweite Geheimnis muss über Neustarts und auf allen Instanzen gleich bleiben. Ein Wechsel macht bereits erzeugte Bestätigungscodes unbrauchbar.
+
+```dotenv
+SMARTPANTRY_LOCAL_TEST=true
+SMARTPANTRY_WEB_ORIGINS=http://127.0.0.1:25173,http://127.0.0.1:35173
+SMARTPANTRY_TERMS_VERSION=demo
+SMARTPANTRY_TERMS_TEXT=Testbedingungen für synthetische Daten. Nur für lokale Tests.
+```
+
+Backend und PC-Client neu starten. „Konto erstellen“ wählen, eine frische Adresse unter `example.invalid` angeben und die Testbedingungen lesen. Den achtstelligen Code aus Mailpit innerhalb von 15 Minuten bestätigen. Ein Ersatzcode ist nach 60 Sekunden möglich. Erst danach mit dem Passwort anmelden. Auf Android zuerst den [lokalen Build und die Portweiterleitung](docs/android.md) einrichten. Die Anmeldung gewährt keine Haushalts- oder Administrationsrechte.
+
+Außerhalb isolierter Tests `SMARTPANTRY_LOCAL_TEST` weglassen, HTTPS und ausdrücklich zugelassene Web-Ursprünge verwenden. Die Testbedingungen sind kein freigegebener Rechtstext. Der Versand mit lokaler Absenderadresse ist für Mailpit vorgesehen.
 
 ### Selbstregistrierung im Backend
 
@@ -45,7 +60,7 @@ Beim Start legt Spring die fehlenden [Tabellen](apps/backend/src/main/resources/
 
 Der Test sendet eine Nachricht an eine zufällige Adresse unter `example.invalid` und prüft über die Mailpit-API Empfänger, Betreff und Text. Die Nachricht bleibt zur Kontrolle im [Testpostfach](http://127.0.0.1:28025/). Mailpit speichert Nachrichten nur vorübergehend. Beim Entfernen des Containers gehen sie verloren.
 
-Spring Boot verwendet im Compose-Netz `mailpit:1025` ohne Zugangsdaten. Die Weboberfläche und die API teilen sich den lokalen Port 28025. Es ist keine Weiterleitung an externe Empfänger eingerichtet. Der Test prüft den Transport. Registrierung, Bestätigungslinks und Kontoaktivierung sind eigene Aufgaben.
+Spring Boot verwendet im Compose-Netz `mailpit:1025` ohne Zugangsdaten. Die Weboberfläche und die API teilen sich den lokalen Port 28025. Es ist keine Weiterleitung an externe Empfänger eingerichtet. Der Transporttest ist unabhängig vom [Kontotest](docs/sprint-5.md).
 
 ### Aus WSL in Windows-Chrome entwickeln
 

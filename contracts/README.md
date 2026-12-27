@@ -3,7 +3,7 @@
 [OpenAPI](openapi.json) ist die gemeinsame Quelle. Spring Boot stellt den
 öffentlichen Healthcheck bereit. Die Actuator-Discovery unter `/api` ist
 keine Client-Operation. Die [HTTP-Adapter](../apps/backend/src/main/java/de/smartpantry/http)
-stellen zusätzlich Registrierung und Telemetrie bereit.
+stellen zusätzlich Registrierung, Bedingungen, Bestätigung, Sitzung und Telemetrie bereit.
 
 Änderungen an Pfaden, Statuscodes, Beispielen und Schemata zusammen einreichen.
 Bei inkompatiblen Änderungen eine neue Hauptversion planen und zuerst die
@@ -34,7 +34,7 @@ den gesamten Batch. Für 429 gilt `Retry-After` in Sekunden.
 ## Registrierung
 
 Für `POST /api/v1/users` genau einen zufälligen UUIDv4-Wert als
-`Idempotency-Key` mitsenden. Der gemeinsame Client erzeugt mit
+`Idempotency-Key` mitsenden. Der bisherige Client erzeugt mit
 `registrationIntent(request, nextId)` eine Funktion pro Absicht. Bei einem
 Verbindungsabbruch dieselbe Funktion mit den identischen Eingaben aufrufen.
 Android übergibt den konfigurierten Transport und `randomUUID` aus Expo.
@@ -48,3 +48,33 @@ mit 409 und `EMAIL_CONFLICT`. 400 meldet ungültige Eingaben, 413 mehr als
 65.536 Bytes, 415 ein ungeeignetes Format und 503 fehlende Voraussetzungen.
 Die UUID gewährt keinen Zugriff. Die [Betriebsanleitung](../README.md)
 beschreibt die Rotation des Geheimnisses.
+
+## Konto und Sitzung
+
+Der [gemeinsame Kontoclient](../packages/api/account.js) lädt vor dem Absenden
+`GET /api/v1/terms` und übergibt die angezeigte Version als `Terms-Version`.
+Bei einer neuen Anfrage führt eine abweichende Version zu 409 mit
+`TERMS_CHANGED`. Der Client verwirft die Zustimmung. Ein bereits verbuchter,
+identischer Versuch liefert zuerst das gespeicherte Ergebnis. Ohne den Header
+bleibt der bisherige Aufruf möglich. Der Client erzeugt nach jeder Änderung
+oder nach 24 Stunden einen neuen Schlüssel.
+
+`POST /api/v1/email-verifications` erwartet E-Mail und Code als Zeichenketten.
+Ein führendes Nullzeichen im achtstelligen Code bleibt erhalten. Bei Erfolg
+liefert der Dienst 204 ohne Sitzung. `POST /api/v1/email-verifications/resend`
+nimmt ausschließlich die E-Mail-Adresse an. Innerhalb der Limits ist die Antwort
+unabhängig vom Kontostatus 202. Bei 429 die Wartezeit in `Retry-After` beachten.
+
+Für `/api/v1/session` verwendet der Webclient ein HttpOnly-Cookie mit SameSite
+Strict. POST und DELETE verlangen einen zugelassenen Origin und `X-Client: web`.
+Android meldet sich mit `X-Client: android` ohne Cookies oder Origin an und
+verwendet das zurückgegebene Token als Bearer für GET und DELETE. Ein GET
+liefert nur ID und Anzeigename. DELETE widerruft nur die vorgelegte Sitzung.
+Der Server prüft den Kontostatus bei jeder Abfrage und setzt `Cache-Control: no-store`.
+
+Für die Limits gelten `smartpantry.limit.<aktion>.seconds`, `.email` und
+`.source` mit den Aktionen `verify`, `resend` und `login`. Vorgaben sind
+60 Sekunden, fünf Anfragen pro Adresse und zwanzig pro Quelle. Bei der
+Anmeldung zählen Fehlversuche. Die Quelle ist die direkte Adresse der
+HTTP-Verbindung. Bei vorgeschaltetem Proxy teilen sich dessen Nutzer das
+Quellenlimit. Das Deployment muss dies bei der Konfiguration berücksichtigen.

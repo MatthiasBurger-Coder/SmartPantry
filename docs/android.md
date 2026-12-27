@@ -14,7 +14,7 @@ oder `export ANDROID_SERIAL=emulator-5586`.
 
 1. In WSL in getrennten Terminals `npm run backend` und `npm run admin`
    starten. Nach dem Systemstart `npm run bridge:check` ausführen und
-   in Windows-Chrome [die Administration](http://127.0.0.1:35173) öffnen.
+   in Windows-Chrome [die Verbindungsprüfung](http://127.0.0.1:35173/diagnose) öffnen.
    Die Anzeige muss „Server bereit“ melden.
 2. Die Backend-Verbindung nach der Tabelle unten einrichten. Für Änderungen
    an TSX die Debug-APK bauen, Metro starten und den
@@ -262,6 +262,7 @@ eingrenzen. Für andere Geräte die Architektur passend wählen.
 ```bash
 unset EXPO_PUBLIC_DEMO
 export EXPO_PUBLIC_LOCAL_TEST=1 EXPO_PUBLIC_API_URL=http://127.0.0.1:28080
+# Nur für die bisherigen automatisierten Diagnoseläufe zusätzlich EXPO_PUBLIC_DIAGNOSTICS=1 setzen.
 SMARTPANTRY_BUILD=31 npm run apk:offline -w @smartpantry/mobile
 apk=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
 adb install -r "$apk"
