@@ -75,11 +75,14 @@ Die Bibliotheken und das Spring-Boot-Plugin sind im [Versionskatalog](apps/backe
 | --- | --- |
 | `npm run check` | Betroffene Tests wie bei Push ausführen. [Auswahl und Voraussetzungen](docs/sprint-2.md#lokal-prüfen) |
 | `npm run verify` | API-Client testen, beide Oberflächen bauen und das Backend mit H2 testen und paketieren. Docker muss laufen, PostgreSQL kann gestoppt bleiben. |
+| `npm run coverage` und `npm run coverage:android` | Vitest/V8 für Web und gemeinsame Pakete sowie Jest für Android getrennt auswerten |
+| `npm run mutation` | Stryker-Pilot für Health und Statusanzeige. [Messumfang und Grenzen](docs/sprint-2.md) |
+| `bash scripts/check-postgres.sh` | [PostgreSQL-Gegenproben](docs/testcontainers.md) mit Docker auf isoliertem Linux-Host |
 | `npm run build` | Admin nach `apps/admin/dist` bauen, TSX prüfen und Android-Bundle in `apps/mobile/dist` erzeugen |
 | `npm test` | Node, Vitest für Admin und Verträge, Jest für Android und Importgrenzen prüfen |
 | `npm run test:smoke` und `npm run test:e2e` | Chromium mit isoliertem Spring Boot und PostgreSQL prüfen. Vorher `npx playwright install chromium --only-shell` ausführen. |
 | `docker compose ps` | Zustand der lokalen Dienste anzeigen |
-| `docker compose logs -f backend` | Serverprotokoll verfolgen |
+| `curl http://127.0.0.1:28080/api/health` | Serverstatus abrufen. Der neu erstellte Backend-Dienst speichert keine Docker-Logkopie. [Fehlerausgabe und Betrieb](docs/qa-backend.md) |
 | `docker compose restart backend` | Backend nach Java-Änderungen neu kompilieren und starten |
 | `docker compose exec db psql -U smartpantry -d smartpantry` | Lokale Datenbankkonsole öffnen |
 | `docker compose down` | Server, Mailpit und Datenbank entfernen, PostgreSQL-Daten und Gradle-Caches in Volumes behalten |
