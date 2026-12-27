@@ -17,7 +17,7 @@ Die Prüfung gilt für lokale Entwicklung. Bei Vertragserweiterungen den Browser
 
 Anwendungsstand `de8cdd1`, im gemeinsamen Kandidaten `0a3cac9` unverändert enthalten. Temurin 25, Gradle 9.9.4 und PostgreSQL 18 unter Docker in WSL. `bash gradlew bootJar checkPush pitRegistration` im Backend-Container bestand mit 80 JUnit-Fällen einschließlich ArchUnit. PIT erkannte 18 von 18 Mutationen im bestehenden Pilotumfang der Registrierungsvalidierung. Das misst keine Mutationsabdeckung der neuen Sitzungslogik.
 
-`docker compose -f compose.registration.yaml up --exit-code-from registration` bestand mit 32 Fällen einschließlich der ergänzten Grenz- und Paralleltests in [AccountPostgresTest](../apps/backend/src/test/java/de/smartpantry/http/AccountPostgresTest.java) und [RegistrationPostgresCases](../apps/backend/src/test/java/de/smartpantry/registration/RegistrationPostgresCases.java).
+`docker compose -f compose.registration.yaml up --exit-code-from registration` bestand mit 32 Fällen einschließlich der ergänzten Grenz- und Paralleltests in [AccountPostgresCases](../apps/backend/src/test/java/de/smartpantry/http/AccountPostgresCases.java) und [RegistrationPostgresCases](../apps/backend/src/test/java/de/smartpantry/registration/RegistrationPostgresCases.java).
 
 | Zuordnung | Risiko und Prüffall | Soll und Ist |
 | --- | --- | --- |
@@ -58,3 +58,7 @@ Der geprüfte Anwendungsstand ist `0a3cac9`. Die Ergänzungen in `c249c44` und `
 **Bedienung.** Beide Farbschemata in Chromium mit axe ohne schwerwiegende oder kritische Befunde. Tastaturpfad über Anmeldung, Codefeld, Ersatzanforderung und Zurück geprüft. Auf Android wurde TalkBack 16.2 aus der [in Sprint 4 verwendeten Quelle](android.md#talkback-prüfung-m24) mit JDK 17 für x86_64 gebaut. Die Übergabe an die Sprachsynthese enthielt die Felder für E-Mail, Passwort, Anzeigename und Bestätigungscode, die Aktionen für Bestätigung, Ersatz und Rückkehr sowie den geänderten Zustand der Zustimmung. Die akustische Qualität wurde nicht beurteilt.
 
 **Automatische Prüfungen.** 26 Node-, 15 Web-, 80 gemeinsame und 24 Android-Tests bestanden. TypeScript, Metro-Bundle, Web-Build und dependency-cruiser bestanden. Im isolierten Stryker-Lauf mit Vitest für `packages/api/account.spec.ts` und `--mutate packages/api/account.js:96:4-96:100` wurden alle acht Mutationen der Schlüsselgültigkeit erkannt. Beide Swagger-Browserläufe bestanden mit dem erweiterten Vertrag erneut. Die Mutationsergebnisse gelten nur für die genannten Ausschnitte. Keine vollständige Nachtlauf-, Screenshot- oder Releaseprüfung.
+
+### Ergänzung zu PR #60
+
+Beim Abgleich vor dem Merge enthielt der Compose-Lauf 32 Fälle, der Testcontainers-Lauf nur die 17 bisherigen Registrierungsfälle. Die 15 neuen Kontofälle teilen sich jetzt dieselbe Testbasis für beide Umgebungen. Die Prüfung in `scripts/check-postgres.sh` bleibt unverändert. Lokal meldeten `docker compose -f compose.registration.yaml up --exit-code-from registration` und `docker compose -f compose.testcontainers.yaml run --rm -T runner` jeweils 32 erfolgreiche Fälle mit Konkurrenz und Rollback. `checkPush` bestätigte 80 JUnit-Fälle einschließlich ArchUnit.
