@@ -33,6 +33,9 @@ services:
       retries: 20
 
   backend:
+    # Ereignisse gehen an stdout. Docker soll keine zweite Kopie aufheben.
+    logging:
+      driver: "none"
     image: eclipse-temurin:25-jdk
     working_dir: /app
     command: ./gradlew --no-daemon bootRun

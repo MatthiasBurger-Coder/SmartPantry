@@ -20,6 +20,7 @@ repositories {
 dependencies {
     implementation(platform(libs.spring.boot.bom))
     implementation(libs.spring.boot.webmvc)
+    implementation("org.aspectj:aspectjweaver")
     implementation(libs.spring.boot.actuator)
     implementation(libs.spring.boot.jdbc)
     implementation(libs.spring.boot.mail)
@@ -130,4 +131,23 @@ tasks.register("checkPush") {
         check(count > 0) { "Keine JUnit-Tests ausgeführt" }
         logger.lifecycle("JUnit: $count Testfälle")
     }
+}
+
+// Isolierter Pilot. Der JUnit-Adapter gehört nur auf den PIT-Klassenpfad.
+val pit = configurations.create("pit")
+dependencies {
+    pit("org.pitest:pitest-command-line:1.31.1")
+    pit("org.pitest:pitest-junit5-plugin:1.2.3")
+}
+tasks.register<JavaExec>("pitRegistration") {
+    group = "verification"
+    description = "Prüft die Validierung aus REG-02 mit PIT und JUnit."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath + pit
+    mainClass = "org.pitest.mutationtest.commandline.MutationCoverageReport"
+    args("--reportDir", layout.buildDirectory.dir("reports/pit-registration").get().asFile,
+         "--targetClasses", "de.smartpantry.registration.RegistrationValidation",
+         "--targetTests", "de.smartpantry.registration.RegistrationServiceTest",
+         "--sourceDirs", "src/main/java", "--outputFormats", "XML,HTML",
+         "--mutators", "NEGATE_CONDITIONALS", "--excludedMethods", "canonicalEmail,phone,blank,<init>")
 }
