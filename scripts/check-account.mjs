@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chromium, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -13,10 +14,10 @@ const page = await context.newPage();
 const button = name => page.getByRole('button', { name, exact: true }).click({ timeout: 5000 });
 const field = (name, value) => page.getByLabel(name, { exact: true }).fill(value, { timeout: 5000 });
 const title = name => expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-async function mailCode() {
+async function mailCode(recipient = email) {
   for (let attempt = 0; attempt < 30; attempt++) {
     const { messages } = await (await fetch(mail + 'messages')).json();
-    const item = messages.find(m => m.To.some(r => r.Address === email));
+    const item = messages.find(m => m.To.some(r => r.Address === recipient));
     if (item) {
       const message = await (await fetch(mail + 'message/' + item.ID)).json();
       return message.Text.match(/\b\d{8}\b/)[0];
@@ -61,6 +62,7 @@ try {
   await button('Konto erstellen');
   await title('E-Mail bestätigen');
   await scan();
+  await page.unroute('**/api/v1/users');
   const code = await mailCode();
   await button('Zur Anmeldung');
   await field('Passwort', password);
@@ -91,5 +93,32 @@ try {
   await title('Anmelden');
   const old = await fetch(url + '/api/v1/session', { headers: { Cookie: cookie.name + '=' + cookie.value } });
   assert.equal(old.status, 401);
+  // Ausschließlich die in diesem Lauf erzeugte Testadresse im isolierten Compose-Projekt.
+  if (process.env.SP_TEST_FIXTURES === '1') {
+    function fixture(sql) {
+      const result = execFileSync('docker', ['compose', '-p', 'sp5', 'exec', '-T', 'db', 'psql',
+        '-U', 'smartpantry', '-XAt', '-v', 'ON_ERROR_STOP=1', '-c', sql], {encoding:'utf8'});
+      assert.match(result, /UPDATE 1/);
+    }
+    fixture("UPDATE user_credentials SET status='DISABLED' WHERE user_id=(SELECT id FROM user_account WHERE email='" + email + "')");
+    await field('E-Mail-Adresse', email);
+    await field('Passwort', password);
+    await button('Anmelden');
+    await expect(page.getByRole('alert')).toContainText('fehlgeschlagen');
+    const pending = randomUUID() + '@example.invalid';
+    await button('Konto erstellen');
+    await field('Anzeigename', 'Ablauftest');
+    await field('E-Mail-Adresse', pending);
+    await field('Passwort', password);
+    await page.getByRole('checkbox').check();
+    await button('Konto erstellen');
+    await title('E-Mail bestätigen');
+    const expired = await mailCode(pending);
+    fixture("UPDATE email_challenge SET issued=current_timestamp-interval '900 seconds' WHERE user_id=(SELECT id FROM user_account WHERE email='" + pending + "')");
+    await field('Bestätigungscode', expired);
+    await button('E-Mail bestätigen');
+    await expect(page.getByRole('alert')).toContainText('abgelaufen');
+    console.log('Chromium: deaktiviertes Konto und abgelaufener Code abgewiesen');
+  }
   console.log('Chromium: Registrierung, Wiederholung, Mailpit, Bestätigung, Sitzung, Offline-Abmeldung, axe OK');
 } finally { await browser.close(); }

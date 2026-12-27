@@ -1,3 +1,4 @@
+import { createServer, connect } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -85,6 +86,27 @@ async function confirmOnPC(first) {
   } finally { await browser.close(); }
 }
 
+// ADB reverse allein beendet keine bereits offenen Keep-Alive-Verbindungen.
+const connections = new Set();
+const proxy = createServer(client => {
+  const upstream = connect(Number(bridge), '127.0.0.1');
+  for (const socket of [client, upstream]) {
+    connections.add(socket);
+    socket.on('error', () => socket.destroy());
+    socket.on('close', () => {
+      connections.delete(socket);
+      client.destroy();
+      upstream.destroy();
+    });
+  }
+  client.pipe(upstream).pipe(client);
+});
+if (cross) {
+  assert.ok(adb('reverse','--list').includes('tcp:28080 tcp:' + bridge));
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  adb('reverse','tcp:28080','tcp:' + proxy.address().port);
+}
+try {
 start();
 await tap('Konto erstellen');
 await fill('Anzeigename','Testperson');
@@ -117,8 +139,8 @@ start();
 await find('Mein Konto');
 console.log('Android: Anmeldung und Sitzungsprüfung nach Neustart OK');
 if (cross) {
-  const route = adb('reverse','--list');
-  assert.ok(route.includes('tcp:28080 tcp:' + bridge));
+  proxy.close();
+  for (const socket of connections) socket.destroy();
   adb('reverse','--remove','tcp:28080');
   try {
     await tap('Abmelden');
@@ -132,3 +154,10 @@ await find('Anmelden','Button');
 start();
 await find('Anmelden','Button');
 console.log('Android: Abmeldung und Neustart OK');
+} finally {
+  if (cross) {
+    if (proxy.listening) proxy.close();
+    for (const socket of connections) socket.destroy();
+    adb('reverse','tcp:28080','tcp:' + bridge);
+  }
+}

@@ -182,6 +182,71 @@ class AccountPostgresTest {
         call(post(VERIFY + "/resend").content(ADDRESS), 429);
     }
 
+    @Test void concurrentWorkersSendOnce() throws Exception {
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var barrier = new CyclicBarrier(2);
+            Callable<Void> run = () -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                deliver();
+                return null;
+            };
+            var first = pool.submit(run);
+            var second = pool.submit(run);
+            first.get();
+            second.get();
+        }
+        assertEquals(1, sends);
+        assertEquals(0, db.queryForObject("SELECT count(material) FROM email_challenge", Integer.class));
+    }
+
+    @Test void lastValidSecondAndFourthFailure() throws Exception {
+        deliver();
+        for (int i=0; i<4; i++) call(verify(code.equals("00000000") ? "00000001" : "00000000"), 422);
+        clock.seconds = 899;
+        call(verify(code), 204);
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM account_session", Integer.class));
+    }
+
+    @Test void lockedAndDisabledCannotVerifyOrReplace() throws Exception {
+        deliver();
+        UUID initial = version();
+        clock.seconds = 90;
+        for (String status : List.of("LOCKED", "DISABLED")) {
+            db.update("UPDATE user_credentials SET status=?", status);
+            call(verify(code),422);
+            call(post(VERIFY + "/resend").content(ADDRESS),202);
+            assertEquals(initial, version());
+            assertEquals(status, db.queryForObject("SELECT status FROM user_credentials", String.class));
+        }
+    }
+
+    @Test void confirmationAndReplacementAreSerialized() throws Exception {
+        deliver();
+        UUID initial = version();
+        clock.seconds = 60;
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var barrier = new CyclicBarrier(2);
+            var confirm = pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return mvc.perform(verify(code).contentType("application/json")).andReturn().getResponse().getStatus();
+            });
+            var replace = pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return call(post(VERIFY + "/resend").content(ADDRESS),202);
+            });
+            replace.get();
+            int status = confirm.get();
+            boolean verified = db.queryForObject("SELECT email_verified FROM user_account", Boolean.class);
+            if (verified) {
+                assertEquals(204, status);
+                assertEquals(0, db.queryForObject("SELECT count(*) FROM email_challenge", Integer.class));
+            } else {
+                assertEquals(422, status);
+                assertNotEquals(initial, version());
+            }
+        }
+    }
+
     @Test void concurrentConsumption() throws Exception {
         db.update("UPDATE email_challenge SET digest=?", codes.digest(user, version(), "01234567"));
         try (var pool = Executors.newFixedThreadPool(2)) {

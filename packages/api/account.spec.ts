@@ -74,3 +74,90 @@ test('Offline-Abmeldung übersteht Neustart und verhindert eine Wiederherstellun
   expect(request.mock.calls.map(([,init]) => init.method)).toEqual(['POST','DELETE','DELETE']);
   expect(values.size).toBe(0);
 });
+
+test('Schlüssel gilt bis ausschließlich 24 Stunden', async () => {
+  vi.useFakeTimers();
+  try {
+    const { model, request } = setup();
+    request.mockResolvedValueOnce(Response.json({version:'A',text:'Test'})).mockRejectedValue(Error());
+    await model.act('register');
+    model.edit('displayName','Test');
+    model.edit('email','test@example.invalid');
+    model.edit('password',crypto.randomUUID());
+    model.edit('consent',true);
+    for (const millis of [0,86399999,86400000]) {
+      vi.setSystemTime(new Date(millis));
+      await model.act('submit');
+    }
+    const keys = request.mock.calls.slice(1).map(([,init]) => init.headers['Idempotency-Key']);
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  } finally { vi.useRealTimers(); }
+});
+
+test.each([400,413,415,422,503])('Registrierungsfehler %i gewährt keinen Zugriff', async status => {
+  const { model, request } = setup();
+  request.mockResolvedValueOnce(Response.json({version:'A',text:'Test'}))
+    .mockResolvedValueOnce(new Response(null,{status}));
+  await model.act('register');
+  model.edit('displayName','Test');
+  model.edit('email','test@example.invalid');
+  model.edit('password',crypto.randomUUID());
+  model.edit('consent',true);
+  await model.act('submit');
+  expect(model.snapshot()).toMatchObject({screen:'register',busy:false,name:''});
+  expect(model.snapshot().message).toContain('fehlgeschlagen');
+});
+
+test('Retry-After sperrt die Bestätigung, eine Ablehnung lässt manuelle Korrektur zu', async () => {
+  vi.useFakeTimers();
+  try {
+    const { model, request } = setup();
+    await model.act('verify');
+    model.edit('email','test@example.invalid');
+    model.edit('code','00000001');
+    request.mockResolvedValueOnce(new Response(null,{status:429,headers:{'Retry-After':'12'}}))
+      .mockResolvedValueOnce(new Response(null,{status:422}))
+      .mockResolvedValueOnce(new Response(null,{status:400}));
+    await model.act('submit');
+    await vi.advanceTimersByTimeAsync(11999);
+    await model.act('submit');
+    expect(request).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await model.act('submit');
+    expect(model.snapshot().message).toContain('ungültig');
+    await model.act('resend');
+    expect(model.snapshot().message).toContain('Adresse');
+    expect(model.snapshot().code).toBe('');
+  } finally { vi.useRealTimers(); }
+});
+
+test('Eine ausstehende oder ausgefallene Sitzungsprüfung zeigt keine Identität', async () => {
+  const { model, values, request } = setup();
+  values.set('sp-token',crypto.randomUUID());
+  let fail: () => void = () => {};
+  request.mockImplementationOnce(() => new Promise((_,reject) => { fail = reject; }));
+  const restoring = model.act('start');
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  expect(model.snapshot()).toMatchObject({screen:'checking',name:''});
+  fail();
+  await restoring;
+  expect(model.snapshot()).toMatchObject({screen:'login',name:''});
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('Anmeldefehler 401, 429 und Verbindungsfehler senden keine Passwörter erneut', async () => {
+  for (const status of [401,429,0]) {
+    const { model, request } = setup();
+    await model.act('start');
+    model.edit('email','test@example.invalid');
+    model.edit('password',crypto.randomUUID());
+    if (status) request.mockResolvedValueOnce(new Response(null,{status}));
+    else request.mockRejectedValueOnce(Error());
+    await model.act('submit');
+    expect(model.snapshot()).toMatchObject({screen:'login',password:'',name:''});
+    expect(request).toHaveBeenCalledTimes(1);
+  }
+});
