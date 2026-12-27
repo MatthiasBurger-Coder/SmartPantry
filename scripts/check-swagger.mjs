@@ -45,7 +45,7 @@ try {
       const key = randomUUID();
       if (path.endsWith('users')) {
         await block.locator('tr[data-param-name="Idempotency-Key"] input').fill(key);
-        if (process.env.SMARTPANTRY_TERMS_VERSION)
+        if (process.env.SMARTPANTRY_TERMS_VERSION && paths[path].post.parameters.some(p => p.name === 'Terms-Version'))
           await block.locator('tr[data-param-name="Terms-Version"] input').fill(process.env.SMARTPANTRY_TERMS_VERSION);
         const body = paths[path].post.requestBody.content['application/json'].example;
         await block.locator('textarea').fill(JSON.stringify({ ...body, email: key + '@example.invalid' }));

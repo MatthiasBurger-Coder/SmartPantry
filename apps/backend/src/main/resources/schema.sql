@@ -48,3 +48,32 @@ CREATE TABLE IF NOT EXISTS registration_replay (
     PRIMARY KEY (scope, request_key)
 );
 CREATE INDEX IF NOT EXISTS replay_expiration ON registration_replay(expires_at);
+
+-- Eine Zeile pro Konto enthält den aktuellen Code-Nachweis und seinen Versandauftrag.
+CREATE TABLE IF NOT EXISTS email_challenge (
+    user_id UUID PRIMARY KEY REFERENCES user_account(id),
+    version UUID NOT NULL,
+    issued TIMESTAMP WITH TIME ZONE NOT NULL,
+    digest BYTEA NOT NULL,
+    failures INTEGER NOT NULL DEFAULT 0,
+    material BYTEA,
+    delivery TEXT NOT NULL DEFAULT 'PENDING',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    due TIMESTAMP WITH TIME ZONE NOT NULL
+);
+CREATE INDEX IF NOT EXISTS delivery_due ON email_challenge(delivery, due);
+
+CREATE TABLE IF NOT EXISTS access_limit (
+    bucket TEXT PRIMARY KEY,
+    started TIMESTAMP WITH TIME ZONE NOT NULL,
+    hits INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS account_session (
+    digest TEXT PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES user_account(id),
+    transport TEXT NOT NULL,
+    created TIMESTAMP WITH TIME ZONE NOT NULL,
+    touched TIMESTAMP WITH TIME ZONE NOT NULL
+);
+CREATE INDEX IF NOT EXISTS session_expiry ON account_session(touched);

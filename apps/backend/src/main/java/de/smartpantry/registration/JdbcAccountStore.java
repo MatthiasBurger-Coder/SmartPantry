@@ -10,7 +10,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import de.smartpantry.registration.RegistrationService.Account;
 import de.smartpantry.registration.RegistrationService.UserCredentials;
 
-record JdbcAccountStore(JdbcTemplate jdbc, TransactionTemplate tx) implements RegistrationService.AccountStore {
+record JdbcAccountStore(JdbcTemplate jdbc, TransactionTemplate tx, CodeIssuer codes) implements RegistrationService.AccountStore {
     @Override
     public void create(Account account, UserCredentials credentials) {
         try {
@@ -24,6 +24,7 @@ record JdbcAccountStore(JdbcTemplate jdbc, TransactionTemplate tx) implements Re
                         Timestamp.from(credentials.passwordChangedAt()), credentials.status().name(),
                         credentials.failedLoginAttempts(), credentials.lockedUntil());
                 if (inserted != 1) throw new Registration.StorageFailure();
+                codes.issue(account.id());
             });
         } catch (DataAccessException | TransactionException failure) {
             // PostgreSQL-Fehler können den Inhalt der betroffenen Zeile enthalten.
