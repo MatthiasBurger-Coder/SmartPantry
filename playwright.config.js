@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
+  updateSnapshots: 'none',
   timeout: 900_000,
   workers: 1,
   use: { browserName: 'chromium', baseURL: 'http://127.0.0.1:25174' },
