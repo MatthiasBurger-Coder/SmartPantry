@@ -19,10 +19,18 @@
         }
       }
     },
+    "/api/v1/users": {
+      "post": {
+        "summary": "Öffentliche Registrierung mit Wiederholung innerhalb von 24 Stunden",
+        "security": [],
+        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"$ref": "#/components/schemas/Id"}}],
+        "requestBody": {"required": true, "description": "UTF-8 ohne Kompression, bis 65536 Bytes, eindeutige Feldnamen", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["email", "displayName", "password", "termsAccepted"], "properties": {"firstName": {"type": ["string", "null"]}, "lastName": {"type": ["string", "null"]}, "locale": {"type": ["string", "null"]}, "timezone": {"type": ["string", "null"]}, "phoneNumber": {"type": ["string", "null"]}, "phoneType": {"type": ["string", "null"]}, "email": {"type": "string"}, "displayName": {"type": "string"}, "password": {"type": "string"}, "termsAccepted": {"const": true}, "address": {"type": ["object", "null"], "additionalProperties": false, "properties": {"street": {"type": ["string", "null"]}, "houseNumber": {"type": ["string", "null"]}, "postalCode": {"type": ["string", "null"]}, "city": {"type": ["string", "null"]}, "countryCode": {"type": ["string", "null"]}, "addressAddition": {"type": ["string", "null"]}}}}}, "example": {"email": "one@example.invalid", "displayName": "Alex", "password": "synthetic-only-123!", "termsAccepted": true}}}},
+        "responses": {"201": {"description": "UUID des angelegten Kontos", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"$ref": "#/components/schemas/Id"}}}, "example": {"id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}}}}, "400": {"description": "INVALID", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["code"], "properties": {"code": {"enum": ["INVALID"]}}}, "example": {"code": "INVALID"}}}}, "409": {"description": "EMAIL_CONFLICT / IDEMPOTENCY_IN_PROGRESS", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["code"], "properties": {"code": {"enum": ["EMAIL_CONFLICT", "IDEMPOTENCY_IN_PROGRESS"]}}}, "example": {"code": "EMAIL_CONFLICT"}}}}, "413": {"description": "TOO_LARGE", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["code"], "properties": {"code": {"enum": ["TOO_LARGE"]}}}, "example": {"code": "TOO_LARGE"}}}}, "415": {"description": "UNSUPPORTED", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["code"], "properties": {"code": {"enum": ["UNSUPPORTED"]}}}, "example": {"code": "UNSUPPORTED"}}}}, "422": {"description": "KEY_REUSED", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["code"], "properties": {"code": {"enum": ["KEY_REUSED"]}}}, "example": {"code": "KEY_REUSED"}}}}, "503": {"description": "UNAVAILABLE", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["code"], "properties": {"code": {"enum": ["UNAVAILABLE"]}}}, "example": {"code": "UNAVAILABLE"}}}}}
+      }
+    },
     "/api/telemetry/logs": {
       "post": {
-        "summary": "Geplant in #9 – anonyme Client-Ereignisse",
-        "x-planned": true,
+        "summary": "Anonyme Client-Ereignisse",
         "security": [],
         "requestBody": {
           "required": true,

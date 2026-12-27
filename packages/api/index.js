@@ -26,4 +26,13 @@ export async function isBackendReady(request = fetch) {
   }
 }
 
-export { correlatedFetch } from './correlation.js';
+export { correlatedFetch, businessFetch } from './correlation.js';
+
+// Ein Aufrufer erzeugt je Absicht genau eine Funktion. Keine Persistenz, kein automatisches Wiederholen.
+export function registrationIntent(request = fetch, nextId = () => crypto.randomUUID()) {
+  const key = nextId();
+  return values => request('/api/v1/users', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify(values)
+  });
+}

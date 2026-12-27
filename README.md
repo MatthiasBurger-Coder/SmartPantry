@@ -4,7 +4,7 @@
 
 SmartPantry soll diese Fragen für einen gemeinsamen Haushalt beantworten. Die App verbindet eine Einkaufsliste auf zwei Handys mit bestätigten Kassenbons, dem aktuellen Vorrat und regionalen Wochenangeboten. Sie soll erklären, wann sich ein Vorratskauf lohnt, wann eine kleine Menge genügt und wann der Haushalt besser wartet.
 
-**Projektstand** — Die Administration und die native Android-App prüfen die Verbindung zu Spring Boot. Die Android-App hat zusätzlich einen Demo-Modus. Die Selbstregistrierung steht als Java-Anwendungsport bereit. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprintbericht und Testnachweise](docs/sprint-1.md)
+**Projektstand** — Die Administration und die native Android-App prüfen die Verbindung zu Spring Boot. Die Android-App hat zusätzlich einen Demo-Modus. Die Selbstregistrierung ist über einen Java-Anwendungsport und HTTP erreichbar. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md) · [Sprint 4 und Abnahme](docs/sprint-4.md)
 
 ## Lokal entwickeln
 
@@ -22,13 +22,22 @@ Beim ersten Start lädt der Gradle Wrapper die Abhängigkeiten herunter. In der 
 
 Der Anwendungsport [Registration](apps/backend/src/main/java/de/smartpantry/registration/Registration.java) nimmt Anzeigename, E-Mail-Adresse, Passwort, ausdrückliche Zustimmung und optionale Profildaten entgegen. `register` liefert nach erfolgreicher Anlage die UUID. Das Konto wartet mit `PENDING_VERIFICATION` auf die Bestätigung und hat keinen Haushaltszugriff. REST, Oberfläche, Versand, Aktivierung und Anmeldung sind außerhalb von [Issue #2](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/2).
 
+Für [POST /api/v1/users](contracts/README.md) in der lokalen `.env` zusätzlich
+`SMARTPANTRY_REPLAY_SECRETS` setzen. Als ersten Wert ein zufälliges Geheimnis
+mit mindestens 32 Zeichen verwenden, etwa lokal mit `openssl rand -hex 32`
+erzeugen. Niemals ins Repository übernehmen. Bei Rotation das neue Geheimnis
+voranstellen und bisherige Werte durch Kommas getrennt für mindestens
+24 Stunden nach ihrem letzten Einsatz auf allen Instanzen behalten.
+Ohne gültige Konfiguration antwortet der HTTP-Endpunkt mit 503.
+Die Telemetrie unter `POST /api/telemetry/logs` benötigt keinen Schlüssel.
+
 Für lokale Versuche die geltende Version der Bedingungen über `SMARTPANTRY_TERMS_VERSION` in der lokalen `.env` setzen und das Backend mit `npm run backend` neu starten. Ohne Version lehnt der Service die Anlage mit `TermsUnavailable` ab. Der Server erfasst den Zeitpunkt der Zustimmung. Ungültige Eingaben führen zu `InvalidInput`. Unterstützte Sprachen über `SMARTPANTRY_SUPPORTED_LOCALES` kommagetrennt konfigurieren. Vorgabe ist ausschließlich `de-DE`. Passwörter umfassen 15 bis 256 Unicode-Codepunkte und dürfen nicht nur aus Leerraum bestehen. Telefonnummer und Typ gemeinsam angeben oder beide weglassen.
 
 Beim Start legt Spring die fehlenden [Tabellen](apps/backend/src/main/resources/schema.sql) an. Der JDBC-Adapter speichert Konto, Zustimmung, Adresse und separate Zugangsdaten mit Argon2id-Hash in einer Transaktion. PostgreSQL entscheidet über die Eindeutigkeit der bereinigten, kleingeschriebenen E-Mail-Adresse auch bei parallelen Anfragen. Nur ein Konflikt auf dieser Adresse ergibt `EmailConflict`. Bei einem Datenbankfehler bricht der Service mit `StorageFailure` ab.
 
 `npm run test:registration` startet ein eigenes [Compose-Projekt](compose.registration.yaml) mit PostgreSQL 18 ohne Hostport. Die Testdaten liegen im Arbeitsspeicher und verschwinden beim Stoppen des Containers. Der Test setzt Uhr und Version selbst und prüft auch konkurrierende Anfragen und den Rollback bei einem Fehler beim Speichern der Zugangsdaten.
 
-`npm run test:testcontainers` wiederholt dieselben elf Fälle mit einem eigenen PostgreSQL-18-Container. Der [Linux-Runner](docs/testcontainers.md) benötigt Zugriff auf den lokalen Docker-Socket. Nur mit vertrauenswürdigem Code verwenden.
+`npm run test:testcontainers` wiederholt dieselben PostgreSQL-Fälle mit einem eigenen PostgreSQL-18-Container. Der [Linux-Runner](docs/testcontainers.md) benötigt Zugriff auf den lokalen Docker-Socket. Nur mit vertrauenswürdigem Code verwenden.
 
 ### E-Mail-Versand lokal prüfen
 
@@ -73,12 +82,17 @@ Die Bibliotheken und das Spring-Boot-Plugin sind im [Versionskatalog](apps/backe
 
 | Befehl | Wirkung |
 | --- | --- |
+| `npm run check` | Betroffene Tests wie bei Push ausführen. [Auswahl und Voraussetzungen](docs/sprint-2.md#lokal-prüfen) |
+| `npm run check -- --all` | Alle Schnelltests aus der [PR- und Releaseprüfung](docs/ci.md) ausführen |
 | `npm run verify` | API-Client testen, beide Oberflächen bauen und das Backend mit H2 testen und paketieren. Docker muss laufen, PostgreSQL kann gestoppt bleiben. |
+| `npm run coverage` und `npm run coverage:android` | Vitest/V8 für Web und gemeinsame Pakete sowie Jest für Android getrennt auswerten |
+| `npm run mutation` | Stryker-Pilot für Health und Statusanzeige. [Messumfang und Grenzen](docs/sprint-2.md) |
+| `bash scripts/check-postgres.sh` | [PostgreSQL-Gegenproben](docs/testcontainers.md) mit Docker auf isoliertem Linux-Host |
 | `npm run build` | Admin nach `apps/admin/dist` bauen, TSX prüfen und Android-Bundle in `apps/mobile/dist` erzeugen |
 | `npm test` | Node, Vitest für Admin und Verträge, Jest für Android und Importgrenzen prüfen |
 | `npm run test:smoke` und `npm run test:e2e` | Chromium mit isoliertem Spring Boot und PostgreSQL prüfen. Vorher `npx playwright install chromium --only-shell` ausführen. |
 | `docker compose ps` | Zustand der lokalen Dienste anzeigen |
-| `docker compose logs -f backend` | Serverprotokoll verfolgen |
+| `curl http://127.0.0.1:28080/api/health` | Serverstatus abrufen. Der neu erstellte Backend-Dienst speichert keine Docker-Logkopie. [Fehlerausgabe und Betrieb](docs/qa-backend.md) |
 | `docker compose restart backend` | Backend nach Java-Änderungen neu kompilieren und starten |
 | `docker compose exec db psql -U smartpantry -d smartpantry` | Lokale Datenbankkonsole öffnen |
 | `docker compose down` | Server, Mailpit und Datenbank entfernen, PostgreSQL-Daten und Gradle-Caches in Volumes behalten |

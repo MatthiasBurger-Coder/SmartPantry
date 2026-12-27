@@ -16,6 +16,7 @@ services:
     command: ./gradlew --no-daemon bootRun
     volumes:
       - ./apps/backend:/app
+      - ./contracts:/contracts:ro
       - cache:/root/.gradle
       - /app/.gradle
       - /app/build

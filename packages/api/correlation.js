@@ -22,3 +22,32 @@ export function correlatedFetch(request, nextId, observe = () => {}) {
     }
   };
 }
+
+// Nur die eigenen, relativen Fachrouten des API-Clients instrumentieren.
+export function businessFetch(request, nextId, report) {
+  return async (url, options = {}) => {
+    if (typeof url !== 'string' || !/^\/api\/(health|v1\/users)(?:[?#]|$)/.test(url)) {
+      return request(url, options);
+    }
+    const id = nextId();
+    let reported = false;
+    function failure(code, correlation = id) {
+      if (reported) return;
+      reported = true;
+      try { report(code, correlation); } catch { /* Diagnose bleibt optional. */ }
+    }
+    const timeout = () => failure('API_TIMEOUT');
+    options.signal?.addEventListener('abort', timeout, { once: true });
+    try {
+      let echoed = id;
+      const response = await correlatedFetch(request, () => id, value => { echoed = value; })(url, options);
+      if (!response.ok) failure('API_FAILURE', echoed);
+      return response;
+    } catch (error) {
+      failure(options.signal?.aborted ? 'API_TIMEOUT' : 'API_FAILURE');
+      throw error;
+    } finally {
+      options.signal?.removeEventListener('abort', timeout);
+    }
+  };
+}

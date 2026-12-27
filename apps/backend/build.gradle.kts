@@ -1,3 +1,5 @@
+import javax.xml.parsers.DocumentBuilderFactory
+
 plugins {
     java
     jacoco
@@ -18,6 +20,7 @@ repositories {
 dependencies {
     implementation(platform(libs.spring.boot.bom))
     implementation(libs.spring.boot.webmvc)
+    implementation("org.aspectj:aspectjweaver")
     implementation(libs.spring.boot.actuator)
     implementation(libs.spring.boot.jdbc)
     implementation(libs.spring.boot.mail)
@@ -31,7 +34,7 @@ dependencies {
     testImplementation(libs.archunit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.testcontainers.junit)
-    testImplementation(libs.json.schema.validator)
+    implementation(libs.json.schema.validator)
     testRuntimeOnly(libs.h2)
     testRuntimeOnly(libs.junit.launcher)
 }
@@ -70,7 +73,7 @@ tasks.register<Test>("mailpitTest") {
     outputs.upToDateWhen { false }
 }
 
-sourceSets.test {
+sourceSets.main {
     resources.srcDir(projectDir.resolve("../../contracts").canonicalFile)
 }
 
@@ -99,5 +102,52 @@ for (suite in listOf("postgres", "testcontainers")) {
     }
     integration.configure {
         finalizedBy(report)
+        doLast {
+            val cases = executedCases(reports.junitXml.outputLocation.get())
+            val race = cases.any { it.startsWith("concurrentRequestsHaveOneWinner(") }
+            val rollback = cases.any { it.startsWith("unrelatedUniqueViolationRollsBackEntireRegistration(") }
+            logger.lifecycle("$suite: ${cases.size} Testfälle, Konkurrenz=$race, Rollback=$rollback")
+        }
     }
+}
+
+fun executedCases(directory: Directory): List<String> {
+    val parser = DocumentBuilderFactory.newDefaultInstance().apply {
+        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+    }.newDocumentBuilder()
+    return directory.asFileTree.matching { include("TEST-*.xml") }.files.flatMap { file ->
+        val nodes = parser.parse(file).getElementsByTagName("testcase")
+        (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element }
+    }.filter { it.getElementsByTagName("skipped").length == 0 }.map { it.getAttribute("name") }
+}
+
+// Separat ausführen, damit auch NO-SOURCE keinen grünen Push liefert.
+tasks.register("checkPush") {
+    group = "verification"
+    dependsOn(tasks.test)
+    val results = tasks.test.get().reports.junitXml.outputLocation
+    doLast {
+        val count = executedCases(results.get()).size
+        check(count > 0) { "Keine JUnit-Tests ausgeführt" }
+        logger.lifecycle("JUnit: $count Testfälle")
+    }
+}
+
+// Isolierter Pilot. Der JUnit-Adapter gehört nur auf den PIT-Klassenpfad.
+val pit = configurations.create("pit")
+dependencies {
+    pit("org.pitest:pitest-command-line:1.31.1")
+    pit("org.pitest:pitest-junit5-plugin:1.2.3")
+}
+tasks.register<JavaExec>("pitRegistration") {
+    group = "verification"
+    description = "Prüft die Validierung aus REG-02 mit PIT und JUnit."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath + pit
+    mainClass = "org.pitest.mutationtest.commandline.MutationCoverageReport"
+    args("--reportDir", layout.buildDirectory.dir("reports/pit-registration").get().asFile,
+         "--targetClasses", "de.smartpantry.registration.RegistrationValidation",
+         "--targetTests", "de.smartpantry.registration.RegistrationServiceTest",
+         "--sourceDirs", "src/main/java", "--outputFormats", "XML,HTML",
+         "--mutators", "NEGATE_CONDITIONALS", "--excludedMethods", "canonicalEmail,phone,blank,<init>")
 }

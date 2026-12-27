@@ -1,0 +1,8 @@
+{
+  "testRunner": "vitest",
+  "mutate": ["packages/api/index.js:17:4-17:65", "apps/admin/src/status.js"],
+  "concurrency": 2,
+  "ignorePatterns": ["coverage", "dist", "build", ".env*", "apps/backend", "apps/mobile", "test-results", "playwright-report", "e2e", "docs"],
+  "reporters": ["clear-text", "json"],
+  "vitest": { "configFile": "vitest.mutation.mjs" }
+}

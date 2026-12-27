@@ -19,20 +19,38 @@
     "test:mail": "docker compose up -d --wait mailpit && docker compose run --rm backend-test ./gradlew --no-daemon mailpitTest",
     "test:node": "node --test packages/api/*.test.js packages/design-system/*.test.mjs scripts/*.test.mjs",
     "test:web": "vitest run apps/admin",
-    "test:shared": "vitest run packages/api/*.spec.ts",
+    "test:shared": "npm run typecheck -w @smartpantry/logging && vitest run packages",
     "test:android": "npm test -w @smartpantry/mobile",
     "test:architecture": "node scripts/architecture.mjs",
     "test:smoke": "playwright test --grep @smoke",
     "test:e2e": "playwright test",
-    "test:testcontainers": "docker compose -f compose.testcontainers.yaml run --rm runner"
+    "test:testcontainers": "docker compose -f compose.testcontainers.yaml run --rm runner",
+    "check": "node scripts/check.mjs",
+    "typecheck:android": "npm run typecheck -w @smartpantry/mobile",
+    "test:backend": "docker compose run --rm --no-deps backend-test ./gradlew --no-daemon checkPush",
+    "coverage": "vitest run --coverage",
+    "coverage:android": "npm test -w @smartpantry/mobile -- --coverage --collectCoverageFrom=src/**/*.{ts,tsx} --collectCoverageFrom=!src/**/*.test.tsx",
+    "mutation": "stryker run"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^13.1.0",
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.1",
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/vitest-runner": "^10.2.0",
+    "@testing-library/react": "^16.3.3",
+    "@vitest/coverage-v8": "^5.1.2",
     "ajv": "^8.21.0",
     "ajv-formats": "^3.0.1",
     "dependency-cruiser": "^18.9.1",
+    "jsdom": "^31.3.0",
     "json-dup-key-validator": "^1.0.3",
+    "msw": "^2.15.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "typed-rest-client": {
+      "qs": "6.17.2"
+    }
   }
 }

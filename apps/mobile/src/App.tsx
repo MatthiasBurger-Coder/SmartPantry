@@ -1,3 +1,6 @@
+import { LoggerProvider, useLogger } from './LoggerProvider';
+import { businessFetch } from '@smartpantry/api';
+import { randomUUID } from 'expo-crypto';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar, useColorScheme } from 'react-native';
 import tokens from '@smartpantry/design-system/native';
@@ -16,14 +19,18 @@ const demoRequest: typeof fetch = async () => {
 const demo = process.env.EXPO_PUBLIC_DEMO === '1';
 const request = demo ? demoRequest : backendRequest(process.env.EXPO_PUBLIC_API_URL);
 
-export function App() {
+export function App() { return <LoggerProvider><Content /></LoggerProvider>; }
+
+function Content() {
+  const logger = useLogger();
+  const monitored = request && !demo ? businessFetch(request, randomUUID, (code, id) => logger?.log('ERROR', code, id)) : request;
   const dark = useColorScheme() === 'dark';
   const colors = tokens[dark ? 'dark' : 'light'];
   return (
     <SafeAreaProvider>
       <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-        <Connection request={request} demo={demo} />
+        <Connection request={monitored} demo={demo} />
       </SafeAreaView>
     </SafeAreaProvider>
   );

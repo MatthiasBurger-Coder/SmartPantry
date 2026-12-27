@@ -1,0 +1,12 @@
+# Nur zusammen mit compose.e2e.yaml. Die Test-Route existiert ausschließlich im Testcontainer.
+services:
+  backend:
+    volumes:
+      - ./e2e/logging:/fixture:ro
+    ports: !override
+      - "127.0.0.1:28083:28080"
+    command: ["sh", "-ec", "./gradlew --no-daemon -I /fixture/source.gradle bootRun > /capture/stdout 2>&1"]
+    tmpfs:
+      - /capture
+    environment:
+      SMARTPANTRY_LOGGING_OTLP_URL: ${TEST_OTLP:+http://127.0.0.1:28080/fixture/export}

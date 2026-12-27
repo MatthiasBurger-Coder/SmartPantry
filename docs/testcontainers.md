@@ -85,4 +85,8 @@ Ergebnis. Die beiden Gegenproben lieferten jeweils Exitcode 1. Ohne Socket
 meldete Testcontainers die fehlende Docker-Umgebung, ohne Kommentar meldete
 `documentsCredentialsOwnershipInPostgres` den fehlenden Nachweis. Nach
 der Gegenprobe blieb kein entsprechend markierter Datenbankcontainer übrig.
-Die Ausführung auf einem CI-Runner für QA-27-1 bleibt offen.
+Der spätere [GitHub-Actions-Lauf](https://github.com/MatthiasBurger-Coder/SmartPantry/actions/runs/52033374521)
+für `3d6ae24` bestätigte QA-27-1 bis QA-27-3. Das [Prüfskript](../scripts/check-postgres.sh)
+setzt einen isolierten Docker-Host ohne weitere markierte Testinstanzen voraus.
+Es prüft beide Fehlerursachen, die Bereinigung und die Anzahl ausgeführter
+Fälle einschließlich Konkurrenz und Rollback. Die Compose-Suite bleibt erhalten.

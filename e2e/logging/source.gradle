@@ -1,0 +1,5 @@
+rootProject {
+    plugins.withId('java') {
+        sourceSets.main.java.srcDir('/fixture')
+    }
+}

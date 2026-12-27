@@ -1,0 +1,14 @@
+{
+  "name": "@smartpantry/logging",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./http": "./http.ts",
+    ".": "./index.ts",
+    "./admin": "./admin.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

@@ -4,7 +4,7 @@ module.exports = {
     { name: 'admin-to-mobile', from: { path: '^apps/admin/' }, to: { path: '^apps/mobile/' } },
     { name: 'mobile-to-admin', from: { path: '^apps/mobile/' }, to: { path: '^apps/admin/' } },
     { name: 'public-api', from: { path: '^apps/' },
-      to: { path: '^packages/', pathNot: '^packages/(api/index.js|design-system/(index.css|native.json))$' } },
+      to: { path: '^packages/', pathNot: '^packages/(api/index.js|logging/(index|http|admin).ts|design-system/(index.css|native.json))$' } },
     { name: 'unresolved', from: {}, to: { couldNotResolve: true } }
   ].map(rule => ({ ...rule, severity: 'error' })),
   options: {

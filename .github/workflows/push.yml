@@ -1,0 +1,33 @@
+name: Push-Prüfungen
+on: push
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.19.0
+          cache: npm
+      - run: npm ci
+      - name: Betroffene Prüfungen
+        env:
+          BASE: ${{ github.event.before }}
+        run: npm run check -- "$BASE"
+      - name: Gegenproben für Testauswahl und TSX
+        run: node scripts/check-regressions.mjs
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: PostgreSQL 18 mit Compose und Testcontainers
+        run: bash scripts/check-postgres.sh

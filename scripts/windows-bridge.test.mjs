@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { duplexPair } from 'node:stream';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkHealth, openTunnel, startBridge } from './windows-bridge.mjs';
@@ -11,6 +13,29 @@ test('unbekannte Dienste starten keinen Prozess', () => {
   for (const service of ['mobile', 'unknown', 'constructor', '__proto__']) {
     assert.throws(() => startBridge(service), /Unbekannter Dienst/);
   }
+});
+
+test('CONNECT leitet Anfrage und Antwort unverändert in beide Richtungen weiter', {
+  timeout: 2000
+}, async t => {
+  const [browser, socket] = duplexPair();
+  const [stream, server] = duplexPair();
+  t.after(() => {
+    for (const end of [browser, socket, stream, server]) end.destroy();
+  });
+  const request = t.mock.fn(() => stream);
+  openTunnel({ request }, socket);
+  assert.deepEqual(request.mock.calls.map(call => call.arguments), [
+    [{ ':method': 'CONNECT', ':authority': 'localhost' }]
+  ]);
+  const query = Buffer.from('GET /api/health HTTP/1.1\r\nHost: localhost\r\n\r\n');
+  const reply = Buffer.from('HTTP/1.1 200 OK\r\n\r\n{"status":"UP"}');
+  const incoming = once(server, 'data');
+  browser.write(query);
+  assert.deepEqual(await incoming, [query]);
+  const outgoing = once(browser, 'data');
+  server.write(reply);
+  assert.deepEqual(await outgoing, [reply]);
 });
 
 test('geschlossene Sessions und synchrone CONNECT-Fehler schließen nur den neuen Socket', t => {
