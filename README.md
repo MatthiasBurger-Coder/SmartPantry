@@ -4,7 +4,7 @@
 
 SmartPantry soll diese Fragen für einen gemeinsamen Haushalt beantworten. Die App verbindet eine Einkaufsliste auf zwei Handys mit bestätigten Kassenbons, dem aktuellen Vorrat und regionalen Wochenangeboten. Sie soll erklären, wann sich ein Vorratskauf lohnt, wann eine kleine Menge genügt und wann der Haushalt besser wartet.
 
-**Projektstand** — Die Administration und die native Android-App prüfen die Verbindung zu Spring Boot. Die Android-App hat zusätzlich einen Demo-Modus. Die Selbstregistrierung steht als Java-Anwendungsport bereit. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprintbericht und Testnachweise](docs/sprint-1.md)
+**Projektstand** — Die Administration und die native Android-App prüfen die Verbindung zu Spring Boot. Die Android-App hat zusätzlich einen Demo-Modus. Die Selbstregistrierung steht als Java-Anwendungsport bereit. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md)
 
 ## Lokal entwickeln
 
@@ -73,6 +73,7 @@ Die Bibliotheken und das Spring-Boot-Plugin sind im [Versionskatalog](apps/backe
 
 | Befehl | Wirkung |
 | --- | --- |
+| `npm run check` | Betroffene Tests wie bei Push ausführen. [Auswahl und Voraussetzungen](docs/sprint-2.md#lokal-prüfen) |
 | `npm run verify` | API-Client testen, beide Oberflächen bauen und das Backend mit H2 testen und paketieren. Docker muss laufen, PostgreSQL kann gestoppt bleiben. |
 | `npm run build` | Admin nach `apps/admin/dist` bauen, TSX prüfen und Android-Bundle in `apps/mobile/dist` erzeugen |
 | `npm test` | Node, Vitest für Admin und Verträge, Jest für Android und Importgrenzen prüfen |
