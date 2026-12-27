@@ -32,20 +32,38 @@ test('Fehler → laufend → Erfolg, ohne parallele Anfragen', async () => {
 test.each([
   ['DOWN', async () => new Response('{"status":"DOWN"}')],
   ['kein Status', async () => new Response('{}')],
-  ['ungültiges JSON', async () => new Response('<html>')],
-  ['Netzfehler', async () => { throw new Error('offline'); }]
+  ['ungültiges JSON', async () => new Response('<html>')]
 ] as const)('Fehler bei %s', async (_, request) => {
   await render(<Connection request={request} />);
   expect(screen.getByText('Server nicht verfügbar')).toBeVisible();
   expect(button()).toBeEnabled();
 });
 
-test('Timeout nach fünf Sekunden, alte Antwort überschreibt den Erfolg nicht', async () => {
+test('QA-23-2 · nach Netzfehler ersetzt die manuelle Wiederholung den Fehler durch Erfolg', async () => {
+  const request = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(up());
+  await render(<Connection request={request} />);
+  const error = screen.getByText('Server nicht verfügbar');
+  expect(error).toBeVisible();
+  expect(error).toHaveProp('accessibilityLiveRegion', 'polite');
+  expect(button()).toBeEnabled();
+  expect(request).toHaveBeenCalledTimes(1);
+
+  await fireEvent.press(button());
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('Server nicht verfügbar')).toBeNull();
+  expect(screen.getByText('Server bereit')).toBeVisible();
+});
+
+test('QA-23-3 · Mehrfachtippen, Timeout und eine Wiederholung trotz verspäteter Antwort', async () => {
   jest.useFakeTimers();
   const late = Promise.withResolvers<Response>();
   const request = jest.fn().mockReturnValueOnce(late.promise).mockResolvedValueOnce(up());
   await render(<Connection request={request} />);
+  expect(screen.getByRole('button', { name: 'Erneut prüfen', disabled: true })).toBeVisible();
+  await fireEvent.press(button());
+  await fireEvent.press(button());
   await act(() => { jest.advanceTimersByTime(4999); });
+  expect(request).toHaveBeenCalledTimes(1);
   expect(button()).toBeDisabled();
   await act(() => { jest.advanceTimersByTime(1); });
   expect(request.mock.calls[0][1].signal.aborted).toBe(true);

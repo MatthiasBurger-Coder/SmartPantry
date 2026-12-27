@@ -37,7 +37,10 @@ test('nach Timeout und HTML bleibt ein verspäteter Erfolg wirkungslos', async (
   const transport = jest.fn().mockReturnValueOnce(late.promise)
     .mockResolvedValueOnce(new Response('<html>')).mockResolvedValueOnce(up());
   await render(<Connection request={backendRequest(local, transport)} />);
-  await act(() => { jest.advanceTimersByTime(5000); });
+  await act(() => { jest.advanceTimersByTime(4999); });
+  expect(transport.mock.calls[0][1].signal.aborted).toBe(false);
+  expect(screen.getByRole('button')).toBeDisabled();
+  await act(() => { jest.advanceTimersByTime(1); });
   expect(transport.mock.calls[0][1].signal.aborted).toBe(true);
   expect(screen.getByText('Server nicht verfügbar')).toBeVisible();
   await fireEvent.press(screen.getByRole('button'));
