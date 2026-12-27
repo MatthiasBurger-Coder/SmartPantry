@@ -1,0 +1,82 @@
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createAccount } from '@smartpantry/api';
+import './style.css';
+
+const storage = {
+  get: async key => localStorage.getItem(key),
+  set: async (key, value) => localStorage.setItem(key, value),
+  remove: async key => localStorage.removeItem(key)
+};
+const titles = { login: 'Anmelden', register: 'Konto erstellen', verify: 'E-Mail bestätigen',
+  account: 'Mein Konto', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
+
+export function Account() {
+  const [model] = useState(() => createAccount({ request: fetch, uuid: () => crypto.randomUUID(), storage }));
+  const s = useSyncExternalStore(model.subscribe, model.snapshot);
+  const title = useRef(null);
+  const [now, time] = useState(Date.now);
+  useEffect(() => {
+    const start = () => model.act('start');
+    const resume = () => { if (model.snapshot().screen === 'pending') model.act('logout'); };
+    const restore = event => { if (event.persisted) window.location.reload(); };
+    start();
+    window.addEventListener('online', resume);
+    window.addEventListener('pageshow', restore);
+    return () => {
+      window.removeEventListener('online', resume);
+      window.removeEventListener('pageshow', restore);
+    };
+  }, [model]);
+  useEffect(() => { title.current.focus(); }, [s.screen]);
+  useEffect(() => {
+    if (now >= Math.max(s.retryAt, s.resendAt) && s.screen !== 'pending') return;
+    const timer = setTimeout(() => {
+      time(Date.now());
+      if (s.screen === 'pending') model.act('logout');
+    }, s.screen === 'pending' ? 10000 : 1000);
+    return () => clearTimeout(timer);
+  }, [now, s.retryAt, s.resendAt, s.screen, model]);
+
+  const field = (key, label, type = 'text', options = {}) =>
+    <label>{label}<input className="sp-input" type={type} value={s[key]} disabled={s.busy}
+      onChange={event => model.edit(key, event.target.value)} {...options} /></label>;
+  const button = (label, action, until = 0, primary = false) => {
+    const left = Math.ceil((until - now) / 1000);
+    const submit = action === 'submit';
+    return <button type={submit ? 'submit' : 'button'} disabled={s.busy || left > 0}
+      className={primary ? 'sp-button' : 'sp-button sp-button--secondary'}
+      onClick={submit ? undefined : () => model.act(action)}>
+      {label}{left > 0 && ' (' + left + ' s)'}
+    </button>;
+  };
+  const register = s.screen === 'register';
+  const verify = s.screen === 'verify';
+  const login = s.screen === 'login';
+  return <main className="account">
+    <header className="sp-brand">SmartPantry</header>
+    <form className="sp-card" noValidate onSubmit={event => { event.preventDefault(); model.act('submit'); }}>
+      <h1 tabIndex={-1} ref={title}>{titles[s.screen]}</h1>
+      {s.message && <div role="alert">{s.message}</div>}
+      {register && field('displayName', 'Anzeigename', 'text', { autoComplete: 'nickname' })}
+      {(login || register || verify) && field('email', 'E-Mail-Adresse', 'email', { autoComplete: 'username' })}
+      {(login || register) && field('password', 'Passwort', 'password',
+        { autoComplete: register ? 'new-password' : 'current-password' })}
+      {register && <small>15 bis 256 Zeichen</small>}
+      {register && (s.terms ? <section>
+        <h2>Bedingungen · {s.terms.version}</h2><p>{s.terms.text}</p>
+        <label><input type="checkbox" checked={s.consent} disabled={s.busy}
+          onChange={event => model.edit('consent', event.target.checked)} /> Ich stimme den Bedingungen zu.</label>
+      </section> : button('Bedingungen laden', 'register'))}
+      {verify && <>Der Code gilt 15 Minuten. Nach 60 Sekunden kannst du einen neuen anfordern.
+        {field('code', 'Bestätigungscode', 'text', { inputMode: 'numeric', autoComplete: 'one-time-code' })}</>}
+      {(login || verify || (register && s.terms)) && button(titles[s.screen], 'submit', s.retryAt, true)}
+      {verify && button('Neuen Code anfordern', 'resend', s.resendAt)}
+      {login && button('Konto erstellen', 'register')}
+      {login && button('E-Mail bestätigen', 'verify')}
+      {(verify || register) && button('Zur Anmeldung', 'login')}
+      {s.screen === 'account' && <><strong>{s.name}</strong>{button('Abmelden', 'logout', 0, true)}</>}
+      {s.screen === 'pending' && button('Abmeldung wiederholen', 'logout', 0, true)}
+    </form>
+    {login && <a href="/diagnose">Verbindung prüfen</a>}
+  </main>;
+}

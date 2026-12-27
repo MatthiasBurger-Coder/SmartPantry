@@ -36,3 +36,4 @@ export function registrationIntent(request = fetch, nextId = () => crypto.random
     body: JSON.stringify(values)
   });
 }
+export { createAccount } from './account.js';

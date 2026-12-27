@@ -76,6 +76,7 @@ jobs:
         name: Testpaket mit eingebettetem Bundle
         working-directory: apps/mobile
         env:
+          EXPO_PUBLIC_DIAGNOSTICS: '1'
           EXPO_PUBLIC_LOCAL_TEST: '1'
           EXPO_PUBLIC_API_URL: http://127.0.0.1:28080
         run: |

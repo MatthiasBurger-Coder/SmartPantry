@@ -7,7 +7,7 @@ import { offlineRecovery, queue } from './logging/offline.mjs';
 test.use({ trace: 'off', video: 'off', screenshot: 'off' });
 
 async function browserProbe(page) {
-  await page.goto('/');
+  await page.goto('/diagnose');
   const status = page.getByRole('status');
   await expect(status).toHaveText('Server bereit');
   // Das geladene Vite-Modul wiederverwenden. Der Produktcode erhält keinen Testzugang.

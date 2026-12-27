@@ -18,7 +18,7 @@ async function openOffline(page) {
   await page.route('**/api/health', route => ++calls === 1
     ? route.fulfill({ status: 503, json: { status: 'DOWN' } })
     : route.fulfill({ json: { status: 'UP' } }));
-  await page.goto('/');
+  await page.goto('/diagnose');
   await expect(page.getByRole('status')).toHaveText('Server nicht verfügbar');
   await page.evaluate(() => document.fonts.ready);
   return () => calls;

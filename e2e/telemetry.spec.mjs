@@ -7,7 +7,7 @@ test('LOG-11 · Chrome überträgt beide globalen Fehler genau einmal ohne Rohda
     events.push(...route.request().postDataJSON().events);
     return route.fulfill({status:204});
   });
-  await page.goto('/');
+  await page.goto('/diagnose');
   await expect(page.getByText('Server bereit')).toBeVisible();
   await page.evaluate(() => {
     setTimeout(() => { throw Error('synthetic-only'); }, 0);

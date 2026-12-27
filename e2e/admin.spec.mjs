@@ -28,7 +28,7 @@ test(`${clients} @smoke – Ausfall und manuelle Wiederholung`, async ({ page },
   const retry = page.getByRole('button', { name: 'Erneut prüfen' });
   try {
     await startBackend();
-    await page.goto('/');
+    await page.goto('/diagnose');
     await android?.start();
     await expect(status).toHaveText('Server bereit');
     await android?.status('Server bereit');
