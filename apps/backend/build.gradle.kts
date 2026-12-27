@@ -29,13 +29,15 @@ dependencies {
         exclude(group = "org.mockito")
     }
     testImplementation(libs.archunit)
+    testImplementation(libs.testcontainers.postgresql)
+    testImplementation(libs.testcontainers.junit)
     testImplementation(libs.json.schema.validator)
     testRuntimeOnly(libs.h2)
     testRuntimeOnly(libs.junit.launcher)
 }
 
 tasks.test {
-    useJUnitPlatform { excludeTags("mailpit", "postgres") }
+    useJUnitPlatform { excludeTags("mailpit", "postgres", "testcontainers") }
     // Der reguläre Build läuft ohne SMTP.
     environment.remove("SPRING_MAIL_HOST")
 }
@@ -47,6 +49,16 @@ tasks.register<Test>("postgresTest") {
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform { includeTags("postgres") }
     outputs.upToDateWhen { false }
+}
+
+tasks.register<Test>("testcontainersTest") {
+    description = "Prüft die Registrierung mit einem eigenen PostgreSQL-18-Testcontainer."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("testcontainers") }
+    outputs.upToDateWhen { false }
+    testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
 }
 
 tasks.register<Test>("mailpitTest") {
@@ -77,14 +89,15 @@ tasks.test {
     finalizedBy(tasks.jacocoTestReport)
 }
 
-val postgresTest = tasks.named<Test>("postgresTest")
-val jacocoPostgresReport = tasks.register<JacocoReport>("jacocoPostgresReport") {
-    group = "verification"
-    description = "Misst nur die Ausführung der PostgreSQL-Tests."
-    executionData(postgresTest.get())
-    sourceSets(sourceSets.main.get())
-}
-
-postgresTest.configure {
-    finalizedBy(jacocoPostgresReport)
+for (suite in listOf("postgres", "testcontainers")) {
+    val integration = tasks.named<Test>("${suite}Test")
+    val report = tasks.register<JacocoReport>("jacoco${suite.replaceFirstChar { it.uppercase() }}Report") {
+        group = "verification"
+        description = "Misst nur die PostgreSQL-Tests aus ${integration.name}."
+        executionData(integration.get())
+        sourceSets(sourceSets.main.get())
+    }
+    integration.configure {
+        finalizedBy(report)
+    }
 }

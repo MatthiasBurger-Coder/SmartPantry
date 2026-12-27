@@ -6,6 +6,8 @@ bouncycastle = "1.87"
 archunit = "1.4.1"
 
 [libraries]
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql" }
+testcontainers-junit = { module = "org.testcontainers:testcontainers-junit-jupiter" }
 json-schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "json-schema-validator" }
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 security-crypto = { module = "org.springframework.security:spring-security-crypto" }

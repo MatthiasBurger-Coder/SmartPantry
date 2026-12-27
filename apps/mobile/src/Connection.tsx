@@ -4,7 +4,7 @@ import { isBackendReady } from '@smartpantry/api';
 import tokens from '@smartpantry/design-system/native';
 
 interface Props {
-  request: typeof fetch;
+  request: typeof fetch | undefined;
   demo?: boolean;
 }
 
@@ -14,7 +14,7 @@ export function Connection({ request, demo }: Props) {
   const running = useRef(false);
 
   async function check() {
-    if (running.current) return;
+    if (!request || running.current) return;
     running.current = true;
     setReady(null);
     setReady(await isBackendReady(request));
@@ -23,8 +23,9 @@ export function Connection({ request, demo }: Props) {
 
   useEffect(() => { void check(); }, []);
 
-  const pending = ready === null;
-  const status = pending ? 'Prüfe Verbindung …' : ready ? 'Server bereit' : 'Server nicht verfügbar';
+  const pending = !!request && ready === null;
+  const status = !request ? 'Serveradresse fehlt oder ist ungültig'
+    : pending ? 'Prüfe Verbindung …' : ready ? 'Server bereit' : 'Server nicht verfügbar';
   const badge = {
     backgroundColor: pending ? colors.pending : ready ? colors['success-bg'] : colors['error-bg'],
     color: pending ? colors['on-pending'] : ready ? colors['success-text'] : colors['error-text']
@@ -37,7 +38,7 @@ export function Connection({ request, demo }: Props) {
         <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>Verbindung</Text>
         {demo && <Text style={{ color: colors.text }}>Demo · Simulierte Serverantworten</Text>}
         <Text accessibilityLiveRegion="polite" style={[styles.status, badge]}>{status}</Text>
-        <Pressable
+        {request && <Pressable
           accessibilityRole="button"
           accessibilityState={{ disabled: pending }}
           disabled={pending}
@@ -48,7 +49,7 @@ export function Connection({ request, demo }: Props) {
           }]}
         >
           <Text style={[styles.label, { color: colors['on-action'] }]}>Erneut prüfen</Text>
-        </Pressable>
+        </Pressable>}
       </View>
     </ScrollView>
   );

@@ -1,0 +1,24 @@
+name: smartpantry-testcontainers
+services:
+  runner:
+    image: eclipse-temurin:25-jdk
+    working_dir: /app
+    # Nur für vertrauenswürdigen Code am lokalen Linux-Daemon.
+    network_mode: host
+    environment:
+      TESTCONTAINERS_HOST_OVERRIDE: 127.0.0.1
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
+      - ./apps/backend:/app
+      - ./contracts:/contracts:ro
+      - gradle-test:/root/.gradle
+      - /app/.gradle
+      - /app/build
+      - ./apps/backend/build/testcontainers:/app/build/reports
+    command: ./gradlew --no-daemon testcontainersTest
+volumes:
+  gradle-test:

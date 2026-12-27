@@ -4,7 +4,7 @@
 
 SmartPantry soll diese Fragen für einen gemeinsamen Haushalt beantworten. Die App verbindet eine Einkaufsliste auf zwei Handys mit bestätigten Kassenbons, dem aktuellen Vorrat und regionalen Wochenangeboten. Sie soll erklären, wann sich ein Vorratskauf lohnt, wann eine kleine Menge genügt und wann der Haushalt besser wartet.
 
-**Projektstand** — Die Administration prüft Spring Boot. Die native Android-App demonstriert den Verbindungswechsel mit simulierten Antworten. Die Selbstregistrierung steht als Java-Anwendungsport bereit. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprintbericht und Testnachweise](docs/sprint-1.md)
+**Projektstand** — Die Administration und die native Android-App prüfen die Verbindung zu Spring Boot. Die Android-App hat zusätzlich einen Demo-Modus. Die Selbstregistrierung steht als Java-Anwendungsport bereit. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprintbericht und Testnachweise](docs/sprint-1.md)
 
 ## Lokal entwickeln
 
@@ -16,7 +16,7 @@ Voraussetzungen sind Node.js 24.19 mit npm 11 und Docker mit Compose. Java 25 LT
 | `npm run admin` | [React-Administration](apps/admin) für den PC | [localhost:25173](http://localhost:25173) |
 | `npm run mobile` | [Android-App mit Expo](docs/android.md) | Metro auf localhost, standardmäßig Port 8081. Für den Windows-Emulator aus WSL `npm run mobile:wsl` verwenden. |
 
-Beim ersten Start lädt der Gradle Wrapper die Abhängigkeiten herunter. In der Administration nach dem Serverstart „Erneut prüfen“ wählen. Die Android-Demo zeigt zuerst einen Fehler und bei Wiederholung „Server bereit“. [APK, Emulator und ADB einrichten](docs/android.md).
+Beim ersten Start lädt der Gradle Wrapper die Abhängigkeiten herunter. In der Administration nach dem Serverstart „Erneut prüfen“ wählen. Vor dem Start von Metro die Adresse mit `export EXPO_PUBLIC_API_URL=http://127.0.0.1:28080` setzen und den Backend-Port über ADB weiterleiten. Für eine Vorführung ohne Backend `EXPO_PUBLIC_DEMO=1 npm run mobile` verwenden. [APK, Emulator und ADB einrichten](docs/android.md).
 
 ### Selbstregistrierung im Backend
 
@@ -27,6 +27,8 @@ Für lokale Versuche die geltende Version der Bedingungen über `SMARTPANTRY_TER
 Beim Start legt Spring die fehlenden [Tabellen](apps/backend/src/main/resources/schema.sql) an. Der JDBC-Adapter speichert Konto, Zustimmung, Adresse und separate Zugangsdaten mit Argon2id-Hash in einer Transaktion. PostgreSQL entscheidet über die Eindeutigkeit der bereinigten, kleingeschriebenen E-Mail-Adresse auch bei parallelen Anfragen. Nur ein Konflikt auf dieser Adresse ergibt `EmailConflict`. Bei einem Datenbankfehler bricht der Service mit `StorageFailure` ab.
 
 `npm run test:registration` startet ein eigenes [Compose-Projekt](compose.registration.yaml) mit PostgreSQL 18 ohne Hostport. Die Testdaten liegen im Arbeitsspeicher und verschwinden beim Stoppen des Containers. Der Test setzt Uhr und Version selbst und prüft auch konkurrierende Anfragen und den Rollback bei einem Fehler beim Speichern der Zugangsdaten.
+
+`npm run test:testcontainers` wiederholt dieselben elf Fälle mit einem eigenen PostgreSQL-18-Container. Der [Linux-Runner](docs/testcontainers.md) benötigt Zugriff auf den lokalen Docker-Socket. Nur mit vertrauenswürdigem Code verwenden.
 
 ### E-Mail-Versand lokal prüfen
 
@@ -81,7 +83,7 @@ Die Bibliotheken und das Spring-Boot-Plugin sind im [Versionskatalog](apps/backe
 | `docker compose exec db psql -U smartpantry -d smartpantry` | Lokale Datenbankkonsole öffnen |
 | `docker compose down` | Server, Mailpit und Datenbank entfernen, PostgreSQL-Daten und Gradle-Caches in Volumes behalten |
 
-Die Entwicklungsserver der Oberflächen lassen sich jeweils mit Strg+C stoppen.
+Die [gemeinsame Prüfung mit dem Android-Emulator](docs/android.md#gemeinsamer-ausfalltest) ergänzt den Chromium-Lauf. Die Entwicklungsserver der Oberflächen lassen sich jeweils mit Strg+C stoppen.
 
 ## Beispiel aus dem Alltag
 

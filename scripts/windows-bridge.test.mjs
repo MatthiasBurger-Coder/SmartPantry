@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { checkHealth, openTunnel, startBridge } from './windows-bridge.mjs';
 
 test('unbekannte Dienste starten keinen Prozess', () => {
-  for (const service of ['unknown', 'constructor', '__proto__']) {
+  for (const service of ['mobile', 'unknown', 'constructor', '__proto__']) {
     assert.throws(() => startBridge(service), /Unbekannter Dienst/);
   }
 });

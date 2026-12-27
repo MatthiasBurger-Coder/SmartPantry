@@ -67,10 +67,10 @@ Die übrigen Richtungen der Tabelle dienen als Entwurfsregeln.
 ## Abdeckungsmessung für #42
 
 Alle Produktionsklassen von `main` gehen ohne manuelle Ausschlüsse in
-die Messung ein. `test` schließt die Tags `mailpit` und `postgres` aus.
+die Messung ein. `test` schließt die Tags `mailpit`, `postgres` und `testcontainers` aus.
 `postgresTest` verwendet ausschließlich `postgres` und eigene Ausführungsdaten.
-Die Ergebnisse werden getrennt ausgewertet. Für die spätere Testcontainers-Suite
-aus #27 ist eine eigene Zuordnung erforderlich. Die Werte sind keine Merge-Sperre.
+Die Ergebnisse werden getrennt ausgewertet. Die [Testcontainers-Suite](testcontainers.md) hat
+einen eigenen Bericht unter `apps/backend/build/testcontainers/jacoco/jacocoTestcontainersReport/`. Die Werte sind keine Merge-Sperre.
 
 **QA-18-1** Für die Ausgangsmessung erhielt der Stand `4d93de8` ausschließlich
 die Messkonfiguration. Die Tabelle zeigt abgedeckte im Verhältnis zu allen

@@ -13,6 +13,7 @@ const listenerError = 2;
 
 function servicePorts(service) {
   if (service === 'metro') return [38082, 28082];
+  if (service === 'android-test') return [38081, 28081];
   if (!Object.hasOwn(ports, service)) throw new Error(`Unbekannter Dienst: ${service}`);
   return ports[service];
 }

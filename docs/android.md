@@ -1,6 +1,19 @@
 # Android im ersten Sprint
 
-Die [Expo-App](../apps/mobile/src/App.tsx) zeigt den kontrollierten Ablauf aus [#45](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/45). Der erste Aufruf schlägt nach 750 ms fehl. Nach „Erneut prüfen“ folgt eine erfolgreiche Antwort. Der Hinweis „Demo“ bleibt sichtbar. Der [API-Client](../packages/api/index.js) wertet jede Antwort aus. Für den echten Transport in #46 lässt sich die übergebene Request-Funktion austauschen. Die bisherige Web-App hat keinen Anteil am Android-Start. Es findet keine Übernahme lokaler Browserdaten statt.
+Die [Expo-App](../apps/mobile/src/App.tsx) fragt Spring Boot direkt ab. Der [native Adapter](../apps/mobile/src/backend.ts) ergänzt den relativen Pfad `/api/health` um den konfigurierten Ursprung. Der [API-Client](../packages/api/index.js) prüft HTTP-Erfolg und `status: UP`. Die Administration in Chrome nutzt ihren eigenen Proxy. Die bisherige mobile Web-App hat keinen Anteil am Android-Start. Es findet keine Übernahme lokaler Browserdaten statt.
+
+## Serveradresse auswählen
+
+Die Adresse gilt aus Sicht der App. Für einen lokalen Debug-Lauf in der Shell vor dem Metro-Start `export EXPO_PUBLIC_API_URL=http://127.0.0.1:28080` setzen. In PowerShell lautet der Befehl `$env:EXPO_PUBLIC_API_URL = 'http://127.0.0.1:28080'`. Metro übernimmt die Einstellung ins JavaScript. Nach Änderungen den Entwicklungsserver neu starten und die App neu laden.
+
+| Umgebung | Backend starten | ADB-Befehl für die Backend-Verbindung |
+| --- | --- | --- |
+| Backend und ADB im selben System | `npm run backend` | `adb reverse tcp:28080 tcp:28080` |
+| Spring Boot in WSL und ADB unter Windows | `npm run backend` in WSL | `adb reverse tcp:28080 tcp:38080` in Windows |
+
+Für reguläre Bundles eine HTTPS-Adresse mit optionalem Port ohne Anmeldedaten, Pfad, Abfrage oder Fragment angeben. Die Adresse ist öffentlich im Bundle enthalten. HTTP ist nur im Entwicklungsmodus über Loopback erlaubt. Bei fehlender oder ungültiger Adresse meldet die App „Serveradresse fehlt oder ist ungültig“ und sendet keine Anfrage. Eine gültige, aber unerreichbare Adresse führt zu „Server nicht verfügbar“. Nach dem Start des Backends mit „Erneut prüfen“ wiederholen.
+
+Für die kontrollierte Vorführung aus [#45](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/45) den Server mit `EXPO_PUBLIC_DEMO=1 npm run mobile` oder `EXPO_PUBLIC_DEMO=1 npm run mobile:wsl` starten. Diese Auswahl hat Vorrang vor der Serveradresse. Der erste Aufruf schlägt nach 750 ms fehl. Nach „Erneut prüfen“ folgt eine erfolgreiche Antwort. Der Hinweis „Demo“ bleibt sichtbar. Für den echten Lauf `EXPO_PUBLIC_DEMO` wieder entfernen.
 
 ## Entwicklung unter Linux oder WSL
 
@@ -30,12 +43,12 @@ Ist Port 8081 auf dem Rechner belegt, beim zweiten Port in `adb reverse` den von
 
 | Kriterium und Risiko | Prüfung und Befund |
 | --- | --- |
-| M1.1 und M1.3 · Start und Paket | `npm run mobile` meldete auf dem Ausweichport 8082 über `/status` den Wert `packager-status:running`. Der Android-Export und `expo prebuild --platform android --no-install` waren erfolgreich. Die APK-Erzeugung und Installation sind noch offen. |
+| M1.1 und M1.3 · Start und Paket | `npm run mobile` meldete auf dem Ausweichport 8082 über `/status` den Wert `packager-status:running`. Der Android-Export und `expo prebuild --platform android --no-install` waren erfolgreich. APK und Installation sind im Abschnitt zum Installationsnachweis dokumentiert. |
 | M1.2 · Typfehler im Einstieg | In einer isolierten Kopie `request={42}` einsetzen. `tsc --noEmit` scheitert mit TS2322 und Exit 2. Original besteht Typprüfung und Metro-Export. |
 | M1.4 · Getrennte React-Versionen | Der Android-Export mit `npm run build -w @smartpantry/mobile -- --source-maps` enthielt nur die React-Instanz der App. Expo meldete kompatible Abhängigkeiten. `npm ls --all` endete mit Exit 0. |
 | M2.1–3 · Bedienung und Fehlerzustände | Alle sechs [Komponentenfälle](../apps/mobile/src/Connection.test.tsx) bestanden. 503 trotz UP, DOWN, fehlender Status, ungültiges JSON, Netzfehler und Timeout führen zum Fehler. Eine verspätete Antwort ändert den Erfolg nach Wiederholung nicht. |
 | M2.3 · Gegenprobe | Ohne `onPress` meldete Jest einen statt zwei Aufrufen und Exit 1. Mit Handler bestanden die Fälle erneut. |
-| M2.4 · Lesbarkeit und Hilfstechniken | Tokenabgleich und Kontrastprüfung bestanden. Die Komponententests prüfen Statusansage als Live-Region, Rolle, Namen und Sperrzustand. Die Erreichbarkeit ist unten belegt. TalkBack war im Systemabbild nicht installiert. Die Sprachausgabe bleibt offen. |
+| M2.4 · Lesbarkeit und Hilfstechniken | Tokenabgleich und Kontrastprüfung bestanden. Die Komponententests prüfen Statusansage als Live-Region, Rolle, Namen und Sperrzustand. Die Erreichbarkeit ist unten belegt. Die TalkBack-Prüfung mit der installierten App ist unten dokumentiert. |
 
 ## Windows-Emulator mit Metro in WSL
 
@@ -70,7 +83,7 @@ SHA-256 der geprüften APK
 
 Die installierte APK lädt den aktuellen TSX-Einstieg über Metro. Nach dem
 ersten Lauf wurde der Kontrast der Systemleiste im hellen Design korrigiert.
-Mit dem Commit dieses Nachtrags wurden über `npm run mobile:wsl` beide
+In `36b913f` wurden über `npm run mobile:wsl` beide
 Systemdesigns auf Android 13 mit 640 × 1120 Pixeln, 320 dpi und Schriftfaktor
 1,5 geprüft. Nach jedem Kaltstart erschien der simulierte Fehler. Ein Tippen
 auf „Erneut prüfen“ führte über den Wartezustand zum Erfolg. Der
@@ -80,3 +93,75 @@ Die drei Aufnahmen zeigen den Wiederholungstest in beiden Designs.
 | Fehler · hell | Prüfung · hell | Erfolg · dunkel |
 |---|---|---|
 | ![Fehler](android/fehler.png) | ![Prüfung](android/pruefung.png) | ![Erfolg](android/erfolg.png) |
+
+## TalkBack-Prüfung M2.4
+
+Für den Nachtrag vom 27.12.2026 lief auf demselben Android-Geräteprofil
+[TalkBack 16.2](https://github.com/google/talkback/tree/229212fdf5842191d0a93fc95d9ca1423b346866)
+als lokaler x86_64-Debug-Build mit englischer Systemsprache. Die App
+verwendete den nativen Transport und das aktuelle Metro-Bundle.
+
+1. Im dunklen Design eine Wiederholung mit einer um 4,2 Sekunden verzögerten
+   UP-Antwort auslösen. Währenddessen die Schaltfläche mit TalkBack erkunden.
+   Die Sprachausgabe enthält „Prüfe Verbindung …“, „Erneut prüfen, Button,
+   disabled“ und anschließend „Server bereit“.
+2. Dieselbe Schaltfläche erneut fokussieren. Die Ausgabe lautet jetzt
+   „Erneut prüfen, Button“. Nach Entfernen der Backend-Weiterleitung und
+   Wiederholung folgt „Server nicht verfügbar“.
+3. Ins helle Design wechseln. Die Aktion bleibt mit „Erneut prüfen, Button“
+   und dem Hinweis „Double-tap to activate“ erreichbar.
+
+Alle drei Schritte bestanden. Ausgewertet wurden die von TalkBack an die
+Sprachsynthese übergebenen Texte im Diagnoseprotokoll. Die Aussprache
+wurde im Emulator ohne Audioausgabe nicht beurteilt.
+
+## Prüfung der nativen Verbindung aus #46
+
+Mit `npm run test:android` die [Adapterfälle](../apps/mobile/src/backend.test.tsx) und [Komponentenfälle](../apps/mobile/src/Connection.test.tsx) gemeinsam ausführen. Die zehn Fälle bestanden unter Jest mit React Native Testing Library. Die Tests für M3.1 prüfen den vollständigen Zielpfad über HTTP auf Loopback und über HTTPS sowie den sichtbaren Konfigurationsfehler ohne Netzwerkzugriff. Für M3.2 setzt der gemeinsame Client einen `AbortController` und einen Fünf-Sekunden-Timer ein. Er benötigt kein `AbortSignal.timeout`. Die Gegenprobe lässt den Transport trotz Abbruch weiterlaufen. Auch nach einer HTML-Antwort darf ein früherer, verspäteter Erfolg den Fehler nicht überschreiben.
+
+Für M3.3–5 und QA-31-3 im Emulator in Chrome `http://127.0.0.1:28080/api/health` öffnen und mit der installierten App vergleichen. Auf dem Entwicklungsrechner die Administration starten und unter WSL mit `npm run bridge:check` prüfen. Bei laufendem Spring Boot müssen beide Anwendungen „Server bereit“ anzeigen. Spring Boot im eigenen Testaufbau stoppen, in beiden Oberflächen wiederholen und „Server nicht verfügbar“ prüfen. Spring Boot starten, die Health-Antwort abwarten und nach erneuter Wiederholung in beiden Anwendungen „Server bereit“ prüfen. Als Gegenprobe nur die Android-Adresse auf einen ungenutzten lokalen Port ändern. Dann darf allein Android scheitern.
+
+## Gemeinsamer Ausfalltest
+
+[QA-31-3](../e2e/admin.spec.mjs) nutzt eine installierte Debug-APK und
+[ADB](../e2e/android.mjs) für die Android-Oberfläche. Playwright steuert
+die Administration in Chromium. Die beiden Clients prüfen dieselbe
+Spring-Boot-Instanz über getrennte Zugänge.
+
+1. Einen eigenen Android-Emulator starten und die oben beschriebene APK
+   installieren. Mit `adb devices` die Seriennummer ermitteln. Die App
+   muss entsperrt und ohne Einrichtungsdialoge startbar sein.
+2. Metro mit `EXPO_PUBLIC_API_URL=http://127.0.0.1:28080` und ohne Demo
+   starten. Nur die Metro-Weiterleitung auf dem Gerät einrichten.
+   Der Geräteport 28080 muss für den Test frei bleiben. Der Test verwendet
+   `--no-rebind` und entfernt nur seine eigene Weiterleitung.
+3. Im zweiten Terminal unter Linux oder WSL aus dem Projektstamm ausführen.
+   Bei Windows-ADB in WSL zusätzlich `export ADB=adb.exe` setzen, falls
+   `adb.exe` im Suchpfad ist. Alternativ den vollständigen WSL-Pfad als
+   `ADB` setzen. Die Beispielnummer durch die des Testemulators ersetzen.
+
+```bash
+export ANDROID_SERIAL=emulator-5580
+SMARTPANTRY_ANDROID_E2E=1 npm run test:e2e
+```
+
+Der Lauf startet [isolierte Dienste](../compose.e2e.yaml) auf Loopback.
+Chromium verwendet Vite auf 25174. Android verbindet sich über ADB mit
+dem Testbackend auf 28081, bei Windows-ADB über die temporäre
+Windows-Brücke auf 38081. Der Test prüft die Anzeige beim Start,
+stoppt ausschließlich das Testbackend und betätigt in beiden Anwendungen
+„Erneut prüfen“. Nach dem Neustart wartet er auf UP und wiederholt den
+Vorgang. Ein fehlender Emulator, der Demo-Modus oder eine nicht bedienbare
+Schaltfläche lassen den angeforderten Gerätetest fehlschlagen.
+Ohne `SMARTPANTRY_ANDROID_E2E=1` bleibt der Lauf auf Chromium beschränkt.
+
+**Ergebnis zu #31** – Android 13 x86_64 mit der oben dokumentierten APK
+und dem aktualisierten Metro-Bundle sowie Chromium unter Linux zeigten
+„Server bereit“, „Server nicht verfügbar“ und „Server bereit“.
+Als Gegenprobe wurde die Android-Weiterleitung entfernt. Nur Android
+meldete einen Fehler, während `npm run bridge:check` für Administration
+und Backend UP meldete. Nach Wiederherstellung der Weiterleitung auf 38080
+war die Wiederholung erfolgreich. Der separate Vergleich mit Chrome im
+Android-Emulator aus M3.3 bleibt offen, da der Browser beim ersten Start
+eine Zustimmung verlangt. Der installierte Debug-Build mit Metro belegt
+keinen Offline-Start aus #47.

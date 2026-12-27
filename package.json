@@ -23,7 +23,8 @@
     "test:android": "npm test -w @smartpantry/mobile",
     "test:architecture": "node scripts/architecture.mjs",
     "test:smoke": "playwright test --grep @smoke",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:testcontainers": "docker compose -f compose.testcontainers.yaml run --rm runner"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^13.1.0",

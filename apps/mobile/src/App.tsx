@@ -2,8 +2,9 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar, useColorScheme } from 'react-native';
 import tokens from '@smartpantry/design-system/native';
 import { Connection } from './Connection';
+import { backendRequest } from './backend';
 
-// Sprint 1 demonstriert den Wiederholungsfall ohne Backend-Zugriff (#46).
+// Die Demo ist nur bei expliziter Auswahl aktiv.
 let attempt = 0;
 const demoRequest: typeof fetch = async () => {
   const available = ++attempt > 1;
@@ -12,6 +13,9 @@ const demoRequest: typeof fetch = async () => {
     { status: available ? 200 : 503 });
 };
 
+const demo = process.env.EXPO_PUBLIC_DEMO === '1';
+const request = demo ? demoRequest : backendRequest(process.env.EXPO_PUBLIC_API_URL);
+
 export function App() {
   const dark = useColorScheme() === 'dark';
   const colors = tokens[dark ? 'dark' : 'light'];
@@ -19,7 +23,7 @@ export function App() {
     <SafeAreaProvider>
       <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-        <Connection request={demoRequest} demo />
+        <Connection request={request} demo={demo} />
       </SafeAreaView>
     </SafeAreaProvider>
   );
