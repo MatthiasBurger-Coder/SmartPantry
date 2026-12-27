@@ -1,10 +1,11 @@
+import contract from '../../../contracts/openapi.json';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { isBackendReady } from '@smartpantry/api';
 import { Connection } from './Connection';
 import { backendRequest } from './backend';
 
 const local = 'http://127.0.0.1:28080';
-const up = () => new Response('{"status":"UP"}');
+const up = () => new Response(JSON.stringify(contract.paths['/api/health'].get.responses[200].content['application/json'].example));
 
 afterEach(() => { jest.useRealTimers(); });
 
