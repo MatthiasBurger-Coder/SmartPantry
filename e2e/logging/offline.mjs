@@ -52,12 +52,22 @@ export async function offlineRecovery(proxy, android) {
     const { event } = before[0];
     const id = proxy.calls[calls].id;
     expect(event.correlationId === id && event.eventCode === 'API_FAILURE').toBe(true);
-    // Ohne Uhrumstellung einen zweiten synthetischen Eintrag im selben Format ergänzen.
-    const expired = { ...before[0], insertedAt: 0, event: {
-      ...event, eventId: crypto.randomUUID(), timestamp: new Date(0).toISOString()
+    // Ein bereits abgelaufener Eintrag kann noch vor dem Stopp bereinigt werden.
+    // Die Gerätezeit entscheidet, auch wenn der Runner eine andere Uhr hat.
+    const now = async () => Number(await sqlite("SELECT strftime('%s','now') * 1000"));
+    const expiresAt = await now() + 10000;
+    const insertedAt = expiresAt - 86400000;
+    const expiring = { ...before[0], insertedAt, event: {
+      ...event, eventId: crypto.randomUUID(), timestamp: new Date(insertedAt).toISOString()
     } };
-    const hex = Buffer.from(JSON.stringify(expired) + ']').toString('hex');
+    const hex = Buffer.from(JSON.stringify(expiring) + ']').toString('hex');
     await sqlite("UPDATE queue SET data=substr(data,1,length(data)-1)||','||CAST(X'" + hex + "' AS TEXT) WHERE id=1");
+    await adb('shell', 'am', 'force-stop', app);
+    const staged = await queue();
+    expect(staged.length === 2 && staged[0].event.eventId === event.eventId &&
+      staged[1].event.eventId === expiring.event.eventId).toBe(true);
+    expect(await now()).toBeLessThan(expiresAt);
+    await expect.poll(now, { timeout: 20000 }).toBeGreaterThanOrEqual(expiresAt);
     expect((await queue()).length).toBe(2);
     await android.coldStart();
     await android.status('Server bereit');
