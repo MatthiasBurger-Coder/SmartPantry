@@ -2,8 +2,8 @@
 
 [OpenAPI](openapi.json) ist die gemeinsame Quelle. Spring Boot stellt den
 öffentlichen Healthcheck bereit. Die Actuator-Discovery unter `/api` ist
-keine Client-Operation. Der Telemetrieeingang ist mit `x-planned` markiert
-und folgt in #9. Für die Registrierung gibt es noch keine HTTP-Operation (#5).
+keine Client-Operation. Die [HTTP-Adapter](../apps/backend/src/main/java/de/smartpantry/http)
+stellen zusätzlich Registrierung und Telemetrie bereit.
 
 Änderungen an Pfaden, Statuscodes, Beispielen und Schemata zusammen einreichen.
 Bei inkompatiblen Änderungen eine neue Hauptversion planen und zuerst die
@@ -30,3 +30,21 @@ Beim Bündeln und bei Wiederholungen bleiben Ereignis- und Korrelations-ID erhal
 Die lokale Einfügezeit, Zahl der Versuche und Wartefrist bleiben beim Gerät.
 HTTP 204 umfasst bereits bekannte Ereignisse. Eine ungültige Eingabe verwirft
 den gesamten Batch. Für 429 gilt `Retry-After` in Sekunden.
+
+## Registrierung
+
+Für `POST /api/v1/users` genau einen zufälligen UUIDv4-Wert als
+`Idempotency-Key` mitsenden. Der gemeinsame Client erzeugt mit
+`registrationIntent(request, nextId)` eine Funktion pro Absicht. Bei einem
+Verbindungsabbruch dieselbe Funktion mit den identischen Eingaben aufrufen.
+Android übergibt den konfigurierten Transport und `randomUUID` aus Expo.
+Das Passwort wird für eine spätere Sitzung nicht gespeichert.
+
+Die Antwort 201 enthält ausschließlich `{"id":"…"}`. Innerhalb von 24 Stunden
+ab Erfolg liefert dieselbe Absicht dieselbe UUID. Ein laufender Versuch
+ergibt 409 mit `IDEMPOTENCY_IN_PROGRESS`, geänderte Werte ergeben 422.
+Bei abgelaufenem oder anderem Schlüssel gilt die normale E-Mail-Prüfung
+mit 409 und `EMAIL_CONFLICT`. 400 meldet ungültige Eingaben, 413 mehr als
+65.536 Bytes, 415 ein ungeeignetes Format und 503 fehlende Voraussetzungen.
+Die UUID gewährt keinen Zugriff. Die [Betriebsanleitung](../README.md)
+beschreibt die Rotation des Geheimnisses.

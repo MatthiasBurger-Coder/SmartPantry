@@ -37,7 +37,7 @@ adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n de.smartpantry.mobile/.MainActivity
 ```
 
-Ist Port 8081 auf dem Rechner belegt, beim zweiten Port in `adb reverse` den von Metro gemeldeten Port einsetzen, beispielsweise `adb reverse tcp:8081 tcp:8082`. Der Debug-Start benötigt Metro. Die Installation eines eigenständigen Offline-Builds, Update und Wiederherstellung sind Gegenstand von #47.
+Ist Port 8081 auf dem Rechner belegt, beim zweiten Port in `adb reverse` den von Metro gemeldeten Port einsetzen, beispielsweise `adb reverse tcp:8081 tcp:8082`. Der Debug-Start benötigt Metro. Für den eigenständigen Offline-Build, Updates und die Wiederherstellung siehe den Abschnitt zu Sprint 3.
 
 ## Prüfstand zu #44 und #45
 
@@ -192,3 +192,57 @@ Die Vite-Entwicklungsansicht über die reguläre Admin-Brücke blieb in
 Chrome 103 auf Android leer. Die Ursache ist offen. Der Wiederanlauf
 in diesem Browser wurde mit dem gebauten Webclient geprüft. Der Test
 mit dem Entwicklungsserver und Desktop-Chromium ist oben dokumentiert.
+
+## Eigenständige Android-Testinstallation ab Sprint 3
+
+Die [Buildkonfiguration](../apps/mobile/app.config.js) setzt Versionsname und
+Versionscode aus `SMARTPANTRY_BUILD`. Ohne Angabe ist der Wert 3. Der lokale
+Testbuild nutzt die Testsignatur des generierten Android-Projekts. Für eine
+Veröffentlichung ist er ungeeignet. Das Release-Bundle enthält die Wortmarke
+SmartPantry und verwendet die lokale Systemschrift. OTA-Updates sind deaktiviert.
+
+In einem eigenen Checkout mit der oben genannten Linux-Toolchain nach `npm ci`
+die folgenden Schritte ausführen. Für einen isolierten ADB-Test gilt die
+Loopback-Ausnahme nur bei gesetztem `EXPO_PUBLIC_LOCAL_TEST=1`. Für reguläre
+Builds die Variable entfernen und einen HTTPS-Ursprung setzen. Im Test die
+Demo-Variable entfernen.
+
+```bash
+unset EXPO_PUBLIC_DEMO
+export EXPO_PUBLIC_LOCAL_TEST=1 EXPO_PUBLIC_API_URL=http://127.0.0.1:28080
+SMARTPANTRY_BUILD=31 npm run apk:offline -w @smartpantry/mobile
+apk=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+adb install -r "$apk"
+adb shell am start -n de.smartpantry.mobile/.MainActivity
+adb shell dumpsys package de.smartpantry.mobile | grep version
+```
+
+1. **Umstieg und Erststart.** Die App separat installieren. Den ersten Start
+   mit einer bereits installierten Chrome-PWA und mit einem frischen Profil
+   prüfen. Die PWA behält ihren eigenen Speicher. Erst nach Prüfung der
+   Android-App kann der Nutzer die alte PWA über Chrome manuell entfernen.
+   Browserdaten und Service Worker anderer Anwendungen bleiben erhalten.
+2. **Offline.** Metro beenden, Netzwerk und ADB-Weiterleitung zum Testbackend
+   trennen. Mit `adb shell am force-stop de.smartpantry.mobile` vollständig
+   schließen und erneut starten. Wortmarke, Text, „Server nicht verfügbar“
+   und „Erneut prüfen“ müssen erscheinen. Netzwerk und Backend-Verbindung
+   gemäß Tabelle wiederherstellen und einmal manuell wiederholen.
+3. **Update.** Build 32 mit derselben Testsignatur neben dem laufenden Build
+   vorbereiten. Während einer Anfrage in den Hintergrund und wieder zurück
+   wechseln. Erst nach vollständigem Schließen mit `adb install -r` ersetzen.
+   Beim Kaltstart die neue Version über `dumpsys package` kontrollieren.
+4. **Fehler und Wiederherstellung.** Ein anders signiertes Paket mit höherer
+   Nummer muss beim Update abgewiesen werden. Anschließend den Start der
+   bisherigen Version prüfen. Zur Wiederherstellung den letzten funktionierenden
+   Quellstand mit derselben App-ID und ursprünglicher Signatur unter einer
+   höheren freien Nummer bauen und nach vollständigem Schließen installieren.
+   Keine Deinstallation, kein Löschen von App-Daten.
+5. **Sicherung.** Im zusammengeführten Manifest `fullBackupContent` und
+   `dataExtractionRules` prüfen. Der Ausschluss für `file/SQLite/telemetry`
+   umfasst Datenbank und Nebenfiles. Im isolierten Testprofil für Cloud-Backup
+   und Gerätetransfer jeweils eine erlaubte Kontrolldatei und eine synthetische
+   Ereignis-ID anlegen. Nur wenn die Kontrolldatei zurückkehrt und weder
+   Ereignis noch Retry-Zustand auftauchen, gilt der jeweilige Versuch als belegt.
+
+Die ausgeführten Prüfungen und verbleibenden Lücken stehen im
+[Sprintbericht](sprint-3.md).

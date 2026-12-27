@@ -56,6 +56,6 @@ npx vitest run packages/logging/tests/ --coverage --coverage.include=packages/lo
 Die isolierte Gegenprobe löschte bei 204 den gesamten Puffer. Der Test
 „verspätete Bestätigung“ erkannte die fehlende zweite ID. Der unveränderte
 Lauf bestand. Neustart und Update wurden durch neue Logger-Instanzen über
-einem erhaltenen Testpuffer simuliert. Der reale Eingang (#9), die Kopplung
+einem erhaltenen Testpuffer simuliert. Zum damaligen Ausgangsstand fehlten der reale Eingang (#9), die Kopplung
 an UI und App-Lebenszyklus (#11), die Speicherung mit SQLite (#12) und die
-durchgängige Abnahme (#14) bleiben separat zu prüfen.
+durchgängige Abnahme (#14). Den aktuellen Stand beschreibt [Sprint 3](sprint-3.md).
