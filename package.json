@@ -47,5 +47,10 @@
     "json-dup-key-validator": "^1.0.3",
     "msw": "^2.15.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "typed-rest-client": {
+      "qs": "6.17.2"
+    }
   }
 }
