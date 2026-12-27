@@ -161,7 +161,34 @@ und dem aktualisierten Metro-Bundle sowie Chromium unter Linux zeigten
 Als Gegenprobe wurde die Android-Weiterleitung entfernt. Nur Android
 meldete einen Fehler, während `npm run bridge:check` für Administration
 und Backend UP meldete. Nach Wiederherstellung der Weiterleitung auf 38080
-war die Wiederholung erfolgreich. Der separate Vergleich mit Chrome im
-Android-Emulator aus M3.3 bleibt offen, da der Browser beim ersten Start
-eine Zustimmung verlangt. Der installierte Debug-Build mit Metro belegt
+war die Wiederholung erfolgreich. Der installierte Debug-Build mit Metro belegt
 keinen Offline-Start aus #47.
+
+## Chrome im Android-Emulator · #46
+
+Am 27.12.2026 wurde `e143331` auf Android 13 x86_64 mit Chrome
+103.0.5060.71 und der installierten Debug-APK mit Metro geprüft.
+
+- **M3.3 bestanden.** Nach `adb reverse tcp:28080 tcp:38080` zeigte Chrome
+  unter `http://127.0.0.1:28080/api/health` den Status `UP` und die native
+  App „Server bereit“. Im isolierten Test mit Geräteport 28080 über
+  Windows-Port 38081 antwortete Spring Boot mit `{"status":"UP"}`.
+  Die App meldete auch dort „Server bereit“.
+- **M3.4 bestanden.** `npm run bridge:check` erreichte Administration und
+  Backend über 35173 und 38080. Alle vier Fälle von
+  `node --test scripts/windows-bridge.test.mjs` bestanden. Metro meldete
+  auf 28082 Betriebsbereitschaft und lieferte das Bundle über 38082.
+- **M3.5 bestanden.** Für den Wiederanlauf lief der gebaute Admin-Client
+  über Vite Preview mit `SMARTPANTRY_API_TARGET=http://127.0.0.1:28081`
+  auf 25174. Eine temporäre Windows-Brücke leitete 35174 auf 25174,
+  `adb reverse tcp:35173 tcp:35174` verband Chrome damit. Beide Clients
+  meldeten zunächst „Server bereit“. Nach
+  `docker compose -f compose.e2e.yaml stop backend` und „Erneut prüfen“
+  zeigten beide „Server nicht verfügbar“. Nach
+  `docker compose -f compose.e2e.yaml start backend`, UP und erneuter
+  Wiederholung zeigten beide „Server bereit“.
+
+Die Vite-Entwicklungsansicht über die reguläre Admin-Brücke blieb in
+Chrome 103 auf Android leer. Die Ursache ist offen. Der Wiederanlauf
+in diesem Browser wurde mit dem gebauten Webclient geprüft. Der Test
+mit dem Entwicklungsserver und Desktop-Chromium ist oben dokumentiert.
