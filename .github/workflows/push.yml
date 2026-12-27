@@ -20,3 +20,14 @@ jobs:
         env:
           BASE: ${{ github.event.before }}
         run: npm run check -- "$BASE"
+      - name: Gegenproben für Testauswahl und TSX
+        run: node scripts/check-regressions.mjs
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: PostgreSQL 18 mit Compose und Testcontainers
+        run: bash scripts/check-postgres.sh

@@ -101,7 +101,23 @@ for (suite in listOf("postgres", "testcontainers")) {
     }
     integration.configure {
         finalizedBy(report)
+        doLast {
+            val cases = executedCases(reports.junitXml.outputLocation.get())
+            val race = cases.any { it.startsWith("concurrentRequestsHaveOneWinner(") }
+            val rollback = cases.any { it.startsWith("unrelatedUniqueViolationRollsBackEntireRegistration(") }
+            logger.lifecycle("$suite: ${cases.size} Testfälle, Konkurrenz=$race, Rollback=$rollback")
+        }
     }
+}
+
+fun executedCases(directory: Directory): List<String> {
+    val parser = DocumentBuilderFactory.newDefaultInstance().apply {
+        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+    }.newDocumentBuilder()
+    return directory.asFileTree.matching { include("TEST-*.xml") }.files.flatMap { file ->
+        val nodes = parser.parse(file).getElementsByTagName("testcase")
+        (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element }
+    }.filter { it.getElementsByTagName("skipped").length == 0 }.map { it.getAttribute("name") }
 }
 
 // Separat ausführen, damit auch NO-SOURCE keinen grünen Push liefert.
@@ -110,13 +126,7 @@ tasks.register("checkPush") {
     dependsOn(tasks.test)
     val results = tasks.test.get().reports.junitXml.outputLocation
     doLast {
-        val parser = DocumentBuilderFactory.newDefaultInstance().apply {
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-        }.newDocumentBuilder()
-        val count = results.get().asFileTree.matching { include("TEST-*.xml") }.files.sumOf { file ->
-            val suite = parser.parse(file).documentElement
-            suite.getAttribute("tests").toInt() - suite.getAttribute("skipped").toInt()
-        }
+        val count = executedCases(results.get()).size
         check(count > 0) { "Keine JUnit-Tests ausgeführt" }
         logger.lifecycle("JUnit: $count Testfälle")
     }
