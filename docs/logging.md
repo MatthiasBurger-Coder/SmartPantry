@@ -1,5 +1,8 @@
 # Gemeinsamer Versand von Clientereignissen
 
+Die [lokale Abnahme von Epic #6](logging-6.md) verbindet die Prüfungen
+für Chrome, Android und Spring Boot.
+
 [Auftrag #10](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/10)
 auf Basis von `3d6ae24`. Bislang gab es nur den [HTTP-Vertrag](../contracts/README.md)
 und einen Referenzerzeuger. Den Commit mit dem neuen Paket liefert

@@ -11,9 +11,13 @@ const host = '127.0.0.1';
 const script = fileURLToPath(import.meta.url);
 const listenerError = 2;
 
-function servicePorts(service) {
+function servicePorts(service, testPort = '38081') {
   if (service === 'metro') return [38082, 28082];
-  if (service === 'android-test') return [38081, 28081];
+  if (service === 'android-test') {
+    if (!/^\d{4,5}$/.test(testPort) || Number(testPort) < 1024 || Number(testPort) > 65535)
+      throw new Error('Ungültiger Windows-Testport');
+    return [Number(testPort), 28081];
+  }
   if (!Object.hasOwn(ports, service)) throw new Error(`Unbekannter Dienst: ${service}`);
   return ports[service];
 }
@@ -60,7 +64,7 @@ function listenOnWindows(windowsPort, linuxPort) {
 }
 
 export function startBridge(service, retries = 2) {
-  const [windowsPort, linuxPort] = servicePorts(service);
+  const [windowsPort, linuxPort] = servicePorts(service, process.env.SMARTPANTRY_ANDROID_TEST_PORT);
   const warn = message => console.error(`Windows-Brücke für ${service} inaktiv: ${message}`);
   let child, session, timer;
   let stopped = false;
@@ -74,7 +78,7 @@ export function startBridge(service, retries = 2) {
   }
 
   function launch(path) {
-    const current = spawn('node.exe', [path, service], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const current = spawn('node.exe', [path, service, String(windowsPort)], { stdio: ['pipe', 'pipe', 'inherit'] });
     child = current;
     current.once('error', error => { if (!stopped) warn(error.message); });
     current.once('close', (code, signal) => {
@@ -113,7 +117,8 @@ export function startBridge(service, retries = 2) {
   } catch (error) {
     warn(error.message);
   }
-  return { stop };
+  // Ein fremder Dienst kann auf dem belegten Port ebenfalls UP melden.
+  return { stop, windowsPort, get connected() { return !!session && !session.closed && !session.destroyed; } };
 }
 
 export async function checkHealth(response) {
@@ -142,6 +147,6 @@ if (process.platform === 'win32' && isMain) {
       }
     }
   } else {
-    listenOnWindows(...servicePorts(service));
+    listenOnWindows(...servicePorts(service, process.argv[3]));
   }
 }
