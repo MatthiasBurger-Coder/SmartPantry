@@ -4,7 +4,7 @@
 
 SmartPantry soll diese Fragen für einen gemeinsamen Haushalt beantworten. Die App verbindet eine Einkaufsliste auf zwei Handys mit bestätigten Kassenbons, dem aktuellen Vorrat und regionalen Wochenangeboten. Sie soll erklären, wann sich ein Vorratskauf lohnt, wann eine kleine Menge genügt und wann der Haushalt besser wartet.
 
-**Projektstand** — Die Administration und die native Android-App prüfen die Verbindung zu Spring Boot. Die Android-App hat zusätzlich einen Demo-Modus. Die Selbstregistrierung ist über einen Java-Anwendungsport und HTTP erreichbar. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md)
+**Projektstand** — Die Administration und die native Android-App prüfen die Verbindung zu Spring Boot. Die Android-App hat zusätzlich einen Demo-Modus. Die Selbstregistrierung ist über einen Java-Anwendungsport und HTTP erreichbar. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md) · [Sprint 4 (Planung)](docs/sprint-4.md)
 
 ## Lokal entwickeln
 
