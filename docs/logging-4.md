@@ -17,7 +17,7 @@ Für den gemeinsamen Lauf einen reservierten Android-13-Testemulator mit
 Google-APIs-Image, su 0, sqlite3 und frischer [Offline-APK](android.md)
 für Loopback 28080 verwenden. Flugmodus beim Start ausschalten. Der Test
 ändert vorübergehend den Netzwerkzustand und fügt der Testdatenbank eine
-abgelaufene Zeile hinzu. Bei hartem Abbruch Flugmodus, WLAN und ADB-Reverse
+kurz vor dem Ablauf stehende Zeile hinzu. Bei hartem Abbruch Flugmodus, WLAN und ADB-Reverse
 prüfen. Keine persönlichen Daten, keine Rohprotokolle, Traces oder Videos.
 
 ```bash
@@ -75,6 +75,11 @@ x86_64 ohne Metro. Zur parallelen Prüfung in einer separaten Kopie Ports
   Eintrag. Der separate Healthcheck beim Start war erfolgreich. Erst
   nach Netzrückkehr traf die ursprüngliche Ereignis-ID ein. Im Puffer
   blieb sie bis zur Bestätigung und verschwand nach HTTP 204.
+  Im [GitHub-Lauf](https://github.com/MatthiasBurger-Coder/SmartPantry/actions/runs/52050593035)
+  fehlte der bereits abgelaufene Testeintrag einmal schon vor dem Stopp.
+  Die Gegenprobe setzt die Frist nun anhand der SQLite-Uhr des Emulators.
+  Nach dem Stopp müssen beide IDs vorhanden und gültig sein. Erst nach
+  Ablauf der Frist und einem zweiten Nachweis beider Zeilen startet die App.
 * **LOG-14-5 · Auswahl** — `node --test scripts/ci.test.mjs` prüft die
   [CI-Auswahl](ci.md). Webadapter, Android-Puffer und gemeinsamer Vertrag
   wählten jeweils Web, Android und beide. Nachtlauf und Releaseprobe
