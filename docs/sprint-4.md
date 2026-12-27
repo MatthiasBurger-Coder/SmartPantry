@@ -1,6 +1,6 @@
 # Sprint 4 – Android und Chrome gemeinsam abnehmen und die Releaseprüfung erproben
 
-**05.02.2027 bis 18.02.2027** · [Iteration 4 im SmartPantry-Board](https://github.com/users/MatthiasBurger-Coder/projects/16/views/1?filterQuery=iteration%3A%22Iteration+4%22) · Sechs offene Tickets. Alle acht Karten aus Sprint 3 stehen auf Done. Planungsbasis ist `345ca6a` auf `sprint-3`.
+**05.02.2027 bis 18.02.2027** · [Iteration 4 im SmartPantry-Board](https://github.com/users/MatthiasBurger-Coder/projects/16/views/1?filterQuery=iteration%3A%22Iteration+4%22) · Sechs Tickets. Planungsbasis ist `345ca6a` auf `sprint-3`.
 
 **Sprintziel** · Die installierte Android-App und die Chrome-Administration zeigen am selben Stand nach einem Serverausfall und manueller Wiederholung wieder „Server bereit“. Bereinigte Fehler lassen sich bis Spring Boot verfolgen. Im Review sperrt ein fehlender Android-Nachweis die Releaseprüfung. Mit vollständigen, bestandenen Prüfungen meldet der Probelauf die Eignung des Kandidaten, ohne etwas zu veröffentlichen oder auszurollen.
 
@@ -15,7 +15,53 @@
 
 **Review** · Nach #37 je Kriterium Risiko, Testebene, Commit, Umgebung, Befehl, Soll, Ist, Gegenprobe, bereinigte Belege und Restrisiken verlinken. Die Reihenfolge enthält keine Kapazitätszusage. Bei Engpässen die gemeinsame Abnahme priorisieren und fehlende Prüfungen offenlassen. Keine automatische Schließung der Epics oder Freigabe numerischer Grenzwerte.
 
-## Einstieg und offene Nachweise
+## Arbeitsstand vom 27.12.2026
+
+Ausgangspunkt ist `d3f05dc` auf `sprint-4`. Die folgenden Ergebnisse
+gehören zu lokalen Arbeitskopien mit ergänzten Tests und CI-Skripten.
+Die Anwendung blieb unverändert. Einen gemeinsamen Release-Commit mit
+GitHub-Actions-Ergebnissen gibt es für diese Änderungen noch nicht.
+
+* **#49 und #48** stehen nach dem [Test im frischen Checkout](abnahme-4.md)
+  und der gemeinsamen Abnahme auf Done. Die PWA lief wie in Sprint 3 im
+  separaten Desktop-Profil. TalkBack wurde auf dem Android-Emulator geprüft.
+* **#14** steht nach der [Logging-Prüfung](logging-4.md) auf Done.
+  Die beiden Clientpfade, Wiederholungen, globalen JS-Fehler und
+  Speicherprüfungen sind separat belegt.
+* **#39–41** verwenden denselben [Workflow und Prüfplan](ci.md).
+  Die lokale Gegenprobe prüft die Auswertung mit synthetischen Ergebnissen.
+  Die technische Aktivierung auf GitHub und der reale Release-Probelauf
+  stehen aus.
+
+### Prüfungen der CI-Gruppen
+
+Unter Ubuntu in WSL mit Node 24.19 und Docker, JDK 25 im Backend-Container.
+Für jede Gruppe `SUITE=<Gruppe> bash scripts/ci-suite.sh` mit eigener
+`GITHUB_ENV`-Datei aufrufen. Chromium bestand zunächst mit
+`LOGGING=false` und danach mit `LOGGING=true` einschließlich beider
+Exportvarianten.
+
+| Kriterium und Risiko | Fall und erwartetes Ergebnis | Beobachtung |
+| --- | --- | --- |
+| QA-39-1 · Integrationslücken | fast prüft beide Vertragsseiten, MockMvc, Apps und Architektur. mailpit prüft den Versand. | 25 Node-, 68 Paket-, 12 Web-, 22 Jest- und 80 JUnit-Fälle bestanden. Beide Builds, Import-Gegenprobe und Mailpit bestanden. Der lokale Mailpit-Lauf nutzte nur den internen Containerport. |
+| QA-39-1 · falsche PostgreSQL-Ergebnisse | postgres verlangt echte Konkurrenz und Rollback in beiden Umgebungen. | Compose und Testcontainers bestanden mit je 17 Fällen. Fehlender Docker-Zugriff und entferntes Schema-Kommentarstatement lösten die erwarteten Fehler aus. |
+| QA-39-2 · falscher Erfolg | [Pflichtfälle](../scripts/ci-playwright.test.mjs) und [Matrix](../scripts/ci.test.mjs) mit fehlenden, übersprungenen, veralteten und fehlgeschlagenen Ergebnissen prüfen. | Die Gegenproben sperrten. Ohne Beschriftung der Schaltfläche meldete axe in beiden Designs den kritischen Befund `button-name`. Nach Wiederherstellung bestanden beide Scans. Der reguläre Chromium-Lauf bestand mit 14 Fällen. |
+| QA-39-3/4 · falsche Testauswahl | UI, API und Fachcode getrennt ändern, Android-Ergebnis durch Web-Beleg ersetzen. | Plan wählt Fokus, Logging und Mutation entsprechend der Änderung. Web-Beleg für Android abgewiesen. |
+| QA-40-1 · abweichende Pläne | Zeitplan und manuellen Start mit gleichem Hash simulieren. Gruppe mutation mit echten Testwerkzeugen starten. | Pläne identisch. PIT 18/18 und Stryker 13/13 im Pilotumfang erkannt. Messwerte unter Richtwerten, etwa 73,5 % Android-Zweigabdeckung, sperrten nicht. Messung vor Ergänzung des RAM-Tests. |
+| QA-40-2/3 · verlorene Diagnose | In einer Kopie die helle Fehlerreferenz bei 1024 Pixeln gegen die dunkle tauschen. Separat einen blockierten Emulator simulieren. | Playwright lieferte Exit 1 und ein Differenzbild. Nach Wiederherstellung bestanden die Tests. Die Auswertung wies den blockierten Emulator trotz grünem Weblauf zurück. Artefaktübertragung auf GitHub offen. |
+| QA-41-1–4 · fremde oder fehlende Belege | Jeweils einen Beleg entfernen oder austauschen. Danach vollständige synthetische Ergebnisse auswerten. | Die Prüfung benannte unter anderem fehlenden TalkBack- und Fokusnachweis. Nur der vollständige Testdatensatz bestand. Keine Veröffentlichung. |
+
+`node --test scripts/ci*.test.mjs` bestand unter Windows mit Node 24.22.1
+und in WSL. Die gesamte Node- und Architekturprüfung bestand in WSL.
+Im Windows-Arbeitsbaum fehlten der Aufruf `python3` und die Auflösung von
+`native.json` in der Importprüfung. Der Workflow ist für Ubuntu vorgesehen.
+`actionlint` 1.7.9 prüfte die Workflowdatei ohne Befund.
+Beim ersten Parallelversuch wurde das laufende Shell-Skript in der
+Testkopie ausgetauscht. Bash meldete daraufhin einen Lesefehler.
+Die Wiederholungen von fast und postgres mit unveränderter Datei
+endeten beide mit Exit 0.
+
+## Ursprünglicher Prüfplan
 
 Die [Planung in #15](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/15)
 und die verlinkten Ticketfassungen bestimmen die Abnahme. Die Ergebnisse aus
@@ -52,6 +98,6 @@ für Sprint 4 steht aus. Am Ausgangsstand gibt es für GitHub Actions nur den
   Den Release-Probelauf an einen vollständigen Commit-Hash binden.
   Ein Beleg für einen anderen Commit muss die Prüfung sperren.
 
-Alle Fälle sind geplant. Für den Review ausschließlich synthetische Daten
+Für den Review ausschließlich synthetische Daten
 verwenden. Vor dem gemeinsamen Lauf die Verfügbarkeit von Windows/WSL,
 Android-Emulator, Docker und geeigneten GitHub-Runnern prüfen.

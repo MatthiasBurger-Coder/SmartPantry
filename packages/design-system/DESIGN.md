@@ -16,7 +16,7 @@ Die [Android-Ansicht](../../apps/mobile/src/Connection.tsx) importiert `@smartpa
 
 ## Gestalten
 
-- Die Werte in `tokens.css` gelten für beide Anwendungen. Bei `light-dark()` ist der erste Wert für helle und der zweite für dunkle Darstellung gedacht. Standard ist die Systemeinstellung. Für eine feste Variante am HTML-Wurzelelement `data-theme="light"` oder `data-theme="dark"` setzen.
+- Die Administration lädt `tokens.css`. Bei `light-dark()` ist der erste Wert für helle und der zweite für dunkle Darstellung gedacht. Standard ist die Systemeinstellung. Für eine feste Variante am HTML-Wurzelelement `data-theme="light"` oder `data-theme="dark"` setzen. Android wählt anhand der Systemeinstellung die Werte aus `native.json`. CSS-Klassen und HTML-Attribute gelten nur im Web.
 - `--sp-primary` dient grafischen Akzenten. Für Text auf Schaltflächen bilden `--sp-action` und `--sp-on-action` ein kontrastreiches Paar. Für den Hover-Zustand gilt `--sp-action-hover`.
 - Pro Arbeitsschritt eine Hauptaktion mit `.sp-button` hervorheben. Für Nebenaktionen zusätzlich `.sp-button--secondary` verwenden. Eingabefelder mit `.sp-input` brauchen ein sichtbares Label.
 - `.sp-card` gruppiert Inhalte. `.sp-kpi` hebt Kennzahlen hervor. Die Grundschrift verwendet gleich breite Ziffern. Geldbeträge in der Anwendung rechtsbündig setzen und nach deutscher Konvention formatieren.
@@ -24,5 +24,7 @@ Die [Android-Ansicht](../../apps/mobile/src/Connection.tsx) importiert `@smartpa
 - Seitenaufbau, Navigation, Daten, Ereignisse und Formularlogik liegen in den Anwendungen. Beide Statusseiten zeigen Wortmarke, Karte, Status und Button. Eingaben und Kennzahlen sind für spätere Ansichten vorbereitet.
 
 ## Prüfen
+
+Die [Teststrategie](../../docs/android.md#teststrategie-für-die-migration) trennt Playwright und axe für die Administration von Jest und den Gerätetests für Android.
 
 Im Projektstamm nach der Installation `npm test` und `npm run build` ausführen. Die Kontrasttests prüfen die im Test aufgeführten Hex-Farbpaare in beiden Modi auf mindestens 4,5 zu 1. Bei neuen Paaren den Test erweitern. Anschließend die Administration mit Tastatur und die Android-App mit TalkBack und großer Schrift prüfen. Jeweils ein schmales und ein breites Fenster in beiden Farbschemata verwenden. Für die Auslieferung nach gemeinsamen Änderungen beide Anwendungen neu bauen.

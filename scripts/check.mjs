@@ -47,4 +47,7 @@ export function runChecks(checks) {
   console.log(checks.length + ' Prüfungen bestanden');
 }
 
-if (import.meta.main) runChecks(selectChecks(changedFiles(process.argv[2])));
+if (import.meta.main) {
+  const base = process.argv[2];
+  runChecks(selectChecks(base === '--all' ? [] : changedFiles(base)));
+}

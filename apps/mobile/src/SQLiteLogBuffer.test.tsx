@@ -61,6 +61,19 @@ test('LOG-12 · Speicherfehler, Kapazität und Alter im RAM', async () => {
   expect(await buffer.transact(rows => rows)).toEqual([]);
 });
 
+test('LOG-14-2 · RAM-Fallback behält das Ereignis ohne sensible Zusatzfelder', async () => {
+  const markers = ['password', 'token', 'address', 'receipt'].map(key => 'synthetic-' + key);
+  const openFailed = jest.fn(async () => { throw Error(markers.join(' ')); });
+  const buffer = new SQLiteLogBuffer(openFailed, () => 100);
+  const safe = row(1);
+  const unsafe = { ...safe, detail: markers, event: { ...safe.event, detail: markers } };
+  await buffer.transact(rows => rows.push(unsafe));
+  const pending = await buffer.transact(rows => rows);
+  expect(openFailed).toHaveBeenCalledTimes(1);
+  expect(pending.length === 1 && pending[0].event.eventId === safe.event.eventId).toBe(true);
+  expect(markers.some(marker => JSON.stringify(pending).includes(marker))).toBe(false);
+});
+
 test('LOG-11 · native Handler leiten weiter und werden abgebaut', () => {
   const previous = jest.fn();
   const capture = jest.fn();

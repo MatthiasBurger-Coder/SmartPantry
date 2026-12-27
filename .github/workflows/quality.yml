@@ -1,0 +1,143 @@
+name: Qualitätsprüfung
+on:
+  pull_request:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'Optionaler vollständiger Commit-Hash für die Releaseprobe. Leer für den Gesamtlauf.'
+        type: string
+        required: false
+      probe:
+        description: 'Optionale Gegenprobe mit erwartetem Fehlschlag'
+        type: choice
+        options: [none, screenshot, talkback]
+        default: none
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.plan.outputs.scope }}
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate || github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.19.0
+      - id: plan
+        env:
+          TARGET: ${{ inputs.candidate || github.event.pull_request.head.sha || github.sha }}
+          CANDIDATE: ${{ inputs.candidate }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PROBE: ${{ inputs.probe }}
+        run: node scripts/ci.mjs prepare
+
+  suites:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.plan.outputs.scope).jobs }}
+    env:
+      SUITE: ${{ matrix.suite }}
+      LOGGING: ${{ contains(fromJSON(needs.plan.outputs.scope).logging, matrix.suite) }}
+      ANDROID_LOGGING_ONLY: ${{ matrix.suite == 'android' && !contains(fromJSON(needs.plan.outputs.scope).logging, 'chromium') }}
+      COMPOSE_PROJECT_NAME: qa-${{ github.run_id }}-${{ matrix.suite }}
+    steps:
+      - run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.19.0
+          cache: npm
+      - run: npm ci
+      - if: matrix.suite == 'chromium' || matrix.suite == 'android'
+        run: npx playwright install --with-deps chromium --only-shell
+      - if: matrix.suite == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: matrix.suite == 'android'
+        name: Testpaket mit eingebettetem Bundle
+        working-directory: apps/mobile
+        env:
+          EXPO_PUBLIC_LOCAL_TEST: '1'
+          EXPO_PUBLIC_API_URL: http://127.0.0.1:28080
+        run: |
+          sudo chown "$(id -u)" /dev/kvm
+          sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          npx expo prebuild --platform android --no-install
+          cd android
+          ./gradlew --no-daemon --max-workers=2 -PreactNativeArchitectures=x86_64 assembleRelease
+      - if: matrix.suite == 'android'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash scripts/ci-suite.sh
+      - if: matrix.suite == 'chromium' && inputs.probe == 'screenshot'
+        name: Gegenprobe mit absichtlich abweichendem Referenzbild im Runner
+        working-directory: e2e/ui.spec.mjs-snapshots
+        run: cp dark-1024-error-linux.png light-1024-error-linux.png
+      - if: matrix.suite != 'android'
+        run: bash scripts/ci-suite.sh
+      - if: always()
+        env:
+          STATUS: ${{ job.status }}
+        run: node scripts/ci.mjs record
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.suite }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            result-${{ matrix.suite }}.json
+            test-results/**/*-diff.png
+            test-results/**/axe-*.json
+            coverage-calibration.json
+
+  verdict:
+    name: Gesamtprüfung
+    if: always()
+    needs: [plan, suites]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$PLAN" = success
+        env:
+          PLAN: ${{ needs.plan.result }}
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.19.0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: qa-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: results
+      - env:
+          SHA: ${{ needs.plan.outputs.sha }}
+          SCOPE: ${{ needs.plan.outputs.scope }}
+          PROOFS: ${{ vars[format('QA_{0}', needs.plan.outputs.sha)] }}
+          MATRIX_STATUS: ${{ needs.suites.result }}
+          PROBE: ${{ inputs.probe }}
+        run: node scripts/ci.mjs report

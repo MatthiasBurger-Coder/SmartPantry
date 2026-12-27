@@ -1,6 +1,32 @@
-# Android im ersten Sprint
+# Android entwickeln, installieren und prüfen
 
 Die [Expo-App](../apps/mobile/src/App.tsx) fragt Spring Boot direkt ab. Der [native Adapter](../apps/mobile/src/backend.ts) ergänzt den relativen Pfad `/api/health` um den konfigurierten Ursprung. Der [API-Client](../packages/api/index.js) prüft HTTP-Erfolg und `status: UP`. Die Administration in Chrome nutzt ihren eigenen Proxy. Die bisherige mobile Web-App hat keinen Anteil am Android-Start. Es findet keine Übernahme lokaler Browserdaten statt.
+
+## Einstieg im frischen Checkout
+
+Im Projektstamm nach der [Einrichtung](../README.md) mit `npm ci` beginnen.
+Bei getrennten Windows- und Linux-Installationen einen eigenen Checkout pro
+System verwenden. Für WSL die npm-Befehle in Ubuntu ausführen, die Befehle
+für den Windows-Emulator in PowerShell. Ein eigenes Testprofil verwenden.
+Bei mehreren Geräten in **jedem** ADB-Terminal die Seriennummer aus
+`adb devices` auswählen, etwa mit `$env:ANDROID_SERIAL = 'emulator-5586'`
+oder `export ANDROID_SERIAL=emulator-5586`.
+
+1. In WSL in getrennten Terminals `npm run backend` und `npm run admin`
+   starten. Nach dem Systemstart `npm run bridge:check` ausführen und
+   in Windows-Chrome [die Administration](http://127.0.0.1:35173) öffnen.
+   Die Anzeige muss „Server bereit“ melden.
+2. Die Backend-Verbindung nach der Tabelle unten einrichten. Für Änderungen
+   an TSX die Debug-APK bauen, Metro starten und den
+   [Windows-Emulator verbinden](#windows-emulator-mit-metro-in-wsl).
+   Metro liefert den aktuellen Code. `npm run build` erzeugt separat
+   `apps/admin/dist/index.html` und ein Android-Bundle ohne installierbare APK.
+3. Für den Umstieg und den Offline-Test stattdessen die
+   [eigenständige Testinstallation](#eigenständige-android-testinstallation-ab-sprint-3)
+   verwenden. Die installierbare Datei heißt
+   `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`.
+   In einem neuen Profil installieren. Bei Updates die bisherige Signatur
+   beibehalten und eine höhere freie Buildnummer wählen.
 
 ## Serveradresse auswählen
 
@@ -11,7 +37,7 @@ Die Adresse gilt aus Sicht der App. Für einen lokalen Debug-Lauf in der Shell v
 | Backend und ADB im selben System | `npm run backend` | `adb reverse tcp:28080 tcp:28080` |
 | Spring Boot in WSL und ADB unter Windows | `npm run backend` in WSL | `adb reverse tcp:28080 tcp:38080` in Windows |
 
-Für reguläre Bundles eine HTTPS-Adresse mit optionalem Port ohne Anmeldedaten, Pfad, Abfrage oder Fragment angeben. Die Adresse ist öffentlich im Bundle enthalten. HTTP ist nur im Entwicklungsmodus über Loopback erlaubt. Bei fehlender oder ungültiger Adresse meldet die App „Serveradresse fehlt oder ist ungültig“ und sendet keine Anfrage. Eine gültige, aber unerreichbare Adresse führt zu „Server nicht verfügbar“. Nach dem Start des Backends mit „Erneut prüfen“ wiederholen.
+Für reguläre Bundles eine HTTPS-Adresse mit optionalem Port ohne Anmeldedaten, Pfad, Abfrage oder Fragment angeben. Die Adresse ist öffentlich im Bundle enthalten. HTTP über Loopback ist für Entwicklung und explizite lokale Testbuilds erlaubt. Bei fehlender oder ungültiger Adresse meldet die App „Serveradresse fehlt oder ist ungültig“ und sendet keine Anfrage. Eine gültige, aber unerreichbare Adresse führt zu „Server nicht verfügbar“. Nach dem Start des Backends mit „Erneut prüfen“ wiederholen.
 
 Für die kontrollierte Vorführung aus [#45](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/45) den Server mit `EXPO_PUBLIC_DEMO=1 npm run mobile` oder `EXPO_PUBLIC_DEMO=1 npm run mobile:wsl` starten. Diese Auswahl hat Vorrang vor der Serveradresse. Der erste Aufruf schlägt nach 750 ms fehl. Nach „Erneut prüfen“ folgt eine erfolgreiche Antwort. Der Hinweis „Demo“ bleibt sichtbar. Für den echten Lauf `EXPO_PUBLIC_DEMO` wieder entfernen.
 
@@ -38,6 +64,29 @@ adb shell am start -n de.smartpantry.mobile/.MainActivity
 ```
 
 Ist Port 8081 auf dem Rechner belegt, beim zweiten Port in `adb reverse` den von Metro gemeldeten Port einsetzen, beispielsweise `adb reverse tcp:8081 tcp:8082`. Der Debug-Start benötigt Metro. Für den eigenständigen Offline-Build, Updates und die Wiederherstellung siehe den Abschnitt zu Sprint 3.
+
+Wenn die APK in WSL gebaut wurde, im Windows-Terminal die Datei über
+den von `wslpath -w "$apk"` ausgegebenen Pfad installieren. Dafür in WSL
+zuvor `apk` auf den **absoluten** APK-Pfad setzen, z. B.
+`apk="$PWD/apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk"`.
+Bei einer frischen Installation `adb install "<Pfad>"` verwenden,
+für ein Update `adb install -r "<Pfad>"`.
+
+## Teststrategie für die Migration
+
+| Risiko | Administration und gemeinsame Pakete | Android |
+| --- | --- | --- |
+| #20, #23, #24 · Darstellung und Transport | `npm run test:web` und `npm run test:shared` mit Vitest, für den Webtransport MSW | `npm run test:android` mit Jest, jest-expo, React Native Testing Library und kontrolliertem Transport. `npm run typecheck:android` prüft TSX. |
+| #25 · fehlende Fehlererkennung | `npm run mutation` führt den Stryker-Piloten aus. | Der Vitest-Pilot erfasst die native Jest-Suite nicht. Ein eigener Mutationstest für Android steht aus. |
+| #31 · Ausfall und Wiederanlauf | `npm run test:smoke` mit Chromium und Spring Boot | Mit `SMARTPANTRY_ANDROID_E2E=1` zusätzlich installierte App und ADB einbeziehen. Siehe [Ausfalltest](#gemeinsamer-ausfalltest). |
+| #32–34 · Layout, Ansage und Fokus | `npx playwright test e2e/ui.spec.mjs` prüft Screenshots, axe, Tab, Eingabe- und Leertaste. Fokusbilder sichten. | Emulator, Design, Schriftfaktor und Testzustand festhalten. Bildschirmbilder sichten, Status, Sperre und Wiederholung mit TalkBack und Fokus prüfen. |
+
+`npm run verify` umfasst die Basistests, Builds und die Gradle-Prüfung.
+Die Geräteläufe und Playwright separat ausführen. Bilder vor jeder Änderung
+der Referenzen sichten. Die [Projektregeln](../AGENTS.md) nennen außerdem
+Zielwerkzeuge. Für die tatsächlich verfügbaren Befehle gelten die
+[npm-Skripte](../package.json). Ergebnisse aus früheren Sprints sind im
+Folgenden nach Ticket getrennt.
 
 ## Prüfstand zu #44 und #45
 
@@ -205,7 +254,10 @@ In einem eigenen Checkout mit der oben genannten Linux-Toolchain nach `npm ci`
 die folgenden Schritte ausführen. Für einen isolierten ADB-Test gilt die
 Loopback-Ausnahme nur bei gesetztem `EXPO_PUBLIC_LOCAL_TEST=1`. Für reguläre
 Builds die Variable entfernen und einen HTTPS-Ursprung setzen. Im Test die
-Demo-Variable entfernen.
+Demo-Variable entfernen. Für einen reinen x86_64-Emulatorlauf lassen sich
+die Gradle-Arbeiter und die Zielarchitektur für dieses Terminal mit
+`export GRADLE_OPTS="-Dorg.gradle.workers.max=4 -Dorg.gradle.project.reactNativeArchitectures=x86_64"`
+eingrenzen. Für andere Geräte die Architektur passend wählen.
 
 ```bash
 unset EXPO_PUBLIC_DEMO
@@ -216,6 +268,12 @@ adb install -r "$apk"
 adb shell am start -n de.smartpantry.mobile/.MainActivity
 adb shell dumpsys package de.smartpantry.mobile | grep version
 ```
+
+Diese Befehle setzen ein gemeinsames Linux-Terminal für Build und ADB
+voraus. Bei einem Windows-Emulator in WSL nach dem Build den Pfad mit
+`wslpath -w "$PWD/$apk"` ausgeben. Die letzten drei Befehle in PowerShell
+ausführen, dabei `"$apk"` durch den ausgegebenen Pfad in Anführungszeichen
+und `grep version` durch `Select-String 'versionName|versionCode'` ersetzen.
 
 1. **Umstieg und Erststart.** Die App separat installieren. Den ersten Start
    mit einer bereits installierten Chrome-PWA und mit einem frischen Profil

@@ -4,7 +4,7 @@
 
 SmartPantry soll diese Fragen für einen gemeinsamen Haushalt beantworten. Die App verbindet eine Einkaufsliste auf zwei Handys mit bestätigten Kassenbons, dem aktuellen Vorrat und regionalen Wochenangeboten. Sie soll erklären, wann sich ein Vorratskauf lohnt, wann eine kleine Menge genügt und wann der Haushalt besser wartet.
 
-**Projektstand** — Die Administration und die native Android-App prüfen die Verbindung zu Spring Boot. Die Android-App hat zusätzlich einen Demo-Modus. Die Selbstregistrierung ist über einen Java-Anwendungsport und HTTP erreichbar. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md) · [Sprint 4 (Planung)](docs/sprint-4.md)
+**Projektstand** — Die Administration und die native Android-App prüfen die Verbindung zu Spring Boot. Die Android-App hat zusätzlich einen Demo-Modus. Die Selbstregistrierung ist über einen Java-Anwendungsport und HTTP erreichbar. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md) · [Sprint 4 und Abnahme](docs/sprint-4.md)
 
 ## Lokal entwickeln
 
@@ -83,6 +83,7 @@ Die Bibliotheken und das Spring-Boot-Plugin sind im [Versionskatalog](apps/backe
 | Befehl | Wirkung |
 | --- | --- |
 | `npm run check` | Betroffene Tests wie bei Push ausführen. [Auswahl und Voraussetzungen](docs/sprint-2.md#lokal-prüfen) |
+| `npm run check -- --all` | Alle Schnelltests aus der [PR- und Releaseprüfung](docs/ci.md) ausführen |
 | `npm run verify` | API-Client testen, beide Oberflächen bauen und das Backend mit H2 testen und paketieren. Docker muss laufen, PostgreSQL kann gestoppt bleiben. |
 | `npm run coverage` und `npm run coverage:android` | Vitest/V8 für Web und gemeinsame Pakete sowie Jest für Android getrennt auswerten |
 | `npm run mutation` | Stryker-Pilot für Health und Statusanzeige. [Messumfang und Grenzen](docs/sprint-2.md) |

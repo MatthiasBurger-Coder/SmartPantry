@@ -7,7 +7,7 @@ const run = promisify(execFile);
 const app = 'de.smartpantry.mobile';
 const port = 'tcp:28080';
 
-async function adb(...args) {
+export async function adb(...args) {
   const serial = process.env.ANDROID_SERIAL;
   if (!/^emulator-\d+$/.test(serial ?? '')) throw Error('ANDROID_SERIAL für den Testemulator fehlt');
   const { stdout } = await run(process.env.ADB ?? 'adb', ['-s', serial, ...args],
@@ -25,7 +25,20 @@ export function androidProbe() {
   const windows = process.platform === 'linux' && /\.exe$/i.test(process.env.ADB ?? '');
   let bridge;
   let forwarded = false;
+  async function connect() {
+    await adb('reverse', '--no-rebind', port, windows ? 'tcp:38081' : 'tcp:28081');
+    forwarded = true;
+  }
+  async function disconnect() {
+    if (!forwarded) return;
+    await adb('reverse', '--remove', port);
+    forwarded = false;
+  }
+  async function coldStart() {
+    await adb('shell', 'am', 'start', '-S', '-n', app + '/.MainActivity');
+  }
   return {
+    connect, disconnect, coldStart,
     async start() {
       if (windows) {
         bridge = startBridge('android-test');
@@ -38,9 +51,8 @@ export function androidProbe() {
           } catch { return ''; }
         }, { message: 'Windows-Brücke zum isolierten Spring Boot', timeout: 15000 }).toBe('UP');
       }
-      await adb('reverse', '--no-rebind', port, windows ? 'tcp:38081' : 'tcp:28081');
-      forwarded = true;
-      await adb('shell', 'am', 'start', '-S', '-n', app + '/.MainActivity');
+      await connect();
+      await coldStart();
     },
     async status(text) {
       await expect.poll(async () => {
@@ -58,7 +70,7 @@ export function androidProbe() {
     },
     async stop() {
       try {
-        if (forwarded) await adb('reverse', '--remove', port);
+        await disconnect();
       } finally {
         bridge?.stop();
       }
