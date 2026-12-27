@@ -176,3 +176,9 @@ SmartPantry verwendet die Entwicklungsworkflows aus
 [ai-capabilities](https://github.com/MatthiasBurger-Coder/ai-capabilities).
 Die [Projektregeln](AGENTS.md) legen die verwendete Version fest und zeigen,
 welche Workflows für Planung, Umsetzung, Prüfung und Auslieferung gelten.
+
+### Lokale API-Dokumentation
+
+Für [#51](docs/sprint-5.md) in der lokalen `.env` zusätzlich `SMARTPANTRY_DOCS=true` setzen und mit `npm run backend` neu starten. [Swagger UI](http://127.0.0.1:28080/swagger-ui/index.html) lädt [den Vertrag](http://127.0.0.1:28080/openapi.json) vom selben Server. Unter Windows mit WSL die [Brücke](http://127.0.0.1:38080/swagger-ui/index.html) verwenden. Ohne Aktivierung sind beide Routen abgeschaltet.
+
+Unter „Try it out“ zuerst GET /api/health ausführen. Für POST /api/v1/users eine neue UUIDv4 als Idempotency-Key und das Vertragsbeispiel mit einer frischen Adresse wie `test-01@example.invalid` verwenden. Die Registrierung schreibt echte Testdaten. Nur in einer isolierten Entwicklungsumgebung verwenden. Mit `node scripts/check-swagger.mjs http://127.0.0.1:28080` den Browserlauf wiederholen, bei abgeschalteter Dokumentation `--disabled` ergänzen.
