@@ -4,7 +4,9 @@
 verlangt eine Prüfung des realen PostgreSQL-Katalogs. Für den Vergleich aus
 [#27](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/27) führen
 beide Umgebungen dieselben [JUnit-Fälle](../apps/backend/src/test/java/de/smartpantry/registration/RegistrationPostgresCases.java)
-über den Anwendungsport aus.
+über den Anwendungsport aus. Seit Sprint 5 laufen zusätzlich die gleichen
+[Kontotests](../apps/backend/src/test/java/de/smartpantry/http/AccountPostgresCases.java)
+mit MockMvc und PostgreSQL in beiden Umgebungen.
 
 ## Start
 
@@ -23,8 +25,8 @@ Alternativ mit lokalem JDK 25 im Ordner `apps/backend` direkt
 `./gradlew --no-daemon testcontainersTest` starten. Ein CI-Runner benötigt
 dafür ebenfalls Docker und Zugriff auf die Images für PostgreSQL und Testcontainers.
 
-Die [Testklasse](../apps/backend/src/test/java/de/smartpantry/registration/RegistrationTestcontainersTest.java)
-startet über die JUnit-Erweiterung eine PostgreSQL-18-Instanz mit zufälligem
+Die [gemeinsame Konfiguration](../apps/backend/src/test/java/de/smartpantry/PostgresFixture.java)
+startet über die JUnit-Erweiterung pro Testklasse eine PostgreSQL-18-Instanz mit zufälligem
 Passwort, eigenem Testbenutzer, temporärem Speicher und zufälligem Port auf
 Loopback. Die Verbindungsdaten setzt Spring für diesen Testkontext dynamisch.
 Vor jedem Zurücksetzen prüfen die Tests Datenbanknamen und Hauptversion.

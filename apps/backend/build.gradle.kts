@@ -151,3 +151,16 @@ tasks.register<JavaExec>("pitRegistration") {
          "--sourceDirs", "src/main/java", "--outputFormats", "XML,HTML",
          "--mutators", "NEGATE_CONDITIONALS", "--excludedMethods", "canonicalEmail,phone,blank,<init>")
 }
+
+val swaggerAssets by configurations.creating
+dependencies {
+    swaggerAssets("org.webjars:swagger-ui:5.36.0") { isTransitive = false }
+}
+tasks.processResources {
+    from({ zipTree(swaggerAssets.singleFile) }) {
+        include("**/swagger-ui.css", "**/swagger-ui-bundle.js")
+        eachFile { path = "api-docs/$name" }
+        includeEmptyDirs = false
+    }
+    doLast { check(destinationDir.resolve("openapi.json").isFile) { "contracts/openapi.json fehlt" } }
+}

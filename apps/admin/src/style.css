@@ -15,3 +15,14 @@ main {
   .sp-card { grid-template-columns: 1fr auto; }
   h1 { grid-column: 1 / -1; }
 }
+
+.account { max-width: 31rem; margin: 5vh auto; }
+.account .sp-card { grid-template-columns: minmax(0, 1fr); gap: var(--sp-space-md); }
+.account .sp-input { display: block; margin-top: .35rem; }
+.account h1:focus { outline: none; }
+.account small { margin-top: -.75rem; }
+.account section p { white-space: pre-line; }
+.account a { display: block; margin: 1.5rem auto; text-align: center; color: var(--sp-action); }
+.account input[type=checkbox] { width: 1.2rem; height: 1.2rem; vertical-align: middle; accent-color: var(--sp-action); }
+.account [role=alert] { padding: .8rem; background: var(--sp-active); border-radius: .5rem; }
+.account strong { overflow-wrap: anywhere; }

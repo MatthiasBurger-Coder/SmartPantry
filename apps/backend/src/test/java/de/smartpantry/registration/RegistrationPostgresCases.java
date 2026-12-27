@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(properties = {
+        "smartpantry.code-secret=only-for-synthetic-test-data-123456", "smartpantry.terms-text=Testbedingungen",
         "smartpantry.terms-version=1.2", "smartpantry.supported-locales=de-DE,en-US"
 })
 abstract class RegistrationPostgresCases {
@@ -53,7 +54,7 @@ abstract class RegistrationPostgresCases {
     void reset() {
         assertEquals("registration_test", jdbc.queryForObject("SELECT current_database()", String.class));
         assertEquals(18, jdbc.queryForObject("SELECT current_setting('server_version_num')::int / 10000", Integer.class));
-        jdbc.execute("TRUNCATE registration_replay, user_credentials, user_account");
+        jdbc.execute("TRUNCATE email_challenge, access_limit, account_session, registration_replay, user_credentials, user_account");
     }
 
     private Request minimal(String email) {
@@ -66,6 +67,7 @@ abstract class RegistrationPostgresCases {
     }
 
     private void assertCounts(int count) {
+        assertEquals(count, jdbc.queryForObject("SELECT count(*) FROM email_challenge", Integer.class));
         assertEquals(count, jdbc.queryForObject("SELECT count(*) FROM user_account", Integer.class));
         assertEquals(count, jdbc.queryForObject("SELECT count(*) FROM user_credentials", Integer.class));
         assertEquals(count, jdbc.queryForObject("""

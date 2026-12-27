@@ -2,7 +2,9 @@ import { LoggerProvider, useLogger } from './LoggerProvider';
 import { businessFetch } from '@smartpantry/api';
 import { randomUUID } from 'expo-crypto';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { StatusBar, useColorScheme } from 'react-native';
+import { Account } from './Account';
+import { useState } from 'react';
+import { Button, StatusBar, useColorScheme } from 'react-native';
 import tokens from '@smartpantry/design-system/native';
 import { Connection } from './Connection';
 import { backendRequest } from './backend';
@@ -22,6 +24,7 @@ const request = demo ? demoRequest : backendRequest(process.env.EXPO_PUBLIC_API_
 export function App() { return <LoggerProvider><Content /></LoggerProvider>; }
 
 function Content() {
+  const [diagnose, setDiagnose] = useState(process.env.EXPO_PUBLIC_DIAGNOSTICS === '1');
   const logger = useLogger();
   const monitored = request && !demo ? businessFetch(request, randomUUID, (code, id) => logger?.log('ERROR', code, id)) : request;
   const dark = useColorScheme() === 'dark';
@@ -30,7 +33,11 @@ function Content() {
     <SafeAreaProvider>
       <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-        <Connection request={monitored} demo={demo} />
+        {monitored && !demo && !diagnose ? <Account request={monitored} diagnose={() => setDiagnose(true)} /> : <>
+          <Connection request={monitored} demo={demo} />
+          {diagnose && request && process.env.EXPO_PUBLIC_DIAGNOSTICS !== '1' &&
+            <Button title="Zur Anmeldung" onPress={() => setDiagnose(false)} />}
+        </>}
       </SafeAreaView>
     </SafeAreaProvider>
   );
