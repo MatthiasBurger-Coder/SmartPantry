@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { BackHandler, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native';
+import { AppState, BackHandler, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native';
 import { addNetworkStateListener } from 'expo-network';
 import { randomUUID } from 'expo-crypto';
 import * as secure from 'expo-secure-store';
@@ -17,11 +17,19 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
   const c = tokens[useColorScheme() === 'dark' ? 'dark' : 'light'];
   const [now, time] = useState(Date.now);
   useEffect(() => {
+    const visibility = AppState.addEventListener('change', status => {
+      void model.act(status === 'active' ? 'foreground' : 'background');
+    });
+    if (AppState.currentState === 'background') void model.act('background');
     void model.act('start');
     const listener = addNetworkStateListener(network => {
       if (network.isConnected && model.snapshot().screen === 'pending') void model.act('logout');
     });
-    return () => listener.remove();
+    return () => {
+      listener.remove();
+      visibility.remove();
+      model.dispose();
+    };
   }, [model]);
   useEffect(() => {
     if (now >= Math.max(s.retryAt, s.resendAt) && s.screen !== 'pending') return;

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1")
 class Sessions {
     private static final String COOKIE = "sp_session";
+    private static final String REMAINING = "X-Session-Remaining-Ms";
     private final Argon2PasswordEncoder passwords = new Argon2PasswordEncoder(16, 32, 1, 19456, 2);
     private final SecureRandom random = new SecureRandom();
     private final String dummy = passwords.encode(UUID.randomUUID().toString());
@@ -135,7 +136,7 @@ class Sessions {
         db.update("UPDATE user_account SET last_login_at=? WHERE id=?", now, id);
         db.update("INSERT INTO account_session(digest,user_id,transport,created,touched) VALUES(?,?,?,?,?)",
                 AccessLimits.hash(token), id, android ? "android" : "web", now, now);
-        var result = ResponseEntity.ok();
+        var result = ResponseEntity.ok().header(REMAINING, Long.toString(policy.idle() * 1000L));
         var body = new HashMap<String,Object>();
         body.put("id", id);
         body.put("displayName", user.get("display_name"));
@@ -168,8 +169,12 @@ class Sessions {
         ResponseEntity<?> result = profileRequest == null
                 ? ResponseEntity.ok(Map.of("id", row.get("id"), "displayName", row.get("display_name")))
                 : profiles.handle((UUID) row.get("id"), profileRequest, now);
-        if (result.getStatusCode().is2xxSuccessful())
+        if (result.getStatusCode().is2xxSuccessful()) {
             db.update("UPDATE account_session SET touched=? WHERE digest=?", Timestamp.from(now), key);
+            Instant end = ((Timestamp) row.get("created")).toInstant().plusSeconds(policy.absolute());
+            long remaining = Math.min(policy.idle() * 1000L, Duration.between(now, end).toMillis());
+            return ResponseEntity.ok().header(REMAINING, Long.toString(remaining)).body(result.getBody());
+        }
         return result;
     }
 }

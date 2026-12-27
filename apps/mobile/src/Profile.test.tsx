@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { BackHandler } from 'react-native';
+import { AppState, BackHandler } from 'react-native';
 import { Account } from './Account';
 
 jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
@@ -36,6 +36,19 @@ async function open(profile: object | Promise<Response> = empty) {
 }
 
 afterEach(() => jest.restoreAllMocks());
+
+test('Bei Rückkehr ohne Netz bleibt der Entwurf verborgen', async () => {
+  const listener = jest.spyOn(AppState, 'addEventListener');
+  const request = await open();
+  await fill('Vorname', 'Entwurf');
+  const change = listener.mock.calls.find(([type]) => type === 'change')![1] as (state: string) => void;
+  await act(async () => change('background'));
+  expect(screen.queryByDisplayValue('Entwurf')).toBeNull();
+  request.mockRejectedValueOnce(Error());
+  await act(async () => change('active'));
+  expect(await screen.findByRole('button', { name: 'Anmelden' })).toBeVisible();
+  expect(screen.queryByDisplayValue('Entwurf')).toBeNull();
+});
 
 test('P55-1 · Abbrechen und Android-Zurück verwerfen den Entwurf ohne PATCH', async () => {
   const back = jest.spyOn(BackHandler, 'addEventListener');

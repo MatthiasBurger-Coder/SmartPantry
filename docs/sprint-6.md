@@ -84,3 +84,30 @@ SHA-256 der geprüften APK ist `53b8fd3cac0469d06dc513de312884b300194b4808a53529
    Übergabe zur Sprachsynthese jeweils den Feldnamen und „Edit box“.
    Die akustische Qualität wurde nicht beurteilt. Die Prüfung umfasst
    ausgewählte Felder und keine vollständige Abnahme mit Hilfstechniken.
+
+## Nachprüfung zu Epic #1 · Sitzungsablauf
+
+Auf `3b80eaf` zeigte der gemeinsame Kontoclient nach 31 simulierten Minuten
+weiterhin den Entwurf. Abbrechen führte zum sichtbaren Kontonamen. Der Server
+prüfte die Frist bei der nächsten Anfrage korrekt. Die Clients hatten jedoch
+keinen Ablaufzeitpunkt und entfernten die Ansicht erst nach einer 401-Antwort.
+
+Der Server liefert jetzt die [verbleibende Zeit](../contracts/README.md#konto-und-sitzung)
+auch bei einer bereits laufenden Sitzung. Ein lokaler Timer entfernt Name,
+Profil und Entwurf ohne regelmäßige Serverabfragen. Ein verspätetes Ergebnis
+kann die Ansicht nicht wiederherstellen. Im Hintergrund verbergen beide
+Clients die Ansicht. Bei der Rückkehr geben sie den Entwurf nur nach erfolgreicher
+Sitzungsprüfung für dieselbe Konto-ID wieder frei. Ohne Verbindung verwerfen
+sie den Entwurf. Eine unterbrochene Speicherung wird nicht automatisch wiederholt.
+
+| Risiko | Regressionstest und Ergebnis |
+| --- | --- |
+| Leerlauf, angehaltene Timer, verspätete Antwort | [Vitest](../packages/api/session.spec.ts), `npm run test:shared`. Nach 1.799.999 ms noch sichtbar, ab 1.800.000 ms auf beiden Transporten entfernt. Feldfehler verlängerten die Frist nicht. |
+| Absolute Grenze trotz Nutzung | [PostgreSQL 18](../apps/backend/src/test/java/de/smartpantry/http/AccountPostgresCases.java), `npm run test:testcontainers`. Nach 48 Intervallen zu 1.799 Sekunden meldete der Server 48.000 ms Restzeit. Nach 24 Stunden folgte 401. |
+| Sichtbarkeit beim Wechsel | `npm run test:web` und `npm run test:android` prüften den Tabwechsel mit 401 und die Android-Rückkehr ohne Netz. In beiden Fällen blieben die Daten verborgen. |
+| Sperre ohne Eingabe | `npx playwright test e2e/profile.spec.mjs` prüfte Chromium mit kontrollierter Uhr und simulierten API-Antworten. Nach der letzten Minute erschien die Anmeldung ohne Profildaten. |
+
+Die Nachprüfung verwendet Node 24.19 unter Ubuntu in WSL und Java 25 im
+Container. Die vorherigen Gerätetests beziehen sich auf die oben genannte
+APK. Ein serverseitiger Widerruf auf einem anderen Gerät wird bei der nächsten
+Prüfung erkannt. Es gibt keine laufende Übertragung von Widerrufen an die App.

@@ -28,6 +28,21 @@ afterEach(() => {
   localStorage.clear();
 });
 
+test('Rückkehr zum Tab zeigt bei abgelaufener Sitzung keinen Entwurf', async () => {
+  const request = await open();
+  change('Vorname', 'Entwurf');
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  try {
+    fireEvent(document, new Event('visibilitychange'));
+    expect(screen.queryByDisplayValue('Entwurf')).toBeNull();
+    request.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    await screen.findByRole('heading', { name: 'Anmelden' });
+    expect(screen.queryByText('Alex')).toBeNull();
+  } finally { hidden.mockRestore(); }
+});
+
 test('P54-1 · Abbruch verwirft den Entwurf und öffnet das Profil erneut vom Server', async () => {
   const request = await open();
   const email = screen.getByLabelText(/E-Mail-Adresse/);

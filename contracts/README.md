@@ -88,6 +88,14 @@ verwendet das zurückgegebene Token als Bearer für GET und DELETE. Ein GET
 liefert nur ID und Anzeigename. DELETE widerruft nur die vorgelegte Sitzung.
 Der Server prüft den Kontostatus bei jeder Abfrage und setzt `Cache-Control: no-store`.
 
+Bei 200 auf Anmeldung, Sitzungsprüfung und Profilzugriff enthält
+`X-Session-Remaining-Ms` die Restzeit bis zur früheren der beiden Grenzen
+für Inaktivität und Gesamtdauer. Die Clients rechnen ab dem Versand der
+Anfrage. Dadurch kann die lokale Sperre um die Laufzeit der Anfrage früher
+greifen. Ältere Server ohne diesen Header erlauben nur die lokale
+Standardfrist von 30 Minuten. Für die absolute Grenze muss das Backend
+zusammen mit den Clients aktualisiert werden.
+
 Für die Limits gelten `smartpantry.limit.<aktion>.seconds`, `.email` und
 `.source` mit den Aktionen `verify`, `resend` und `login`. Vorgaben sind
 60 Sekunden, fünf Anfragen pro Adresse und zwanzig pro Quelle. Bei der

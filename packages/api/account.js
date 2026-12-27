@@ -14,14 +14,45 @@ export function createAccount({ request, storage, uuid, android = false }) {
   let intent;
   let original;
   let revision = 0;
+  let owner, suspended, deadline, timer;
+  let background = false;
   function set(values) {
     state = { ...state, ...values };
     listeners.forEach(callback => callback());
   }
   function navigate(screen, message = '') {
+    clearTimeout(timer);
+    owner = suspended = deadline = undefined;
     original = undefined;
     intent = undefined;
     set({ ...blank, screen, message, name: '', retryAt: 0 });
+  }
+  function expire() {
+    revision++;
+    navigate('login', 'Sitzung abgelaufen. Bitte erneut anmelden.');
+    set({ email: '', busy: false });
+  }
+  function arm(until) {
+    clearTimeout(timer);
+    deadline = until;
+    const remaining = until - Date.now();
+    if (remaining <= 0) {
+      expire();
+      return false;
+    }
+    timer = setTimeout(expire, Math.min(remaining, 2147483647));
+    timer?.unref?.();
+    return true;
+  }
+  function suspend() {
+    if (!owner) return;
+    revision++;
+    // Bei unterbrochenem Speichern den Ausgang erst durch erneutes Laden klären.
+    if (state.screen === 'profile' && state.profile) {
+      suspended = state.busy ? { ...state, reloadProfile: true, profileError: null,
+        message: 'Ergebnis ungewiss. Bitte Profil neu laden.' } : state;
+    }
+    set({ ...blank, screen: 'checking', name: '', email: '', message: '', busy: false });
   }
   async function send(path, method = 'GET', body, headers = {}) {
     const controller = new AbortController();
@@ -35,7 +66,9 @@ export function createAccount({ request, storage, uuid, android = false }) {
       const wait = Number(response.headers.get('Retry-After')) || 60;
       const read = [200, 201, 409].includes(response.status) || (path === 'me/profile' && response.status === 400);
       const data = read ? await response.json() : {};
-      return { status: response.status, data, wait };
+      const ttl = response.headers.get('X-Session-Remaining-Ms');
+      const lifetime = ttl == null ? 1800000 : Number(ttl);
+      return { status: response.status, data, wait, lifetime: Number.isSafeInteger(lifetime) ? lifetime : 0 };
     } finally { clearTimeout(timeout); }
   }
   async function session(method, body, path = 'session', current = revision) {
@@ -45,7 +78,10 @@ export function createAccount({ request, storage, uuid, android = false }) {
       if (!token || current !== revision) return { status: 401 };
       headers.Authorization = 'Bearer ' + token;
     }
-    return send(path, method, body, headers);
+    // Ab dem Versand rechnen, damit die Übertragung die Frist nicht verlängert.
+    const sent = Date.now();
+    const result = await send(path, method, body, headers);
+    return { ...result, until: sent + result.lifetime };
   }
   async function logout() {
     navigate('pending', 'Abmeldung noch nicht bestätigt. Verbindung prüfen.');
@@ -62,7 +98,7 @@ export function createAccount({ request, storage, uuid, android = false }) {
     if (current !== revision) return;
     const body = login ? { email: state.email, password: state.password } : undefined;
     set({ password: '', name: '' });
-    const { status, data, wait } = await session(login ? 'POST' : 'GET', body);
+    const { status, data, wait, until } = await session(login ? 'POST' : 'GET', body);
     if (current !== revision) return;
     if (status === 401) {
       if (android) await storage.remove(credential);
@@ -73,9 +109,16 @@ export function createAccount({ request, storage, uuid, android = false }) {
     if (login && android) {
       if (!data.token) throw Error();
       await storage.set(credential, data.token);
+      if (current !== revision) return;
     }
-    navigate('account');
-    set({ name: data.displayName, email: '' });
+    const restore = data.id === owner ? suspended : undefined;
+    if (!arm(until)) return;
+    owner = data.id;
+    suspended = undefined;
+    if (!restore) original = undefined;
+    if (restore) set({ ...restore, busy: true, name: data.displayName });
+    else set({ ...blank, screen: 'account', name: data.displayName, email: '', message: '' });
+    if (background) suspend();
   }
   function closeProfile(message = '', name = state.name) {
     original = undefined;
@@ -94,7 +137,7 @@ export function createAccount({ request, storage, uuid, android = false }) {
       original = undefined;
       set({ ...blank, screen: 'profile' });
     }
-    const { status, data } = await session(save ? 'PATCH' : 'GET', body, 'me/profile', current);
+    const { status, data, until } = await session(save ? 'PATCH' : 'GET', body, 'me/profile', current);
     if (current !== revision) return;
     if (status === 401) {
       navigate('login', 'Sitzung abgelaufen. Bitte erneut anmelden.');
@@ -103,6 +146,7 @@ export function createAccount({ request, storage, uuid, android = false }) {
     }
     if (save && status === 400) return set(invalid(data.fields?.[0]));
     if (status !== 200) throw Error();
+    if (!arm(until)) return;
     original = draft(data);
     if (save) return closeProfile('Profil gespeichert.', original.displayName);
     set({ profile: original, name: original.displayName });
@@ -154,6 +198,16 @@ export function createAccount({ request, storage, uuid, android = false }) {
     set({ resendAt: Date.now() + 60000, message: 'Falls eine Bestätigung aussteht, prüfe dein Postfach.' });
   }
   async function act(action) {
+    if (action === 'background') {
+      background = true;
+      return suspend();
+    }
+    if (deadline !== undefined && Date.now() >= deadline) expire();
+    if (action === 'foreground') {
+      background = false;
+      if (!owner || state.screen !== 'checking') return;
+      action = 'start';
+    }
     if (action === 'invalidate') {
       revision++;
       navigate('login');
@@ -192,6 +246,12 @@ export function createAccount({ request, storage, uuid, android = false }) {
   return {
     subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback); },
     snapshot: () => state, act,
+    dispose() {
+      revision++;
+      clearTimeout(timer);
+      owner = suspended = deadline = original = undefined;
+      state = { ...state, ...blank, screen: 'checking', busy: false, email: '', name: '' };
+    },
     editProfile(field, value) {
       if (state.busy || !state.profile || state.reloadProfile) return;
       set({ profile: { ...state.profile, [field]: value }, profileError: null, message: '' });

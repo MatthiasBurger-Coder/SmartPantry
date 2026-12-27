@@ -4,6 +4,25 @@ import { findings } from './accessibility.mjs';
 
 test.describe.configure({ timeout: 45000 });
 
+test('AUTHUI-3 · die letzte Sitzungsminute endet auch ohne weitere Eingabe', async ({ page }) => {
+  await page.clock.install();
+  const headers = { 'X-Session-Remaining-Ms': '60000' };
+  await page.route('**/api/v1/session', route => route.fulfill({ headers, json: {
+    id: '550e8400-e29b-41d4-a716-446655440000', displayName: 'Alex'
+  } }));
+  await page.route('**/api/v1/me/profile', route => route.fulfill({ headers, json: {
+    displayName: 'Alex', email: 'alex@example.invalid', firstName: null,
+    lastName: null, phoneNumber: null, address: null
+  } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Mein Profil' }).click();
+  await page.getByLabel('Vorname').fill('Entwurf');
+  await page.clock.fastForward(60000);
+  await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
+  await expect(page.getByLabel('Vorname')).toHaveCount(0);
+  await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue('');
+});
+
 for (const theme of ['light', 'dark']) {
   test(`P54 · Profil mit Tastatur und axe · ${theme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: theme });

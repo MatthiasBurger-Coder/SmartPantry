@@ -25,8 +25,10 @@ export function createAccount(options: {
 }): {
   subscribe(callback: () => void): () => void;
   snapshot(): AccountState;
+  dispose(): void;
   act(action: 'start' | 'submit' | 'logout' | 'register' | 'login' | 'verify' | 'resend' |
-    'profile' | 'saveProfile' | 'cancelProfile' | 'removeAddress' | 'invalidate'): Promise<void>;
+    'profile' | 'saveProfile' | 'cancelProfile' | 'removeAddress' | 'invalidate' |
+    'background' | 'foreground'): Promise<void>;
   editProfile(field: ProfileField, value: string): void;
   edit(field: 'email' | 'password' | 'code' | 'displayName' | 'consent', value: string | boolean): void;
 };

@@ -21,15 +21,20 @@ export function Account() {
     const resume = () => { if (model.snapshot().screen === 'pending') model.act('logout'); };
     const restore = event => { if (event.persisted) window.location.reload(); };
     const hide = () => model.act('invalidate');
+    const visibility = () => model.act(document.hidden ? 'background' : 'foreground');
     const invalidate = event => {
       if (['sp-logout', 'sp-login'].includes(event.key) && event.newValue) hide();
     };
+    visibility();
     start();
+    document.addEventListener('visibilitychange', visibility);
     window.addEventListener('online', resume);
     window.addEventListener('pageshow', restore);
     window.addEventListener('pagehide', hide);
     window.addEventListener('storage', invalidate);
     return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      model.dispose();
       window.removeEventListener('online', resume);
       window.removeEventListener('pageshow', restore);
       window.removeEventListener('pagehide', hide);

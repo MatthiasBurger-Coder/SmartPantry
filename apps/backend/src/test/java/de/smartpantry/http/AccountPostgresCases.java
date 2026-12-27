@@ -307,7 +307,8 @@ abstract class AccountPostgresCases {
         String first = login(), second = login();
         for (int i=0; i<2; i++) call(delete(SESSION).header("Authorization", first),204);
         call(get(SESSION).header("Authorization", first),401);
-        call(get(SESSION).header("Authorization", second),200);
+        assertEquals("1800000", call(get(SESSION).header("Authorization", second),200)
+                .getHeader("X-Session-Remaining-Ms"));
         clock.seconds = 1800;
         call(get(SESSION).header("Authorization", second),401);
         String third = login();
@@ -315,6 +316,8 @@ abstract class AccountPostgresCases {
             clock.seconds += 1799;
             call(get(SESSION).header("Authorization", third),200);
         }
+        assertEquals("48000", call(get(SESSION).header("Authorization", third),200)
+                .getHeader("X-Session-Remaining-Ms"));
         clock.seconds = 1800 + 86400;
         call(get(SESSION).header("Authorization", third),401);
         String fourth = login();
@@ -329,6 +332,7 @@ abstract class AccountPostgresCases {
         call(post(SESSION).content(LOGIN).header("Origin", ORIGIN),403);
         var web = call(post(SESSION).content(LOGIN).header("Origin",ORIGIN).header("X-Client","web"),200);
         var cookie = web.getCookie("sp_session");
+        assertEquals("1800000", web.getHeader("X-Session-Remaining-Ms"));
         assertTrue(cookie.isHttpOnly() && cookie.getSecure());
         assertFalse(web.getContentAsString().contains("token"));
         call(delete(SESSION).cookie(cookie).header("Origin","https://foreign.invalid").header("X-Client","web"),403);
@@ -348,6 +352,7 @@ abstract class AccountPostgresCases {
     private JsonNode profileCall(MockHttpServletRequestBuilder request, int status) throws Exception {
         var result = mvc.perform(request.secure(true).contentType("application/json")).andReturn();
         var response = result.getResponse();
+        assertEquals(status == 200 ? "1800000" : null, response.getHeader("X-Session-Remaining-Ms"));
         assertEquals(status, response.getStatus());
         assertEquals("no-store", response.getHeader("Cache-Control"));
         var api = JsonInput.JSON.readTree(getClass().getResourceAsStream("/openapi.json"));
