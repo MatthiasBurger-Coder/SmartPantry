@@ -11,6 +11,25 @@ const previous = 'b'.repeat(40);
 const attempt = '42-2';
 const url = 'https://github.com/example/project/issues/48#issuecomment-1';
 
+if (process.platform === 'linux') {
+  test('QA-39/40 · Android-Werkzeuge außerhalb des Suchpfads finden, fehlendes SDK sperren', t => {
+    const sdk = mkdtempSync(join(tmpdir(), 'Android SDK '));
+    t.after(() => rmSync(sdk, { recursive: true, force: true }));
+    const bin = join(sdk, 'cmdline-tools/latest/bin');
+    const path = join(sdk, 'path');
+    const run = () => spawnSync('bash', ['scripts/ci-android-sdk.sh'], {
+      env: { ANDROID_HOME: sdk, GITHUB_PATH: path, PATH: '/usr/bin:/bin' }, encoding: 'utf8'
+    });
+    assert.equal(run().status, 1);
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'sdkmanager'), '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+    const result = run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /platforms;android-37\.0 .*ndk;27\.1\.12297006/);
+    assert.deepEqual(readFileSync(path, 'utf8').trim().split('\n'), [bin, join(sdk, 'platform-tools')]);
+  });
+}
+
 function fixture(scope, sha = revision) {
   const results = Object.fromEntries(scope.jobs.map(job => [job,
     { job, sha, attempt, status: 'success', seconds: 12 }]));

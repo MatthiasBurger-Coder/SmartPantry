@@ -30,8 +30,24 @@ GitHub-Actions-Ergebnissen gibt es für diese Änderungen noch nicht.
   Speicherprüfungen sind separat belegt.
 * **#39–41** verwenden denselben [Workflow und Prüfplan](ci.md).
   Die lokale Gegenprobe prüft die Auswertung mit synthetischen Ergebnissen.
-  Die technische Aktivierung auf GitHub und der reale Release-Probelauf
-  stehen aus.
+  Die [PR-Prüfung](https://github.com/MatthiasBurger-Coder/SmartPantry/pull/50)
+  läuft auf GitHub. Gesamtlauf und Release-Probelauf folgen nach Integration.
+
+### GitHub Actions
+
+Im [ersten Versuch](https://github.com/MatthiasBurger-Coder/SmartPantry/actions/runs/52048849747)
+fehlte auf Ubuntu 26.04 der Suchpfad für `sdkmanager`. Die Android-Gruppe
+blieb vor der Installation gesperrt. Das [Einrichtungsskript](../scripts/ci-android-sdk.sh)
+verwendet jetzt den SDK-Pfad des Runners. Der [Regressionstest](../scripts/ci.test.mjs)
+mit und ohne lokale Command Line Tools bestand zusammen mit 25 weiteren
+Node-Tests unter Linux. Auch die Architekturprüfung und actionlint bestanden.
+
+Beim Eintragen der manuellen Belege wird der jeweilige Kandidat mit
+`d3f05dc` verglichen. App- und Backend-Quellen, Verträge, Abhängigkeiten
+und Designsystem stimmen überein. Ausgenommen sind ausschließlich der
+ergänzte Test `SQLiteLogBuffer.test.tsx` und `DESIGN.md`. Die verlinkten
+Sichtprüfungen und Geräteproben beziehen sich auf diesen unveränderten
+Produktstand. Die automatischen Gruppen laufen für jeden Kandidaten neu.
 
 ### Prüfungen der CI-Gruppen
 
