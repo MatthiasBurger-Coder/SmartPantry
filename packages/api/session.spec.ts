@@ -57,9 +57,64 @@ test('Verspätetes PATCH nach Ablauf stellt keine Daten wieder her', async () =>
   request.mockReturnValueOnce(late.promise);
   const saving = act('saveProfile');
   await vi.advanceTimersByTimeAsync(100);
+  expect(snapshot()).toMatchObject({ screen: 'login', profile: null, busy: false });
+  expect(snapshot().message).toContain('abgelaufen');
   late.resolve(ok(profile));
   await saving;
   expect(snapshot()).toMatchObject({ screen: 'login', profile: null, name: '' });
+});
+
+test.each([0, 100])('Bei Ankunft bereits abgelaufene Antwort mit %i ms Restlaufzeit', async ms => {
+  const { act, snapshot, request } = await open();
+  request.mockImplementationOnce(async () => {
+    vi.setSystemTime(Date.now() + ms);
+    return ok(profile, ms);
+  });
+  await act('saveProfile');
+  expect(snapshot()).toMatchObject({ screen: 'login', name: '', profile: null, busy: false });
+  expect(snapshot().message).toContain('abgelaufen');
+});
+
+test('Hintergrundwechsel unterbricht das Speichern, keine automatische Wiederholung', async () => {
+  const { act, request, snapshot } = await open();
+  const late = Promise.withResolvers<Response>();
+  request.mockReturnValueOnce(late.promise).mockResolvedValueOnce(ok(alex));
+  const saving = act('saveProfile');
+  await act('background');
+  late.resolve(ok(profile));
+  await saving;
+  expect(snapshot()).toMatchObject({ screen: 'checking', profile: null });
+  await act('foreground');
+  expect(snapshot()).toMatchObject({ screen: 'profile', reloadProfile: true });
+  expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET','GET','PATCH','GET']);
+});
+
+test('Hintergrundwechsel ohne Sitzung erhält die Registrierung', async () => {
+  const { act, snapshot, request } = await open();
+  await act('invalidate');
+  request.mockResolvedValueOnce(Response.json({ version: 'demo', text: 'Test' }));
+  await act('register');
+  await act('background');
+  await act('foreground');
+  expect(snapshot().screen).toBe('register');
+});
+
+test.each(['Ablauf', 'Hintergrund'])('%s trennt ausstehende Antworten von der nächsten Prüfung', async reason => {
+  const { act, snapshot, request } = await open();
+  const late = Promise.withResolvers<Response>();
+  const next = Promise.withResolvers<Response>();
+  request.mockReturnValueOnce(late.promise).mockReturnValueOnce(next.promise);
+  vi.advanceTimersByTime(1799900);
+  const saving = act('saveProfile');
+  if (reason === 'Ablauf') vi.advanceTimersByTime(100);
+  else await act('background');
+  const checking = act(reason === 'Ablauf' ? 'start' : 'foreground');
+  late.resolve(ok(profile));
+  await saving;
+  expect(snapshot()).toMatchObject({ busy: true, profile: null, name: '' });
+  next.resolve(new Response(null, { status: 401 }));
+  await checking;
+  expect(snapshot().screen).toBe('login');
 });
 
 test('Rückkehr prüft erst das Konto, nur dieselbe Identität erhält den Entwurf', async () => {

@@ -111,3 +111,10 @@ Die Nachprüfung verwendet Node 24.19 unter Ubuntu in WSL und Java 25 im
 Container. Die vorherigen Gerätetests beziehen sich auf die oben genannte
 APK. Ein serverseitiger Widerruf auf einem anderen Gerät wird bei der nächsten
 Prüfung erkannt. Es gibt keine laufende Übertragung von Widerrufen an die App.
+
+Ein gezielter Stryker-Lauf für `packages/api/account.js:29:2-51:3`
+mit `packages/api/session.spec.ts` erkannte nach zusätzlichen Grenz- und
+Konkurrenzfällen 23 von 25 Mutationen. Die beiden verbleibenden Varianten
+betreffen die optionale Node-Methode `unref` für Timer. Die Testuhr bildet
+die Lebensdauer eines Node-Prozesses nicht ab. Der Wert gilt nur für den
+geprüften Abschnitt.
