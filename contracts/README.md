@@ -3,7 +3,7 @@
 [OpenAPI](openapi.json) ist die gemeinsame Quelle. Spring Boot stellt den
 öffentlichen Healthcheck bereit. Die Actuator-Discovery unter `/api` ist
 keine Client-Operation. Die [HTTP-Adapter](../apps/backend/src/main/java/de/smartpantry/http)
-stellen zusätzlich Registrierung, Bedingungen, Bestätigung, Sitzung und Telemetrie bereit.
+stellen zusätzlich Registrierung, Bedingungen, Bestätigung, Sitzung, Profil und Telemetrie bereit.
 
 Änderungen an Pfaden, Statuscodes, Beispielen und Schemata zusammen einreichen.
 Bei inkompatiblen Änderungen eine neue Hauptversion planen und zuerst die
@@ -48,6 +48,22 @@ mit 409 und `EMAIL_CONFLICT`. 400 meldet ungültige Eingaben, 413 mehr als
 65.536 Bytes, 415 ein ungeeignetes Format und 503 fehlende Voraussetzungen.
 Die UUID gewährt keinen Zugriff. Die [Betriebsanleitung](../README.md)
 beschreibt die Rotation des Geheimnisses.
+
+## Eigenes Profil
+
+`GET /api/v1/me/profile` liefert die Angaben des angemeldeten Kontos.
+`PATCH` übernimmt nur übergebene Felder und antwortet mit dem gespeicherten
+Profil. Beide Operationen verwenden dieselbe Sitzung wie unten beschrieben.
+Der Webclient benötigt für PATCH einen zugelassenen Origin und `X-Client: web`.
+Das HttpOnly-Cookie gilt für `/api/v1`. Bei An- und Abmeldung entfernt der
+Server zusätzlich das bisherige Cookie für `/api/v1/session`.
+
+`{"phoneNumber":null}` löscht nur die Telefonnummer. Dasselbe gilt für
+`firstName` und `lastName`. Eine Anschrift ersetzt immer das ganze Objekt,
+einschließlich des optionalen Adresszusatzes. `{"address":null}` entfernt sie.
+Fehlt zum Beispiel der Ort, bleibt das gesamte Profil unverändert. Die Antwort
+400 nennt `address.city` in `fields`. Unbekannte oder gesperrte Eigenschaften
+wie `email` führen zu 400 ohne Echo. Die Sitzung bestimmt das Konto.
 
 ## Konto und Sitzung
 

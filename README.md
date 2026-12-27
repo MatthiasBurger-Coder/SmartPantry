@@ -4,7 +4,7 @@
 
 SmartPantry soll diese Fragen für einen gemeinsamen Haushalt beantworten. Die App verbindet eine Einkaufsliste auf zwei Handys mit bestätigten Kassenbons, dem aktuellen Vorrat und regionalen Wochenangeboten. Sie soll erklären, wann sich ein Vorratskauf lohnt, wann eine kleine Menge genügt und wann der Haushalt besser wartet.
 
-**Projektstand** — PC-Webclient und Android-App bieten Registrierung, E-Mail-Bestätigung, Anmeldung und Abmeldung an. Die Verbindungsprüfung ist über „Verbindung prüfen“ erreichbar. Die Android-App hat zusätzlich einen Demo-Modus. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md) · [Sprint 4 und Abnahme](docs/sprint-4.md) · [Sprint 5 und Prüfnachweise](docs/sprint-5.md)
+**Projektstand** — PC-Webclient und Android-App bieten Registrierung, E-Mail-Bestätigung, Anmeldung, Profilpflege und Abmeldung an. Die Verbindungsprüfung ist über „Verbindung prüfen“ erreichbar. Die Android-App hat zusätzlich einen Demo-Modus. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md) · [Sprint 4 und Abnahme](docs/sprint-4.md) · [Sprint 5 und Prüfnachweise](docs/sprint-5.md) · [Sprint 6 und Profilprüfung](docs/sprint-6.md)
 
 ## Lokal entwickeln
 
@@ -32,6 +32,14 @@ SMARTPANTRY_TERMS_TEXT=Testbedingungen für synthetische Daten. Nur für lokale 
 Backend und PC-Client neu starten. „Konto erstellen“ wählen, eine frische Adresse unter `example.invalid` angeben und die Testbedingungen lesen. Den achtstelligen Code aus Mailpit innerhalb von 15 Minuten bestätigen. Ein Ersatzcode ist nach 60 Sekunden möglich. Erst danach mit dem Passwort anmelden. Auf Android zuerst den [lokalen Build und die Portweiterleitung](docs/android.md) einrichten. Die Anmeldung gewährt keine Haushalts- oder Administrationsrechte.
 
 Außerhalb isolierter Tests `SMARTPANTRY_LOCAL_TEST` weglassen, HTTPS und ausdrücklich zugelassene Web-Ursprünge verwenden. Die Testbedingungen sind kein freigegebener Rechtstext. Der Versand mit lokaler Absenderadresse ist für Mailpit vorgesehen.
+
+### Mein Profil
+
+Nach der Anmeldung auf dem PC oder unter Android „Mein Profil“ wählen. Ein Haushalt ist dafür nicht erforderlich. Der Anzeigename ist Pflicht, die E-Mail-Adresse ist schreibgeschützt. Vorname, Nachname und Telefonnummer lassen sich einzeln leeren. Die Telefonnummer mit Pluszeichen und Ländervorwahl eingeben.
+
+Die Anschrift ist freiwillig. Straße, Hausnummer, Postleitzahl, Ort und Ländercode zusammen eingeben. Der Adresszusatz ist optional. „Anschrift entfernen“ löscht die Anschrift erst beim Speichern. „Abbrechen“ verwirft den Entwurf. Auf dem zweiten Gerät das Profil erneut öffnen, um die gespeicherten Angaben abzurufen. Bei einer unterbrochenen Übertragung vor weiteren Änderungen neu laden.
+
+Nach dem Update von Sprint 5 kann im Browser eine erneute Anmeldung erforderlich sein. Der Sitzungscookie gilt jetzt für `/api/v1`.
 
 ### Selbstregistrierung im Backend
 
