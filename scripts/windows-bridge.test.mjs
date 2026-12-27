@@ -84,6 +84,24 @@ test('Kein Neustart nach stop, Portkonflikt oder Signal', {
     assert.ok(log.mock.calls.some(c => c.arguments[0].includes(text)));
     if (command === 'exit 1') bridge.stop();
   }
+  // LOG-14: Ein fremder Dienst mit gesundem /api/health ist keine Testbrücke.
+  const previous = process.env.SMARTPANTRY_ANDROID_TEST_PORT;
+  t.after(() => {
+    if (previous === undefined) delete process.env.SMARTPANTRY_ANDROID_TEST_PORT;
+    else process.env.SMARTPANTRY_ANDROID_TEST_PORT = previous;
+  });
+  process.env.SMARTPANTRY_ANDROID_TEST_PORT = '65536';
+  assert.throws(() => startBridge('android-test'), /Testport/);
+  process.env.SMARTPANTRY_ANDROID_TEST_PORT = '38096';
+  stub('node.exe', '[ "$3" = 38096 ] && exit 2 || exit 1');
+  const android = startBridge('android-test');
+  t.after(android.stop);
+  assert.equal(android.windowsPort, 38096);
+  for (let i = 0; i < 100 && !log.mock.calls.some(c => c.arguments[0].includes('Windows-Port 38096')); i++) {
+    await delay(10);
+  }
+  assert.ok(log.mock.calls.some(c => c.arguments[0].includes('Windows-Port 38096')));
+  assert.equal(android.connected, false);
   const count = log.mock.callCount();
   await delay(2150);
   assert.equal(log.mock.callCount(), count);

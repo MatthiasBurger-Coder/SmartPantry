@@ -26,7 +26,7 @@ export function androidProbe() {
   let bridge;
   let forwarded = false;
   async function connect() {
-    await adb('reverse', '--no-rebind', port, windows ? 'tcp:38081' : 'tcp:28081');
+    await adb('reverse', '--no-rebind', port, windows ? 'tcp:' + bridge.windowsPort : 'tcp:28081');
     forwarded = true;
   }
   async function disconnect() {
@@ -43,11 +43,12 @@ export function androidProbe() {
       if (windows) {
         bridge = startBridge('android-test');
         await expect.poll(async () => {
+          if (!bridge.connected) return '';
           try {
             const { stdout } = await run('node.exe', ['-e',
-              "fetch('http://127.0.0.1:38081/api/health').then(r=>r.json()).then(j=>console.log(j.status))"
+              `fetch('http://127.0.0.1:${bridge.windowsPort}/api/health').then(r=>r.json()).then(j=>console.log(j.status))`
             ], { timeout: 5000 });
-            return stdout.trim();
+            return bridge.connected ? stdout.trim() : '';
           } catch { return ''; }
         }, { message: 'Windows-Brücke zum isolierten Spring Boot', timeout: 15000 }).toBe('UP');
       }

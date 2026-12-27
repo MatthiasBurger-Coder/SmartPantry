@@ -1,0 +1,16 @@
+// Nur in einer isolierten Testkopie als apps/mobile/src/App.tsx bauen.
+import { Button, View } from 'react-native';
+import { LoggerProvider } from './LoggerProvider';
+
+export function App() {
+  return <LoggerProvider>
+    <View style={{ flex: 1, justifyContent: 'center' }}>
+      <Button title="Promise" onPress={() => setTimeout(() => {
+        void Promise.reject(new Error('synthetic-log6-rejection'));
+      }, 150)} />
+      <Button title="Exception" onPress={() => setTimeout(() => {
+        throw new Error('synthetic-log6-exception');
+      }, 150)} />
+    </View>
+  </LoggerProvider>;
+}

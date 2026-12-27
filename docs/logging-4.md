@@ -10,9 +10,15 @@ Die App erhält keine Debug-Route.
 
 ## Wiederholen
 
+Für den aktuellen Stand die [lokale Abnahme von #6](logging-6.md) beachten.
+Seit Einführung der Anmeldung beim Bau der Test-APK zusätzlich
+`EXPO_PUBLIC_DIAGNOSTICS=1` setzen. Sonst öffnet der Kaltstart die Anmeldung.
+Bei belegtem Windows-Port vor dem Lauf einen freien Port über
+`SMARTPANTRY_ANDROID_TEST_PORT` wählen. Der Standard bleibt 38081.
+
 Mit Node 24, npm ci, Docker Compose und Playwright im Projektstamm ausführen.
 Die Ports 25174, 28081 und 28083 müssen frei sein. Auf Windows mit WSL
-zusätzlich die [ADB-Brücke](android.md) auf Port 38081 freihalten.
+zusätzlich den gewählten Port für die [ADB-Brücke](android.md) freihalten.
 Für den gemeinsamen Lauf einen reservierten Android-13-Testemulator mit
 Google-APIs-Image, su 0, sqlite3 und frischer [Offline-APK](android.md)
 für Loopback 28080 verwenden. Flugmodus beim Start ausschalten. Der Test
