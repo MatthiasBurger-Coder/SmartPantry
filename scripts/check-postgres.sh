@@ -36,7 +36,7 @@ check_removed
 expect_failure 'Could not find a valid Docker environment' \
   "${registration[@]}" run --rm --no-deps registration ./gradlew --no-daemon testcontainersTest
 
-sed '/^COMMENT ON TABLE/,$d' apps/backend/src/main/resources/schema.sql > "$tmp/schema.sql"
+sed '/^COMMENT ON TABLE/,/;$/d' apps/backend/src/main/resources/schema.sql > "$tmp/schema.sql"
 expect_failure 'documentsCredentialsOwnershipInPostgres.*FAILED' \
   "${containers[@]}" run --rm -v "$tmp/schema.sql:/app/src/main/resources/schema.sql:ro" \
   runner ./gradlew --no-daemon testcontainersTest --tests '*documentsCredentialsOwnershipInPostgres'

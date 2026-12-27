@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./http": "./http.ts",
     ".": "./index.ts",
     "./admin": "./admin.ts"
   },

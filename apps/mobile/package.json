@@ -7,12 +7,17 @@
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && expo export --platform android",
     "apk": "npm run typecheck && expo prebuild --platform android --no-install && cd android && ./gradlew assembleDebug",
-    "test": "jest --runInBand"
+    "test": "jest --runInBand",
+    "apk:offline": "npm run typecheck && expo prebuild --platform android --no-install && cd android && ./gradlew assembleRelease"
   },
   "dependencies": {
     "@smartpantry/api": "*",
     "@smartpantry/design-system": "*",
+    "@smartpantry/logging": "^0.0.0",
     "expo": "~58.1.5",
+    "expo-crypto": "~58.0.9",
+    "expo-network": "~58.0.6",
+    "expo-sqlite": "~58.0.20",
     "expo-system-ui": "~58.0.7",
     "react": "19.3.0",
     "react-native": "0.88.2",

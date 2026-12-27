@@ -53,7 +53,7 @@ abstract class RegistrationPostgresCases {
     void reset() {
         assertEquals("registration_test", jdbc.queryForObject("SELECT current_database()", String.class));
         assertEquals(18, jdbc.queryForObject("SELECT current_setting('server_version_num')::int / 10000", Integer.class));
-        jdbc.execute("TRUNCATE user_credentials, user_account");
+        jdbc.execute("TRUNCATE registration_replay, user_credentials, user_account");
     }
 
     private Request minimal(String email) {
@@ -227,5 +227,160 @@ abstract class RegistrationPostgresCases {
         } finally {
             jdbc.execute("ALTER TABLE user_credentials DROP CONSTRAINT test_unique_status");
         }
+    }
+
+    private static final String SECRET = "synthetic-only-replay-secret-for-tests";
+    private de.smartpantry.http.ReplayStore replay(long seconds, String secret) {
+        return new de.smartpantry.http.ReplayStore(jdbc, tx, Clock.fixed(NOW.plusSeconds(seconds), ZoneOffset.UTC), secret);
+    }
+
+    @Test void httpReplayAfterRestartAndRotation(CapturedOutput output) throws Exception {
+        String body = """
+                {"email":"one@example.invalid","displayName":"Alex","password":"synthetic-only-123!","termsAccepted":true}
+                """;
+        String key = UUID.randomUUID().toString();
+        var initial = replay(0, SECRET);
+        var restarted = replay(86340, SECRET + "-next," + SECRET);
+        var result = post(initial, key, body + " ".repeat(65536-body.length()), 201);
+        assertEquals(result, post(restarted, key, body.replace("Alex","\\u0041lex"), 201));
+        for (var changed : new String[]{body.replace("Alex","Other"), body.replace("one","ONE"),
+                body.replace("123!", "123! "), body.replace("{","{\"locale\":null,")})
+            assertFalse(post(restarted,key,changed,422).contains("\"id\""));
+        assertTrue(post(initial, UUID.randomUUID().toString(),body,409).contains("EMAIL_CONFLICT"));
+        assertCounts(1);
+        var later = replay(86400, SECRET);
+        assertTrue(post(later,key,body,409).contains("EMAIL_CONFLICT"));
+        var replacement = post(later,key,body.replace("one@", "two@"),201);
+        later.cleanup();
+        assertEquals(replacement,post(later,key,body.replace("one@", "two@"),201));
+        assertCounts(2);
+        assertFalse(output.getAll().contains(key));
+        assertFalse(output.getAll().contains(PASSWORD));
+    }
+
+    private String post(de.smartpantry.http.ReplayStore store, String key, String body, int expected) throws Exception {
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .standaloneSetup(new de.smartpantry.http.Users(registration, store)).build();
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/v1/users").contentType("application/json").header("Idempotency-Key", key).content(body))
+                .andReturn().getResponse();
+        assertEquals(expected, response.getStatus());
+        return response.getContentAsString();
+    }
+
+    @Test void concurrentReplayAndRollback() throws Exception {
+        var key = UUID.randomUUID();
+        var body = new tools.jackson.databind.json.JsonMapper().readTree("{}");
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var first = replay(0, SECRET);
+        var second = replay(0, SECRET);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var result = pool.submit(() -> first.execute("scope",key,body,() -> {
+                registration.register(minimal("rollback@example.invalid"));
+                entered.countDown();
+                try { release.await(10, TimeUnit.SECONDS); }
+                catch (InterruptedException e) { throw new AssertionError(e); }
+                throw new Registration.StorageFailure();
+            }));
+            assertTrue(entered.await(10, TimeUnit.SECONDS));
+            try {
+                var busy = assertThrows(RuntimeException.class, () -> second.execute("scope",key,body,UUID::randomUUID));
+                assertEquals("Busy", busy.getClass().getSimpleName());
+                assertNotNull(second.execute("other",key,body,UUID::randomUUID));
+            } finally { release.countDown(); }
+            assertThrows(java.util.concurrent.ExecutionException.class, result::get);
+        }
+        assertCounts(0);
+        second.execute("scope", key, body, () -> registration.register(minimal("rollback@example.invalid")));
+        assertCounts(1);
+    }
+
+    @Test void connectionLossReleasesReservationAndAccount() {
+        var key = UUID.randomUUID();
+        var body = new tools.jackson.databind.json.JsonMapper().readTree("{}");
+        var first = replay(0, SECRET);
+        var other = new TransactionTemplate(tx.getTransactionManager());
+        other.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        var terminated = new java.util.concurrent.atomic.AtomicBoolean();
+        assertThrows(RuntimeException.class, () -> first.execute("disconnect", key, body, () -> {
+            var id = registration.register(minimal("disconnect@example.invalid"));
+            int pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+            other.executeWithoutResult(status -> terminated.set(Boolean.TRUE.equals(
+                    jdbc.queryForObject("SELECT pg_terminate_backend(?, 5000)", Boolean.class, pid))));
+            return id;
+        }));
+        assertTrue(terminated.get());
+        assertCounts(0);
+        replay(0, SECRET).execute("disconnect", key, body,
+                () -> registration.register(minimal("disconnect@example.invalid")));
+        assertCounts(1);
+    }
+
+    @Test void rejectedBodiesDoNotClaimKeys() throws Exception {
+        var store = replay(0, SECRET);
+        var key = UUID.randomUUID().toString();
+        String valid = """
+            {"displayName":"Alex","email":"new@example.invalid","password":"synthetic-only-123!","termsAccepted":true}
+            """;
+        post(store, key, valid.replace("true","false"), 400);
+        post(store, key, valid.replace("true","1"), 400);
+        post(replay(0, ""), key, valid, 503);
+        assertCounts(0);
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM registration_replay", Integer.class));
+        post(store, key, valid, 201);
+        var row = jdbc.queryForMap("SELECT * FROM registration_replay");
+        assertFalse(row.toString().contains(PASSWORD));
+        assertFalse(row.toString().contains("new@example.invalid"));
+        assertTrue(row.get("fingerprint").toString().matches("v1:[a-f0-9]{64}"));
+    }
+
+    @Test void contractReplaySuppressesBusinessEffects() throws Exception {
+        var mapper = new tools.jackson.databind.json.JsonMapper();
+        var api = mapper.readTree(getClass().getResourceAsStream("/openapi.json"));
+        var operation = api.at("/paths/~1api~1v1~1users/post");
+        var schema = mapper.createObjectNode();
+        schema.set("components", api.path("components"));
+        schema.setAll((tools.jackson.databind.node.ObjectNode) operation.at("/responses/201/content/application~1json/schema"));
+        var validator = com.networknt.schema.SchemaRegistry.withDefaultDialect(
+                com.networknt.schema.SpecificationVersion.DRAFT_2020_12).getSchema(schema);
+        String body = operation.at("/requestBody/content/application~1json/example").toString();
+        String key = UUID.randomUUID().toString();
+        var initial = post(replay(0, SECRET), key, body, 201);
+        assertTrue(validator.validate(mapper.readTree(initial)).isEmpty());
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        Registration unavailable = request -> { calls.incrementAndGet(); throw new Registration.TermsUnavailable(); };
+        var controller = new de.smartpantry.http.Users(unavailable, replay(86399, SECRET));
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
+        var retry = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/v1/users").contentType("application/json").header("Idempotency-Key", key).content(body))
+                .andReturn().getResponse();
+        assertEquals(201, retry.getStatus());
+        assertEquals(initial, retry.getContentAsString());
+        assertEquals(0, calls.get());
+        String fresh = UUID.randomUUID().toString();
+        var rejected = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/v1/users").contentType("application/json").header("Idempotency-Key", fresh).content(body))
+                .andReturn().getResponse();
+        assertEquals(503, rejected.getStatus());
+        assertEquals(1, calls.get());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM registration_replay", Integer.class));
+    }
+
+    @Test void busyResponseDoesNotRevealTheCurrentResult() throws Exception {
+        var store = replay(0, SECRET);
+        var key = UUID.randomUUID();
+        var body = new tools.jackson.databind.json.JsonMapper().readTree("{}");
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            store.execute("POST/v1/users/anonymous", key, body, () -> {
+                var response = pool.submit(() -> post(replay(0, SECRET), key.toString(),
+                        "{\"email\":\"other@example.invalid\"}", 409));
+                try {
+                    assertEquals("{\"code\":\"IDEMPOTENCY_IN_PROGRESS\"}", response.get(5, TimeUnit.SECONDS));
+                } catch (Exception failure) { throw new AssertionError(failure); }
+                return UUID.randomUUID();
+            });
+        }
+        assertCounts(0);
     }
 }

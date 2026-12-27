@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
-final class Slf4jAppLoggerAdapter implements AppLogger, AutoCloseable {
+final class Slf4jAppLoggerAdapter implements AppLogger, ClientSink, AutoCloseable {
     private final Clock clock;
     private final JsonMapper json;
     private final OtlpExporter exporter;
@@ -32,7 +32,15 @@ final class Slf4jAppLoggerAdapter implements AppLogger, AutoCloseable {
                 .put("level", "ERROR")
                 .put("eventCode", failure.name());
         if (correlationId != null) record.put("correlationId", correlationId.toString());
-        String line = record.toString();
+        publish(record.toString());
+    }
+
+    @Override public void accept(String validatedEvent) {
+        var record = (tools.jackson.databind.node.ObjectNode) json.readTree(validatedEvent);
+        publish(record.put("trusted", false).toString());
+    }
+
+    private void publish(String line) {
         LoggerFactory.getLogger("smartpantry.events").error(line);
         if (archive != null) archive.append(line);
         if (exporter != null) exporter.submit(line);

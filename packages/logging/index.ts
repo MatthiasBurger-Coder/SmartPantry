@@ -55,7 +55,7 @@ const codes = ['UI_ERROR', 'UNHANDLED_REJECTION', 'API_FAILURE', 'API_TIMEOUT'];
 const validId = (id: unknown) => typeof id === 'string' && uuid.test(id);
 
 // Auch nach einem Update nur geprüfte, neu aufgebaute Einträge versenden.
-function sanitize(entry: LogEntry, expected: LogEntry['source']): LogEntry | undefined {
+export function sanitize(entry: LogEntry, expected: LogEntry['source']): LogEntry | undefined {
   const { eventId, timestamp, source, level, eventCode, correlationId } = entry;
   if (!validId(eventId) || (correlationId !== undefined && !validId(correlationId)) ||
       typeof timestamp !== 'string' || !utc.test(timestamp) || !Number.isFinite(Date.parse(timestamp)) ||
@@ -254,4 +254,15 @@ export class BufferedLogger implements AppLogger {
       clearTimeout(timer);
     }
   }
+}
+
+export function captureFailures(logger: AppLogger) {
+  const seen = new WeakSet<object>();
+  return (identity: unknown, code: 'UI_ERROR' | 'UNHANDLED_REJECTION') => {
+    if (identity && typeof identity === 'object') {
+      if (seen.has(identity)) return;
+      seen.add(identity);
+    }
+    logger.log('ERROR', code);
+  };
 }

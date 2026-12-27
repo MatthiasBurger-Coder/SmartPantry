@@ -1,4 +1,6 @@
-import { BufferedLogger, type LogBuffer, type LogTransport, type Options, type Pending } from './index';
+import { HttpLogTransport } from './http';
+export { HttpLogTransport } from './http';
+import { BufferedLogger, type LogBuffer, type Options, type Pending } from './index';
 
 export class MemoryLogBuffer implements LogBuffer {
   private rows: Pending[] = [];
@@ -8,20 +10,6 @@ export class MemoryLogBuffer implements LogBuffer {
     const result = change(next);
     this.rows = next;
     return result;
-  }
-}
-
-export class HttpLogTransport implements LogTransport {
-  constructor(private readonly request: typeof fetch) {}
-
-  async send(body: string, signal: AbortSignal) {
-    const response = await this.request('/api/telemetry/logs', {
-      method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-      headers: { 'Content-Type': 'application/json' }, body, signal
-    });
-    const delay = response.headers.get('Retry-After');
-    const retryAfterMs = delay && /^\d+$/.test(delay) ? Number(delay) * 1000 : 0;
-    return { status: response.status, retryAfterMs };
   }
 }
 

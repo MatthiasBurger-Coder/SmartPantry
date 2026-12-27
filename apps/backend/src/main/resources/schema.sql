@@ -38,3 +38,13 @@ CREATE TABLE IF NOT EXISTS user_credentials (
 COMMENT ON TABLE user_credentials IS 'UserCredentials besitzt passwordHash (password_hash),
 mustChangePassword (must_change_password), passwordChangedAt (password_changed_at),
 den Kontostatus status (status), failedLoginAttempts (failed_login_attempts) und lockedUntil (locked_until).';
+
+CREATE TABLE IF NOT EXISTS registration_replay (
+    scope TEXT NOT NULL,
+    request_key UUID NOT NULL,
+    fingerprint TEXT NOT NULL,
+    result_id UUID NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    PRIMARY KEY (scope, request_key)
+);
+CREATE INDEX IF NOT EXISTS replay_expiration ON registration_replay(expires_at);

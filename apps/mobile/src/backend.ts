@@ -2,7 +2,7 @@
 export function backendRequest(
   base: string | undefined,
   transport = fetch,
-  development = __DEV__
+  development = __DEV__ || process.env.EXPO_PUBLIC_LOCAL_TEST === '1'
 ): typeof fetch | undefined {
   if (!base || !/^https?:\/\/[^/\\?#@\s]+\/?$/.test(base)) return;
   let url: URL;

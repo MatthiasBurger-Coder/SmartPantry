@@ -19,3 +19,4 @@ playwright-report/
 
 .stryker-tmp/
 reports/mutation/
+/coverage-calibration.json

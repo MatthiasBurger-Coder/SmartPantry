@@ -34,7 +34,7 @@ dependencies {
     testImplementation(libs.archunit)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.testcontainers.junit)
-    testImplementation(libs.json.schema.validator)
+    implementation(libs.json.schema.validator)
     testRuntimeOnly(libs.h2)
     testRuntimeOnly(libs.junit.launcher)
 }
@@ -73,7 +73,7 @@ tasks.register<Test>("mailpitTest") {
     outputs.upToDateWhen { false }
 }
 
-sourceSets.test {
+sourceSets.main {
     resources.srcDir(projectDir.resolve("../../contracts").canonicalFile)
 }
 

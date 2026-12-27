@@ -79,3 +79,49 @@ test('der Erzeuger übernimmt keinen Fehlertext und ändert beim Bündeln keine 
   expect(batch).toEqual(media.examples.MOBILE.value);
   expect(JSON.stringify(batch)).not.toContain('synthetic');
 });
+
+import { registrationIntent, businessFetch, isBackendReady } from './index.js';
+import { vi } from 'vitest';
+
+test('IDEM-01 · Wiederholung einer Absicht behält den Schlüssel, neue Absicht wechselt ihn', async () => {
+  const operation = api.paths['/api/v1/users'].post;
+  const keys: string[] = [];
+  const input = operation.requestBody.content['application/json'];
+  const output = operation.responses[201].content['application/json'];
+  const request: typeof fetch = async (url, init) => {
+    expect(url).toBe('/api/v1/users');
+    expect(init?.method).toBe('POST');
+    const key = new Headers(init?.headers).get('Idempotency-Key')!;
+    expect(validator.validate(operation.parameters[0].schema, key)).toBe(true);
+    keys.push(key);
+    expect(validator.validate(input.schema, JSON.parse(String(init?.body)))).toBe(true);
+    return Response.json(output.example, {status:201});
+  };
+  const submit = registrationIntent(request);
+  for (const invoke of [submit, submit, registrationIntent(request)]) {
+    const response = await invoke(input.example);
+    expect(validator.validate(output.schema, await response.json())).toBe(true);
+  }
+  expect(keys[0]).toBe(keys[1]);
+  expect(keys[2]).not.toBe(keys[0]);
+});
+
+test('LOG-11-3 · Timeout, HTTP-Fehler, fremde Routen und Telemetrie', async () => {
+  vi.useFakeTimers();
+  try {
+    const report = vi.fn();
+    const raw = vi.fn().mockImplementationOnce(() => new Promise(() => {}))
+      .mockImplementation(() => new Response(null, {status:502}));
+    const request = businessFetch(raw, () => crypto.randomUUID(), report);
+    const late = isBackendReady(request);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await late).toBe(false);
+    expect(await isBackendReady(request)).toBe(false);
+    await request('/api/telemetry/logs');
+    await request('https://example.invalid/api/health');
+    const ids = raw.mock.calls.map(([,init]) => init?.headers?.get('X-Correlation-ID'));
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(ids.slice(2)).toEqual([undefined, undefined]);
+    expect(report.mock.calls).toEqual([['API_TIMEOUT',ids[0]],['API_FAILURE',ids[1]]]);
+  } finally { vi.useRealTimers(); }
+});

@@ -1,9 +1,11 @@
+import { useLogger } from './LoggerProvider';
 import { statusText } from './status.js';
 import React, { useEffect, useRef, useState } from 'react';
-import { isBackendReady, correlatedFetch } from '@smartpantry/api';
+import { isBackendReady, businessFetch } from '@smartpantry/api';
 import './style.css';
 
 export function Administration() {
+  const logger = useLogger();
   const [ready, setReady] = useState(null);
   const retry = useRef(null);
   const restoreFocus = useRef(false);
@@ -11,7 +13,7 @@ export function Administration() {
   async function check() {
     restoreFocus.current = document.activeElement === retry.current;
     setReady(null);
-    setReady(await isBackendReady(correlatedFetch(fetch, () => crypto.randomUUID())));
+    setReady(await isBackendReady(businessFetch(fetch, () => crypto.randomUUID(), (code, id) => logger?.log('ERROR', code, id))));
   }
 
   useEffect(() => { check(); }, []);
