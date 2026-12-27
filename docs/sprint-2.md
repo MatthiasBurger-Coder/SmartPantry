@@ -139,3 +139,17 @@ Nach Entfernen des Textes aus dem Pressable in Connection.tsx scheiterte
 `npm test -w @smartpantry/mobile -- Connection.test.tsx -t QA-23-3`
 an der fehlenden benannten, gesperrten Schaltfläche. Nach der Rücknahme
 bestanden alle zehn Jest-Tests. Der Nachweis ist unabhängig von axe.
+
+Für #34 bestätigte ein zweiter Agent im [Sichtbericht](fokus/review.md)
+alle vier Webfälle. Auf dem [Android-Emulator](qa-ui.md) löste der
+TalkBack-Doppeltipp je Design genau eine Wiederholung aus. Der Fokus blieb
+während des Wartens und nach dem Erfolg auf der Aktion. Die Prüfungen
+umfassten die TalkBack-Diagnose und Bilder. Eine Hörprobe fand nicht statt.
+
+Bei der Abhängigkeitsprüfung wurde für den Stryker-Hilfsclient
+`typed-rest-client` die transitive Abhängigkeit `qs` auf 6.17.2 gesetzt.
+Nach `npm ci` in einer frischen Kopie von `f86b701` bestanden die 13
+Mutationsfälle erneut. `npm audit --package-lock-only` meldete 22 mittlere
+und vier hohe Befunde gegenüber 20 mittleren und fünf hohen auf `9acb48f`.
+Die zwei zusätzlichen mittleren Paketmeldungen betreffen Stryker über
+minimatch. Eine vollständige Bereinigung der Abhängigkeiten steht aus.

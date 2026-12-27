@@ -22,7 +22,7 @@ Designsystem, eine feste Uhr und reduzierte Bewegung. Auf HTTP 503 folgt UP.
 | QA-32-2 | Unbeabsichtigte Abstände bleiben erkennbar | In einer isolierten Kopie erzeugte 48 px Innenabstand der Karte im hellen Fehlerfall bei 1024 px ein Differenzbild mit 10 217 abweichenden Pixeln. Alle acht Referenzen blieben laut SHA-256 unverändert. |
 | QA-33-1–3 | Neue schwere Barrieren sperren, geringere bleiben sichtbar | Vier axe-JSON-Berichte je Lauf ohne Befunde. Leerer Schaltflächentext erzeugte isoliert zweimal `button-name` mit `critical`. [Prüffälle](../e2e/accessibility.spec.mjs) decken alle vier Stufen und den genauen Geltungsbereich einer Ausnahme ab. |
 | QA-34-1 | Tab erreicht „Erneut prüfen“, Enter bzw. Leertaste starten genau eine weitere Anfrage | Vor der Korrektur ging der Fokus nach Enter verloren. Jetzt in beiden Designs bestanden. Isoliert mit `tabIndex = -1` scheitert der Einstieg. |
-| QA-34-2 | Sichtbarer Fokus vor und nach der Aktion | Die Sichtung der Playwright-Bilder zeigte beide Male eine Kontur um das einzige Tabziel in beiden Designs. Eine menschliche Prüfung am jeweiligen PR- oder Release-Commit steht aus. |
+| QA-34-2 | Sichtbarer Fokus vor und nach der Aktion | Die Sichtung der Playwright-Bilder zeigte beide Male eine Kontur um das einzige Tabziel in beiden Designs. Das beauftragte [unabhängige Agentenreview](fokus/review.md) bestand für alle vier Webfälle. |
 
 Vor Änderungen an den [Referenzen](../e2e/ui.spec.mjs-snapshots) Istbild und
 Differenzbild sichten und betroffene Ansicht, Grund, Revision und Entscheidung
@@ -57,11 +57,32 @@ TalkBack erkunden, während der Wartezeit von Status zur Schaltfläche wechseln.
   „Prüfe Verbindung …“, „Erneut prüfen, Button, disabled“ und „Server bereit“.
   Die Aussprache wurde nicht gehört. Die [native Gegenprobe ohne Namen](sprint-2.md#sichtbelege-zu-3234)
   schlug in React Native Testing Library wie erwartet fehl.
-- Der Testserver zählte je Design zwei Aufrufe auf `/api/health`.
-  Der grüne Fokusrahmen lag nach dem Erfolg auf der Schaltfläche.
-  Der TalkBack-Hinweis verdeckte den oberen Teil der Ansicht.
-  Die erfolgreiche Aktivierung erfolgte über `adb shell input tap`.
-  Der simulierte TalkBack-Doppeltipp löste im Versuch keine Anfrage aus.
-  Die vollständige Navigation mit TalkBack-Aktion bleibt offen. Beim
-  nächsten Lauf die Reihenfolge bis zur Aktion, genau eine Wiederholung
-  per Doppeltipp und den Fokus ohne zwischenzeitliche Erkundung prüfen.
+- In einer isolierten Metro-Kopie ohne den Text „Erneut prüfen“ ließ sich
+  die unbeschriftete Schaltfläche beim Wischen mit TalkBack nicht mehr
+  erreichen. Der Fokus wechselte von der Fehlermeldung zurück zu SmartPantry.
+  Mit wiederhergestelltem Text meldete TalkBack wieder „Erneut prüfen,
+  Button“. Der Doppeltipp führte erneut zum Erfolg.
+
+**Fokus nach TalkBack-Aktion** · Beim ersten Versuch mit einzelnen
+ADB-Aufrufen blieb der Doppeltipp wirkungslos. Für die Wiederholung im
+schreibgeschützten Testemulator liefen alle Berührungsereignisse einer
+Geste über dieselbe Emulator-Konsole. Die Android-App blieb unverändert.
+
+1. Ab „Verbindung, Heading“ zweimal nach rechts wischen. TalkBack meldete
+   nacheinander „Server nicht verfügbar“ und „Erneut prüfen, Button“.
+2. Unterhalb der Schaltfläche doppelt tippen. Dazu zweimal über
+   `event mouse 360 920 0 1` drücken und nach 55 ms mit
+   `event mouse 360 920 0 0` loslassen. Die Pause betrug 75 ms.
+   Die Koordinaten beziehen sich auf das virtuelle Display mit 720 × 1280
+   physischen Pixeln und der oben angegebenen Android-Auflösung.
+3. Ohne weitere Eingaben bis zum Erfolg warten. Je Design zählte der
+   Testserver auf `/api/health` einen Start und genau eine Wiederholung.
+   Der grüne Fokusrahmen blieb während der Sperre und nach „Server bereit“
+   auf der Schaltfläche. Der TalkBack-Hinweis verdeckte den oberen Teil
+   der Ansicht. Die Auswertung erfolgte automatisiert mit anschließender
+   Sichtung durch den KI-Agenten. Die Sichtung ist als Agentenreview dokumentiert.
+
+| Design | Nach der Navigation | Während der Anfrage | Nach dem Erfolg |
+| --- | --- | --- | --- |
+| Hell | [Fehler](../e2e/android/talkback-light-before.png) | [Gesperrt](../e2e/android/talkback-light-pending.png) | [Bereit](../e2e/android/talkback-light-after.png) |
+| Dunkel | [Fehler](../e2e/android/talkback-dark-before.png) | [Gesperrt](../e2e/android/talkback-dark-pending.png) | [Bereit](../e2e/android/talkback-dark-after.png) |
