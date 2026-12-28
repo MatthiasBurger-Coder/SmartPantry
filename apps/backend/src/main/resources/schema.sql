@@ -135,6 +135,7 @@ CREATE TABLE IF NOT EXISTS private_list_item (
 CREATE INDEX IF NOT EXISTS private_list_item_owner ON private_list_item(owner_id, created_at, id);
 
 ALTER TABLE private_list_item ADD COLUMN IF NOT EXISTS household_id UUID REFERENCES household(id);
+ALTER TABLE private_list_item ADD COLUMN IF NOT EXISTS position_id UUID;
 CREATE INDEX IF NOT EXISTS shared_personal_items ON private_list_item(household_id, owner_id);
 
 CREATE TABLE IF NOT EXISTS household_common_item (
@@ -146,6 +147,7 @@ CREATE TABLE IF NOT EXISTS household_common_item (
     created_at TIMESTAMP WITH TIME ZONE NOT NULL
 );
 CREATE INDEX IF NOT EXISTS common_items_by_household ON household_common_item(household_id, created_at, id);
+ALTER TABLE household_common_item ADD COLUMN IF NOT EXISTS position_id UUID;
 
 -- Der Schlüssel gehört zum erstellenden Konto, auch wenn ein Bedarf später den Besitzer wechselt.
 CREATE TABLE IF NOT EXISTS shopping_item_intent (
@@ -154,6 +156,19 @@ CREATE TABLE IF NOT EXISTS shopping_item_intent (
     result_id UUID NOT NULL,
     household_id UUID,
     recipient TEXT NOT NULL CHECK (recipient IN ('SELF', 'ALL')),
+    PRIMARY KEY (actor_id, creation_key)
+);
+ALTER TABLE shopping_item_intent ADD COLUMN IF NOT EXISTS original_name TEXT;
+ALTER TABLE shopping_item_intent ADD COLUMN IF NOT EXISTS original_quantity NUMERIC(12,3);
+ALTER TABLE shopping_item_intent ADD COLUMN IF NOT EXISTS original_unit TEXT;
+ALTER TABLE shopping_item_intent ADD COLUMN IF NOT EXISTS placement TEXT;
+ALTER TABLE shopping_item_intent ADD COLUMN IF NOT EXISTS target_position UUID;
+
+CREATE TABLE IF NOT EXISTS shopping_share_withdrawal (
+    actor_id UUID NOT NULL REFERENCES user_account(id) ON DELETE CASCADE,
+    creation_key UUID NOT NULL,
+    household_id UUID NOT NULL REFERENCES household(id) ON DELETE CASCADE,
+    item_id UUID NOT NULL,
     PRIMARY KEY (actor_id, creation_key)
 );
 

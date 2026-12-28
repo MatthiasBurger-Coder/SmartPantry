@@ -26,6 +26,8 @@ abstract class PrivateShoppingListCases {
     private static final String ITEMS = "/api/v1/me/shopping-list/items";
     private static final String SHARED = "/api/v1/households/{householdId}/shopping-list/items";
     private static final String SHARING = SHARED + "/{itemId}/sharing";
+    private static final String POSITIONS = "/api/v1/households/{householdId}/shopping-list/positions";
+    private static final String OWN_QUANTITY = SHARED + "/{itemId}/open-quantity";
     private static final String TRIPS = "/api/v1/households/{householdId}/shopping-trips";
     private static final String MARK = TRIPS + "/{tripId}/items/{itemId}";
     private static final String FINISH = TRIPS + "/{tripId}/complete";
@@ -161,7 +163,9 @@ abstract class PrivateShoppingListCases {
         assertEquals(1.5, lisaPersonal.at("/0/quantity").asDouble());
         assertEquals(3, JsonInput.JSON.readTree(call(s.mvc,s.alex,get(SHARED,s.house),200).getContentAsByteArray()).size());
         call(s.mvc,s.alex,mark(s,a,tea,"1"),409);
-        call(s.mvc,s.lisa,delete(SHARING,s.house,milk),204);
+        UUID withdrawal = UUID.randomUUID();
+        call(s.mvc,s.lisa,delete(SHARING,s.house,milk).header("Idempotency-Key",withdrawal),204);
+        call(s.mvc,s.lisa,delete(SHARING,s.house,milk).header("Idempotency-Key",withdrawal),204);
         var split = JsonInput.JSON.readTree(call(s.mvc,s.lisa,get(ITEMS),200).getContentAsByteArray());
         assertEquals(2, split.size());
         for (var row : split) {
@@ -171,6 +175,10 @@ abstract class PrivateShoppingListCases {
             } else assertEquals(0.5, row.required("quantity").asDouble());
         }
         call(s.mvc,s.lisa,delete(SHARING,s.house,milk),409);
+        call(s.mvc,s.lisa,mark(s,b,milk,"0"),200);
+        call(s.mvc,s.lisa,delete(SHARING,s.house,milk).header("Idempotency-Key",withdrawal),204);
+        var afterRetry = JsonInput.JSON.readTree(call(s.mvc,s.lisa,get(ITEMS),200).getContentAsByteArray());
+        assertEquals(split, afterRetry);
     }
 
     @Test void failedCompletionRollsBackListAndCartBeforeRetry() throws Exception {
@@ -271,6 +279,87 @@ abstract class PrivateShoppingListCases {
         schema.execute(db.getDataSource());
         assertEquals(original.toString(), id(call(mvc, actor, post(ITEMS)
                 .header("Idempotency-Key", key).content(COFFEE), 200)));
+    }
+
+    @Test void sameNameRequiresAChoiceAndKeepsIndividualSharesThroughRenameAndCorrection() throws Exception {
+        var s = shoppers();
+        String alexItem = item(s,s.alex,"Glas",1);
+        String lisaItem = id(call(s.mvc,s.lisa,post(ITEMS).content("""
+                {"name":"glas","unit":"Stück","quantity":1,"privateNote":"Lisas Einkauf"}
+                """),201));
+        var original = call(s.mvc,s.alex,get(POSITIONS,s.house),200);
+        OpenApiResponse.assertMatches(POSITIONS,"get",original);
+        String position = JsonInput.JSON.readTree(original.getContentAsByteArray()).at("/0/id").asString();
+        String combine = "{\"placement\":\"COMBINE\",\"positionId\":\"" + position + "\"}";
+        var pending = call(s.mvc,s.lisa,put(SHARING,s.house,lisaItem),409);
+        OpenApiResponse.assertMatches(SHARING,"put",pending);
+        assertEquals("MATCH_FOUND",JsonInput.JSON.readTree(pending.getContentAsByteArray()).required("code").asString());
+        assertEquals(original.getContentAsString(),call(s.mvc,s.alex,get(POSITIONS,s.house),200).getContentAsString());
+        assertFalse(call(s.mvc,s.lisa,get(ITEMS),200).getContentAsString().contains("householdId"));
+        call(s.mvc,s.lisa,put(SHARING,s.house,lisaItem).content(combine),204);
+        call(s.mvc,s.lisa,put(SHARING,s.house,lisaItem).content(combine),204);
+        var together = JsonInput.JSON.readTree(call(s.mvc,s.alex,get(POSITIONS,s.house),200).getContentAsByteArray());
+        assertEquals(1,together.size());
+        assertEquals(2,together.at("/0/quantity").asInt());
+        assertEquals(2,together.at("/0/shares").size());
+        assertFalse(together.toString().contains("Lisas Einkauf"));
+
+        String common = "{\"name\":\"Glas\",\"quantity\":1,\"unit\":\"Stück\",\"recipient\":\"ALL\"";
+        String commonKey = UUID.randomUUID().toString();
+        call(s.mvc,s.alex,post(SHARED,s.house).header("Idempotency-Key",commonKey).content(common+"}"),409);
+        String separate = common+",\"placement\":\"SEPARATE\"}";
+        String commonItem = id(call(s.mvc,s.alex,post(SHARED,s.house).header("Idempotency-Key",commonKey).content(separate),201));
+        assertEquals(commonItem,id(call(s.mvc,s.alex,post(SHARED,s.house).header("Idempotency-Key",commonKey).content(separate),200)));
+        assertEquals(2,JsonInput.JSON.readTree(call(s.mvc,s.alex,get(POSITIONS,s.house),200).getContentAsByteArray()).size());
+        call(s.mvc,s.lisa,patch(POSITIONS+"/{positionId}",s.house,position).content("{\"name\":\"Konservenglas\"}"),204);
+        assertTrue(call(s.mvc,s.alex,get(ITEMS),200).getContentAsString().contains("Konservenglas"));
+        call(s.mvc,s.alex,put(OWN_QUANTITY,s.house,lisaItem).content("{\"quantity\":0}"),404);
+        call(s.mvc,s.alex,put(OWN_QUANTITY,s.house,commonItem).content("{\"quantity\":0}"),404);
+        call(s.mvc,s.lisa,put(OWN_QUANTITY,s.house,lisaItem).content("{\"quantity\":0}"),204);
+        var afterLisa = call(s.mvc,s.alex,get(POSITIONS,s.house),200).getContentAsString();
+        assertTrue(afterLisa.contains(alexItem));
+        assertTrue(afterLisa.contains(commonItem));
+        assertFalse(afterLisa.contains(lisaItem));
+        String trip = trip(s,s.alex);
+        call(s.mvc,s.alex,mark(s,trip,alexItem,"0.5"),200);
+        call(s.mvc,s.alex,put(OWN_QUANTITY,s.house,alexItem).content("{\"quantity\":0}"),204);
+        var half = JsonInput.JSON.readTree(call(s.mvc,s.alex,get(ITEMS),200).getContentAsByteArray());
+        assertEquals(0.5,half.at("/0/quantity").asDouble());
+        call(s.mvc,s.alex,post(FINISH,s.house,trip).content(confirm(1,alexItem,"0.5")),200);
+        var last = JsonInput.JSON.readTree(call(s.mvc,s.alex,get(POSITIONS,s.house),200).getContentAsByteArray());
+        assertEquals(1,last.size());
+        assertEquals("Glas",last.at("/0/name").asString());
+        assertEquals(commonItem,last.at("/0/shares/0/id").asString());
+    }
+
+    @Test void explicitGroupCreationReplaysOriginalIntentAfterRenameAndQuantityChange() throws Exception {
+        var s = shoppers();
+        item(s, s.alex, "Glas", 1);
+        String position = JsonInput.JSON.readTree(call(s.mvc, s.lisa, get(POSITIONS, s.house), 200)
+                .getContentAsByteArray()).at("/0/id").asString();
+        var draft = JsonInput.JSON.readTree("""
+                {"name":"glas","unit":"Stück","quantity":2,"recipient":"SELF"}
+                """).asObject();
+        UUID key = UUID.randomUUID();
+        call(s.mvc, s.lisa, post(SHARED, s.house).header("Idempotency-Key", key).content(draft.toString()), 409);
+        draft.put("placement", "COMBINE").put("positionId", UUID.randomUUID().toString());
+        var stale = call(s.mvc, s.lisa, post(SHARED, s.house).header("Idempotency-Key", key).content(draft.toString()), 409);
+        assertEquals("POSITION_CHANGED", JsonInput.JSON.readTree(stale.getContentAsByteArray()).required("code").asString());
+        draft.put("positionId", position);
+        String item = id(call(s.mvc, s.lisa, post(SHARED, s.house).header("Idempotency-Key", key).content(draft.toString()), 201));
+        call(s.mvc, s.alex, patch(POSITIONS + "/{positionId}", s.house, position).content("{\"name\":\"Trinkglas\"}"), 204);
+        call(s.mvc, s.lisa, put(OWN_QUANTITY, s.house, item).content("{\"quantity\":3}"), 204);
+        var replay = JsonInput.JSON.readTree(call(s.mvc, s.lisa, post(SHARED, s.house).header("Idempotency-Key", key)
+                .content(draft.toString()), 200).getContentAsByteArray());
+        assertEquals(item, replay.required("id").asString());
+        assertEquals("Trinkglas", replay.required("name").asString());
+        assertEquals(3, replay.required("quantity").asInt());
+        draft.put("quantity", 5);
+        call(s.mvc, s.lisa, post(SHARED, s.house).header("Idempotency-Key", key).content(draft.toString()), 409);
+        var groups = JsonInput.JSON.readTree(call(s.mvc, s.alex, get(POSITIONS, s.house), 200).getContentAsByteArray());
+        assertEquals(1, groups.size());
+        assertEquals(4, groups.at("/0/quantity").asInt());
+        assertEquals(2, groups.at("/0/shares").size());
     }
 
     @Test void shoppingWithoutAHouseholdKeepsItemsAndNotesPrivate() throws Exception {
