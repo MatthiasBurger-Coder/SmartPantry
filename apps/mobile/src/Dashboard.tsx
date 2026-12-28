@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput,
   useColorScheme, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -40,6 +40,7 @@ function Icon({ name, color }: { name: keyof typeof paths; color: string }) {
   </Svg>;
 }
 
+type FocusTarget = Parameters<typeof AccessibilityInfo.sendAccessibilityEvent>[0];
 type Props = {
   displayName: string;
   busy: boolean;
@@ -62,14 +63,14 @@ export function Dashboard({ displayName, busy, message, onProfile, onLogout }: P
   const c = tokens[useColorScheme() === 'dark' ? 'dark' : 'light'];
   const { width, fontScale } = useWindowDimensions();
   const compact = width < 360 * fontScale;
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [checked, setChecked] = useState<boolean[]>(products.map(() => false));
   const [menu, setMenu] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const targets = useRef(new Map<string, View | TextInput | Text>());
+  const targets = useRef(new Map<string, FocusTarget>());
   const trigger = useRef('');
   const nextFocus = useRef('');
-  const register = (key: string) => (node: View | TextInput | Text | null) => {
+  const register = (key: string) => (node: FocusTarget | null) => {
     if (node) targets.current.set(key, node);
     else targets.current.delete(key);
   };
