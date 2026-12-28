@@ -1,6 +1,8 @@
 // Chromium mit isoliertem Vite-Proxy, PostgreSQL-Backend und Mailpit.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -10,6 +12,8 @@ assert.ok([webPort, mailPort].every(port => Number.isInteger(port) && port > 0 &
   'Aufruf: node scripts/check-community.mjs <Vite-Port> <Mailpit-Port>');
 const web = 'http://127.0.0.1:' + webPort;
 const mail = 'http://127.0.0.1:' + mailPort + '/api/v1/';
+const evidence = process.argv[4];
+if (evidence) await mkdir(evidence, {recursive:true});
 
 async function confirmationCode(email) {
   for (let attempt = 0; attempt < 30; attempt++) {
@@ -31,6 +35,21 @@ try {
   page.setDefaultTimeout(10000);
   const button = name => page.getByRole('button', { name, exact: true }).click();
   const field = (name, value) => page.getByLabel(name, { exact: true }).fill(value);
+  const action = name => page.getByRole('button',{name,exact:true});
+  async function byKeyboard(control, key = 'Enter') {
+    await expect(control).toBeVisible();
+    for (let i = 0; i < 80; i++) {
+      if (await control.evaluate(node => document.activeElement === node)) {
+        await page.keyboard.press(key);
+        return;
+      }
+      await page.keyboard.press('Tab');
+    }
+    throw Error('Bedienelement per Tab nicht erreichbar.');
+  }
+  async function screenshot(name) {
+    if (evidence) await page.locator('.community-panel .sp-card').screenshot({path:join(evidence,name),animations:'disabled'});
+  }
 
   async function registerAndSignIn(name, email = randomUUID() + '@example.invalid', invited = false) {
     const password = randomUUID();
@@ -69,6 +88,7 @@ try {
 
   await page.goto(web);
   await registerAndSignIn('Alex');
+  await expect(page.getByText('Die Kacheln und Vorschauen zeigen Beispieldaten.')).toBeVisible();
   await button('Artikel hinzufügen');
   await field('Artikelname', 'Kaffee');
   await field('Menge', '0.5');
@@ -167,7 +187,7 @@ try {
       await expect(matches).toHaveCount(previousCount);
       const summary = matches.locator('summary');
       await expect(summary).toContainText('2 Stück');
-      if (!await matches.locator('details').evaluate(details => details.open)) await summary.click();
+      if (!await matches.locator('details').evaluate(details => details.open)) await byKeyboard(summary);
       await expect(matches.getByText('Für Lisa',{exact:true})).toBeVisible();
       await expect(matches.getByText('Für Alex',{exact:true})).toBeVisible();
     } else await expect(matches).toHaveCount(previousCount + 1);
@@ -184,8 +204,14 @@ try {
   await expect(page.getByRole('heading',{name:'Wohnung'})).toBeVisible();
   await button('Einkaufsliste');
   await expect(page.getByRole('listitem')).toHaveCount(1);
-  await button('Auf die Gemeinschaftsliste verschieben');
-  await button('Verschieben bestätigen');
+  await expect(page.getByText('14 Produkte')).toHaveCount(0);
+  const share = action('Auf die Gemeinschaftsliste verschieben');
+  await byKeyboard(share);
+  await expect(action('Abbrechen')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(share).toBeFocused();
+  await byKeyboard(share);
+  await byKeyboard(action('Verschieben bestätigen'));
   await expect(page.getByText('Der Artikel wurde geteilt.')).toBeVisible();
   await button('Gemeinschaftsliste');
   await expect(page.getByRole('listitem')).toHaveCount(3);
@@ -211,9 +237,16 @@ try {
   await sharedList();
   await addShared('Glas', 'SELF', true);
   const glasses = page.getByRole('listitem').filter({hasText:'Glas'});
-  await glasses.getByRole('button',{name:'Eigene offene Menge ändern'}).click();
+  await expect(page.getByText('Für alle',{exact:true})).toBeVisible();
+  await screenshot('gemeinschaftsliste.png');
+  const correct = glasses.getByRole('button',{name:'Eigene offene Menge ändern'});
+  await byKeyboard(correct);
+  await expect(page.getByLabel('Neue offene Menge')).toBeFocused();
+  await byKeyboard(action('Abbrechen'));
+  await expect(correct).toBeFocused();
+  await byKeyboard(correct);
   await field('Neue offene Menge','2');
-  await button('Änderung speichern');
+  await byKeyboard(action('Änderung speichern'));
   await expect(glasses.locator('summary')).toContainText('3 Stück');
   await glasses.getByRole('button',{name:'Eigene offene Menge ändern'}).click();
   await field('Neue offene Menge','1');
@@ -253,11 +286,14 @@ try {
   await expect(page.getByRole('button',{name:'Auflösung bestätigen'})).toHaveCount(0);
   await button('Abbrechen');
   await button('Zur Gemeinschaftsliste');
-  await button('Einkauf abschließen');
+  await byKeyboard(action('Einkauf abschließen'));
   await expect(page.getByRole('group',{name:'Auswahl prüfen'})).toBeVisible();
+  await expect(page.getByRole('checkbox',{name:'Glas für Lisa abschließen'})).toBeFocused();
+  await screenshot('abschlusspruefung.png');
   assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), []);
-  await button('Abbrechen');
-  await button('Einkauf abschließen');
+  await byKeyboard(action('Abbrechen'));
+  await expect(action('Einkauf abschließen')).toBeFocused();
+  await byKeyboard(action('Einkauf abschließen'));
   let firstCompletion;
   await page.route('**/shopping-trips/*/complete', async route => {
     const response = await route.fetch();
@@ -265,7 +301,7 @@ try {
     firstCompletion = (await response.json()).id;
     await route.abort();
   }, {times:1});
-  await button('Fertig');
+  await byKeyboard(action('Fertig'));
   await expect(page.getByRole('alert')).toBeVisible();
   const repeated = page.waitForResponse(response => response.url().endsWith('/complete'));
   await button('Fertig');
@@ -331,6 +367,14 @@ try {
   await button('Benachrichtigungen');
   await expect(page.getByText('Das Ziel ist nicht mehr verfügbar.')).toBeVisible();
   await expect(page.getByRole('button',{name:'Gemeinschaftsliste ansehen'})).toHaveCount(0);
+  const secondTab = await page.context().newPage();
+  await secondTab.goto(web);
+  await secondTab.getByRole('button',{name:'Abmelden',exact:true}).click();
+  await expect(secondTab.getByRole('heading',{name:'Anmelden'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Anmelden'})).toBeVisible();
+  await expect(page.getByText('Offene Mengen prüfen')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Anmelden'})).toBeVisible();
   console.log('Haushalt und Einladungen, Privat-/Gemeinschaftslisten, parallele Einkäufe, Abschluss mit Antwortverlust, Entfernung, Austritt, Auflösung und kontogebundene Hinweise in Chromium geprüft.');
 } finally {
   await browser.close();

@@ -64,6 +64,14 @@ main {
   cursor: pointer;
 }
 .community-panel button:disabled { opacity: .65; cursor: default; }
+.community-panel button[aria-pressed=true] {
+  border-color: var(--sp-action);
+  background: var(--sp-active);
+  color: var(--sp-action-hover);
+  font-weight: 700;
+}
+.community-panel .trip-review-item { display: grid; gap: .5rem; }
+.community-panel details > div + button { margin-top: .5rem; }
 .community-panel time { display: block; margin-block: .4rem; }
 .profile input:read-only { background: var(--sp-background); }
 .profile input[aria-invalid=true] { border-color: var(--sp-error-text); }

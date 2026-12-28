@@ -50,5 +50,57 @@ acht Tests. Der Vite-Produktionsbuild war erfolgreich. Der
 PostgreSQL-Test für #86 bestätigt, dass die Wiederholung des Austritts
 keinen zweiten Hinweis erzeugt und nach Auflösung auch der API-Antwort
 die Haushalts-ID fehlt. Dieser Fall war Teil des bestandenen Compose-Laufs
-mit 64 Tests. Weitere Benachrichtigungsarten hängen von den offenen
-Synchronisierungsregeln in #84 ab.
+mit 64 Tests und anschließend der beiden Läufe mit je 66 Tests auf
+PostgreSQL 18 unter Compose und Testcontainers.
+
+## Abnahme #87 am PC
+
+| Kriterium | Geprüfter Ablauf und Ergebnis |
+| --- | --- |
+| A1 | Die Übersichtslinks und Kacheln öffnen die echten Haushalts- und Listenansichten. Der Admin gründet, ändert den gemeinsamen Namen, verwaltet Einladungen und löst den Haushalt nach Vorschau auf. Das Mitglied setzt seinen persönlichen Namen und kann austreten. Es erhält keine Einladungsverwaltung. Profil, Abmeldung und Rückkehr zur Übersicht sind weiterhin erreichbar. |
+| A2 | Alex verschiebt seinen privaten Artikel mit Tab und Eingabetaste. Abbruch setzt den Fokus auf den auslösenden Knopf zurück. Lisa klappt die Glasposition per Tastatur auf, ändert ihren Anteil und sieht dabei Alex’ Menge und den getrennten Bedarf „Für alle“. Auch die Abbruchrückkehr der Mengenänderung ist geprüft. Die aktive Liste ist optisch hervorgehoben und über `aria-pressed` erkennbar. Beim Abschluss erhält die erste Auswahl den Fokus. Abbrechen bringt Alex zum Auslöser zurück, erneutes Öffnen und „Fertig“ bestätigen den eigenen Korb per Tastatur. |
+| A3 | Die Übersicht kennzeichnet Kacheln und Vorschauen als Beispieldaten. Die echte Liste enthält ausschließlich die gespeicherten Artikel oder ihren eigenen Leerzustand. Ein MSW-Test beantwortet den ersten Listenabruf mit 503 und den zweiten mit einer leeren Liste. Nach Abmeldung in einem zweiten Chromium-Tab verschwindet der bereits angezeigte Hinweis im ersten Tab. Erneutes Laden führt zur Anmeldung. |
+
+Die beiden bereinigten Bildschirmbilder stammen aus dem integrierten
+Lauf mit Chromium, Vite, PostgreSQL 18.6 und Mailpit. Der Aufruf
+`node scripts/check-community.mjs <Vite-Port> <Mailpit-Port> <Bildordner>`
+erzeugt die Bilder der
+[aufgeklappten Gemeinschaftsliste](../e2e/pc/iteration-8/gemeinschaftsliste.png)
+und der [Abschlussprüfung mit Fokus](../e2e/pc/iteration-8/abschlusspruefung.png).
+Der Lauf prüft die Einladungsansicht, Gemeinschaftsliste,
+Abschlussprüfung und Glocke auch mit axe-core.
+
+Mit dem MSW-Fall bestanden 52 von 52 Tests in `npm run test:web`.
+Die Playwright-Suiten für Dashboard und Profil bestanden mit acht Fällen.
+Die Fokusprüfung der Diagnoseansicht fiel bei paralleler Last zunächst
+zweimal aus. Die Schaltfläche erhält den Fokus nun beim Layout unmittelbar
+nach ihrer Freigabe zurück. Danach bestanden auch alle vier Fälle von
+`npx playwright test ui.spec.mjs -g QA-34` im hellen und dunklen Design.
+
+## Abnahme der Android-Glocke #86
+
+Auf einem Android-13-Emulator (API 33, x86_64, 720 × 1280) lief die
+lokal signierte Release-APK mit dem SHA-256-Wert
+`97de27846572763b889e6bdd133a461d817a418ec672d18448d6fc5f5a1a0371`.
+Das oben bezeichnete bootJar bediente beide synthetischen Konten.
+
+1. QA Noah tritt aus dem Haushalt von QA Anna aus. Die native Glocke von
+   QA Anna zeigt genau einen Hinweis zur Mengenprüfung. TalkBack 16.2
+   kündigt die Glocke mit „Benachrichtigungen, Button“ und nach dem Öffnen
+   die fokussierte Überschrift mit „Benachrichtigungen, Heading“ an.
+   [Gerätebild mit TalkBack-Fokus](../e2e/android/iteration-8-hinweise.png).
+2. Der Knopf „Gemeinschaftsliste ansehen“ öffnet den berechtigten
+   Haushalt. Zurück führt zur Glocke. Per Tab ist der Zielknopf erreichbar.
+   Das TalkBack-Diagnoseprotokoll nennt „Gemeinschaftsliste ansehen, Button“.
+   Während der Hinweis offen bleibt, löst eine zweite Sitzung den Haushalt
+   auf. Erneutes Aktivieren des alten Knopfs zeigt „Das Ziel ist nicht mehr
+   verfügbar.“ Die App bleibt im Postfach.
+3. Nach Abmeldung und Anmeldung als QA Noah zeigt die Glocke „Du hast
+   keine Hinweise.“ Das frühere Ziel ist dort nicht erreichbar.
+
+Für den Gerätefall wurde der Testdienst per `adb reverse` erreichbar
+gemacht. ADB-Eingaben und die native Tastatursteuerung bedienten die
+installierte App. Geprüft wurden der sichtbare Fokus und die von TalkBack
+zur Sprachausgabe übergebenen Texte. Die Aussprache wurde nicht bewertet.
+Der separate Jest-Fall `src/Notifications.test.tsx` und die
+Android-Typprüfung bestanden ebenfalls.

@@ -16,6 +16,11 @@ export function ShoppingTrips({ model, householdId, items, refreshLists }) {
   const [attempt, setAttempt] = useState(0);
   const startIntent = useRef(null);
   const finishIntent = useRef(null);
+  const reviewTrigger = useRef(null);
+  function cancelReview() {
+    clearDraft();
+    requestAnimationFrame(() => reviewTrigger.current?.focus());
+  }
   useEffect(() => {
     let active = true;
     model.getShoppingTrips(householdId).then(value => {
@@ -110,8 +115,8 @@ export function ShoppingTrips({ model, householdId, items, refreshLists }) {
         </p>)}
         {review ? <form onSubmit={finish} onChange={() => {finishIntent.current = null;}}>
           <fieldset disabled={busy}><legend>Auswahl prüfen</legend>
-            {review.items.map(row => <div key={row.itemId}>
-              <label><input type="checkbox" name={'include-' + row.itemId} checked={!excluded.includes(row.itemId)}
+            {review.items.map(row => <div className="trip-review-item" key={row.itemId}>
+              <label><input type="checkbox" autoFocus={row === review.items[0]} name={'include-' + row.itemId} checked={!excluded.includes(row.itemId)}
                 onChange={event => {
                   const include = event.target.checked;
                   setExcluded(current => include ? current.filter(id => id !== row.itemId) : [...current, row.itemId]);
@@ -123,7 +128,7 @@ export function ShoppingTrips({ model, householdId, items, refreshLists }) {
             </div>)}
             <p>Die bestätigten Mengen werden archiviert. Übrige Mengen bleiben offen.</p>
             <div className="profile-actions"><button type="submit" className="sp-button">Fertig</button>
-              <button type="button" onClick={clearDraft}>Abbrechen</button></div>
+              <button type="button" onClick={cancelReview}>Abbrechen</button></div>
           </fieldset>
         </form> : discard ? <div>
           <p>Alle Haken deines Einkaufs freigeben?</p>
@@ -160,7 +165,7 @@ export function ShoppingTrips({ model, householdId, items, refreshLists }) {
             </fieldset>
           </form>}
           <div className="profile-actions">
-            {mine.items.length > 0 && <button className="sp-button" type="button" disabled={busy}
+            {mine.items.length > 0 && <button className="sp-button" type="button" disabled={busy} ref={reviewTrigger}
               onClick={() => {setError(''); setReview(mine);}}>Einkauf abschließen</button>}
             <button type="button" disabled={busy} onClick={() => setDiscard(true)}>Einkauf verwerfen</button>
           </div>

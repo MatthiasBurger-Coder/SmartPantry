@@ -1,9 +1,15 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 
 export function ShoppingPositions({ positions, model, homeId, onWithdraw, reload }) {
   const [edit, setEdit] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const trigger = useRef(null);
+  const positionRow = useRef(null);
+  function finish() {
+    setEdit(null);
+    requestAnimationFrame(() => (trigger.current?.isConnected ? trigger.current : positionRow.current)?.focus());
+  }
   async function save(event) {
     event.preventDefault();
     const value = new FormData(event.currentTarget).get('value');
@@ -13,11 +19,13 @@ export function ShoppingPositions({ positions, model, homeId, onWithdraw, reload
       if (edit.type === 'name') await model.renameShoppingPosition(homeId, edit.id, value.trim());
       else await model.setOwnOpenQuantity(homeId, edit.id, Number(value));
       await reload();
-      setEdit(null);
+      finish();
     } catch (reason) {setError(reason.message || 'Die Position konnte nicht geändert werden.');}
     finally {setBusy(false);}
   }
-  function start(change) {
+  function start(button, change) {
+    trigger.current = button;
+    positionRow.current = button.closest('details').querySelector('summary');
     setEdit(change);
     setError('');
   }
@@ -28,12 +36,12 @@ export function ShoppingPositions({ positions, model, homeId, onWithdraw, reload
         <p><strong>{share.recipient === 'ALL' ? 'Für alle' : 'Für ' + share.ownerName}</strong> ·
           {' '}{share.quantity.toLocaleString('de-DE')} {share.unit}</p>
         {share.recipient === 'SELF' && <div className="profile-actions">
-          <button type="button" disabled={busy} onClick={() => start({type:'quantity',id:share.id,name:position.name})}>
+          <button type="button" disabled={busy} onClick={event => start(event.currentTarget,{type:'quantity',id:share.id,name:position.name})}>
             Eigene offene Menge ändern</button>
           <button type="button" disabled={busy} onClick={() => onWithdraw(share)}>Zurück auf meine private Liste</button>
         </div>}
       </div>)}
-      <button type="button" disabled={busy} onClick={() => start({type:'name',id:position.id,name:position.name})}>
+      <button type="button" disabled={busy} onClick={event => start(event.currentTarget,{type:'name',id:position.id,name:position.name})}>
         Gemeinsame Bezeichnung ändern</button>
     </details></li>)}</ul>
     {edit && <form key={edit.id} onSubmit={save}><fieldset disabled={busy}>
@@ -45,7 +53,7 @@ export function ShoppingPositions({ positions, model, homeId, onWithdraw, reload
           <p>Mit 0 entfällt dein offener Bedarf. Abgehakte Mengen bleiben im Einkauf.</p></>}
       {error && <p role="alert">{error}</p>}
       <div className="profile-actions"><button type="submit" className="sp-button">Änderung speichern</button>
-        <button type="button" onClick={() => setEdit(null)}>Abbrechen</button></div>
+        <button type="button" onClick={finish}>Abbrechen</button></div>
     </fieldset></form>}
   </>;
 }

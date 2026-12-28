@@ -13,6 +13,8 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const intent = useRef(null);
+  const moveTrigger = useRef(null);
+  const addTrigger = useRef(null);
   useEffect(() => {
     let active = true;
     model.getHousehold().then(value => {
@@ -47,11 +49,19 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
     setShared(common);
   }
   function prepareMove(item, back) {
+    moveTrigger.current = document.activeElement;
     intent.current = null;
     setTarget({...item,back});
     setMatch(null);
     setError('');
     setNotice('');
+  }
+  function cancelMove() {
+    setMatch(null);
+    setTarget(null);
+    setAdding(false);
+    intent.current = null;
+    requestAnimationFrame(() => (moveTrigger.current?.isConnected ? moveTrigger.current : addTrigger.current)?.focus());
   }
   async function commit(input, source, choice) {
     if (busy) return;
@@ -119,14 +129,14 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
           {item.householdId ? 'Zurück auf meine private Liste' : 'Auf die Gemeinschaftsliste verschieben'}</button>}
       </li>)}</ul>}
     {match && <MatchChoice match={match} busy={busy} onChoose={choice => commit(match.input, match.source, choice)}
-      onCancel={() => {setMatch(null); setTarget(null); setAdding(false); intent.current = null;}} />}
+      onCancel={cancelMove} />}
     {!match && target && <section aria-label="Verschieben bestätigen"><h3>{target.name}</h3>
       <p>{target.back ? 'Diesen eigenen Anteil zurück in deine private Liste verschieben?' :
         'Diesen Artikel mit „' + household.name + '“ teilen? Deine private Notiz bleibt bei dir.'}</p>
       <p>{target.quantity.toLocaleString('de-DE')} {target.unit}</p>
       <div className="profile-actions"><button className="sp-button" disabled={busy}
         onClick={() => commit(target,target)}>Verschieben bestätigen</button>
-        <button disabled={busy} onClick={() => {setTarget(null); intent.current = null;}}>Abbrechen</button></div>
+        <button autoFocus disabled={busy} onClick={cancelMove}>Abbrechen</button></div>
     </section>}
     {!match && (adding ? <form onSubmit={addShared} onChange={() => {intent.current = null; setError('');}}>
       <fieldset disabled={busy}><legend>Gemeinsamen Artikel hinzufügen</legend>
@@ -139,10 +149,10 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
             <option value="SELF">Für mich</option><option value="ALL">Für alle</option>
           </select></div>
         <div className="profile-actions"><button className="sp-button" type="submit">Hinzufügen</button>
-          <button type="button" onClick={() => {setAdding(false); intent.current = null;}}>Abbrechen</button></div>
+          <button type="button" onClick={cancelMove}>Abbrechen</button></div>
       </fieldset>
-    </form> : <button type="button" className="sp-button" disabled={busy || (showShared && !household)}
-      onClick={showShared ? () => {setAdding(true); setError(''); setNotice('');} : onCreate}>
+    </form> : <button type="button" ref={addTrigger} className="sp-button" disabled={busy || (showShared && !household)}
+      onClick={showShared ? event => {moveTrigger.current = event.currentTarget; setAdding(true); setError(''); setNotice('');} : onCreate}>
       {showShared ? 'Gemeinsamen Artikel hinzufügen' : 'Privaten Artikel hinzufügen'}</button>)}
     {showShared && household && shared && <ShoppingTrips model={model} householdId={household.id}
       items={shared.flatMap(position => position.shares)} refreshLists={reload} />}
