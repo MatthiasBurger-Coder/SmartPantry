@@ -24,7 +24,7 @@ function setup() {
   const model = {
     activeAccountId: jest.fn(() => 'alex'), snapshot: () => ({screen: 'account'}),
     getHouseholdMembers: jest.fn(async () => ({id: 'home', membershipId: 'beitritt-1', name: 'Testhaushalt'})),
-    getSharedItems: jest.fn(async () => [row, bread]),
+    getShoppingPositions: jest.fn(async () => [row, bread].map(item => ({ ...item, shares: [item] }))),
     getShoppingTrips: jest.fn(async (): Promise<ShoppingTrip[]> => [trip]),
     setTripQuantity: jest.fn(async (_home: string, _trip: string, item: string, quantity: number, version: number) => {
       expect(version).toBe(trip.version);
@@ -61,6 +61,10 @@ test('Netzverlust und Korrektur ergeben einen dauerhaften Zielwert pro Anteil, m
   await restarted.open();
   expect(model.setTripQuantity.mock.calls).toEqual([['home', initial.id, row.id, 0.5, 1], ['home', initial.id, bread.id, 1, 2]]);
   expect((await storage.read())?.changes).toEqual([]);
+  expect(restarted.snapshot().notice).toBe('Abgleich abgeschlossen.');
+  const reopened = create();
+  await reopened.open('home');
+  expect(reopened.snapshot().notice).toBe('Abgleich abgeschlossen.');
 });
 
 test('Antwortverlust nach Speichern wird ohne zweiten Schreibzugriff erkannt, Rücknahme wird als absolute Null gespeichert', async () => {
@@ -116,6 +120,7 @@ test('Abgelaufene Sitzung kann keine weiteren lokalen Änderungen speichern', as
 
 test('Einkaufsansicht zeigt die offline gespeicherte Menge, ausstehende Änderung und gesperrten Abschluss', async () => {
   const { cache, model } = setup();
+  model.getShoppingPositions.mockResolvedValue([{ ...row, shares: [row, { ...row, id: 'mara', ownerName: 'Mara', quantity: 1 }] }]);
   await render(<ShoppingCache.Provider value={cache}><ShoppingTrips model={model as unknown as CommunityModel}
     home="home" items={[row]} refreshItems={async () => {}} /></ShoppingCache.Provider>);
   const press = async (label: string) => fireEvent.press(await screen.findByRole('button', {name: label}));
@@ -128,6 +133,7 @@ test('Einkaufsansicht zeigt die offline gespeicherte Menge, ausstehende Änderun
   await screen.findByText('Ausstehende Änderungen: 1');
   expect(screen.getByText('Oliven für alle · 2 Glas in meinem Korb')).toBeVisible();
   expect(screen.getByText('Oliven für alle · noch offen: 1 Glas')).toBeVisible();
+  expect(screen.getByText('Oliven · gemeinsam noch offen: 2 Glas')).toBeVisible();
   expect(screen.getByRole('button', {name: 'Einkauf abschließen'})).toBeDisabled();
   await act(() => cache.connectivity(true));
   expect(screen.queryByText('Ausstehende Änderungen: 1')).toBeNull();

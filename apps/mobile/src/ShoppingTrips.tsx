@@ -144,6 +144,11 @@ export function ShoppingTrips({ model, home, items: listItems, refreshItems }: P
         if (mounted.current) setTrips(previous => [...previous.filter(row => row.id !== trip.id), trip]);
       })) : <>
         {caption('Mein Einkauf')}
+        {cart?.groups.map(group => {
+          const rest = items.filter(row => group.shares.includes(row.id))
+            .reduce((sum, row) => sum + Math.round(1000 * remaining(row)), 0) / 1000;
+          return <Text key={group.id} style={{ color: c.text }}>{group.name + ' · gemeinsam noch offen: ' + amount(rest) + ' ' + group.unit}</Text>;
+        })}
         {!mine.items.length && caption('Dein Korb ist leer.')}
         {mine.items.map(row => {
           const demand = items.find(item => item.id === row.itemId);

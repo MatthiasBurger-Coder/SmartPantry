@@ -2,18 +2,19 @@ import type { SharedItem, ShoppingTrip } from '@smartpantry/api';
 import type { CommunityModel } from './CommunityScreen';
 
 type Change = { itemId: string; quantity: number; version: number; conflict?: boolean };
+type Group = { id: string; name: string; unit: string; shares: string[] };
 export type SavedCart = {
   owner: string; home: string; name: string; membership: string;
-  trip: ShoppingTrip; available: SharedItem[]; changes: Change[];
+  trip: ShoppingTrip; available: SharedItem[]; groups?: Group[]; changes: Change[]; syncConfirmed?: boolean;
 };
 export type CartStorage = {
   read(): Promise<SavedCart | null>; write(cart: SavedCart | null): Promise<void>; hasPending(owner: string): Promise<boolean>
 };
 type View = {
   home: string; name: string; trips: ShoppingTrip[]; items: SharedItem[];
-  offline: boolean; changes: Change[]; notice: string; revoked: boolean;
+  groups: Group[]; offline: boolean; changes: Change[]; notice: string; revoked: boolean;
 };
-const empty: View = { home: '', name: '', trips: [], items: [], offline: false, changes: [], notice: '', revoked: false };
+const empty: View = { home: '', name: '', trips: [], items: [], groups: [], offline: false, changes: [], notice: '', revoked: false };
 const revoked = 'Deine frühere Mitgliedschaft ist beendet. Der lokale Einkaufsstand wurde entfernt.';
 const unavailable = 'Der Einkauf ist beendet. Offene Änderungen konnten nicht übernommen werden.';
 const connection = (err: unknown) => (err as { code?: string })?.code === 'CONNECTION_UNCONFIRMED';
@@ -116,6 +117,7 @@ export class OfflineShopping {
         throw new Error('Der Einkauf wurde inzwischen geändert. Bitte öffne ihn erneut.');
       const old = saved.changes.find(change => change.itemId === item);
       if (old?.conflict) throw new Error('Prüfe zuerst die zwischenzeitliche Änderung.');
+      saved.syncConfirmed = false;
       if (old) old.quantity = quantity;
       else saved.changes.push({ itemId: item, quantity, version: trip.version });
       await this.storage.write(saved);
@@ -136,8 +138,6 @@ export class OfflineShopping {
     });
   }
   private async refresh(session: ReturnType<OfflineShopping['session']>, home: string, saved: SavedCart | null) {
-    let remoteTrips: ShoppingTrip[] = [];
-    let remoteItems: SharedItem[] = [];
     let notice = '';
     const recovering = !!saved?.changes.length && (this.view.offline || !this.trusted || this.retry);
     const forget = async () => {
@@ -154,7 +154,11 @@ export class OfflineShopping {
         await forget();
         return;
       }
-      [remoteTrips, remoteItems] = await Promise.all([this.model.getShoppingTrips(home), this.model.getSharedItems(home)]);
+      const [remoteTrips, positions] = await Promise.all([this.model.getShoppingTrips(home), this.model.getShoppingPositions(home)]);
+      const remoteItems = positions.flatMap(position => position.shares);
+      const groups = positions.filter(position => position.shares.length > 1).map(position => ({
+        id: position.id, name: position.name, unit: position.unit, shares: position.shares.map(row => row.id)
+      }));
       session.check();
       this.retry = false;
       const mine = remoteTrips.find(trip => trip.mine && trip.status === 'OPEN');
@@ -163,11 +167,12 @@ export class OfflineShopping {
         await this.storage.write(null);
         session.check();
         this.trusted = '';
-        this.show({ ...empty, home, name: details.name, trips: remoteTrips, items: remoteItems, notice });
+        this.show({ ...empty, home, name: details.name, trips: remoteTrips, items: remoteItems, groups, notice });
         return;
       }
       saved = { owner: session.owner, home, name: details.name, membership: details.membershipId, trip: mine,
-        available: availableRows(remoteItems, remoteTrips), changes: saved?.trip.id === mine.id ? saved.changes : [] };
+        available: availableRows(remoteItems, remoteTrips), groups, changes: saved?.trip.id === mine.id ? saved.changes : [],
+        syncConfirmed: saved?.trip.id === mine.id && saved.syncConfirmed };
       this.trusted = saved.membership;
       await this.storage.write(saved);
       for (const change of [...saved.changes]) {
@@ -203,18 +208,19 @@ export class OfflineShopping {
         saved.changes = saved.changes.filter(row => row !== change);
         await this.storage.write(saved);
       }
+      if (recovering && !saved.changes.length) saved.syncConfirmed = true;
+      if (saved.syncConfirmed) notice = ('Abgleich abgeschlossen. ' + notice).trimEnd();
       await this.storage.write(saved);
       session.check();
-      if (recovering && !saved.changes.length) notice = 'Abgleich abgeschlossen. ' + notice;
       this.show({ ...empty, home, name: saved.name, trips: remoteTrips.map(t => t.id === mine.id ? saved!.trip : t),
-        items: remoteItems, changes: saved.changes, notice });
+        items: remoteItems, groups, changes: saved.changes, notice });
     } catch (error) {
       session.check();
       if ([403, 404].includes((error as {status?: number})?.status ?? 0)) { await forget(); return; }
       this.retry = !!saved?.changes.some(change => !change.conflict);
       if (!connection(error) || !saved || this.trusted !== saved.membership || saved.home !== home) throw error;
       this.show({ ...empty, home, name: saved.name, trips: [preview(saved)], items: saved.available,
-        offline: true, changes: saved.changes, notice: 'Letzter geladener Einkaufsstand.' });
+        offline: true, groups: saved.groups ?? [], changes: saved.changes, notice: 'Letzter geladener Einkaufsstand.' });
     }
   }
 }
