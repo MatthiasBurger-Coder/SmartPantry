@@ -77,3 +77,44 @@ CREATE TABLE IF NOT EXISTS account_session (
     touched TIMESTAMP WITH TIME ZONE NOT NULL
 );
 CREATE INDEX IF NOT EXISTS session_expiry ON account_session(touched);
+
+CREATE TABLE IF NOT EXISTS household (
+    id UUID PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_by UUID NOT NULL REFERENCES user_account(id),
+    creation_key UUID NOT NULL,
+    creation_name TEXT NOT NULL,
+    UNIQUE (created_by, creation_key)
+);
+
+CREATE TABLE IF NOT EXISTS household_member (
+    user_id UUID PRIMARY KEY REFERENCES user_account(id),
+    household_id UUID NOT NULL REFERENCES household(id),
+    role TEXT NOT NULL CHECK (role IN ('ADMIN', 'MEMBER'))
+);
+CREATE INDEX IF NOT EXISTS household_members ON household_member(household_id);
+
+CREATE TABLE IF NOT EXISTS household_invitation (
+    id UUID PRIMARY KEY,
+    household_id UUID NOT NULL REFERENCES household(id) ON DELETE CASCADE,
+    creation_key UUID NOT NULL,
+    recipient TEXT NOT NULL,
+    token_digest TEXT UNIQUE,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    UNIQUE (household_id, creation_key)
+);
+CREATE INDEX IF NOT EXISTS household_invitation_expiry ON household_invitation(household_id, expires_at);
+
+CREATE TABLE IF NOT EXISTS private_list_item (
+    id UUID PRIMARY KEY,
+    owner_id UUID NOT NULL REFERENCES user_account(id) ON DELETE CASCADE,
+    creation_key UUID,
+    name TEXT NOT NULL,
+    quantity NUMERIC(12,3) NOT NULL CHECK (quantity > 0),
+    unit TEXT NOT NULL,
+    private_note TEXT,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    UNIQUE (owner_id, creation_key)
+);
+CREATE INDEX IF NOT EXISTS private_list_item_owner ON private_list_item(owner_id, created_at, id);

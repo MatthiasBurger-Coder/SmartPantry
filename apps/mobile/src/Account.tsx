@@ -53,7 +53,7 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
   }, [model, profile, saving]);
 
   if (s.screen === 'account') {
-    return <Dashboard displayName={s.name} busy={s.busy} message={s.message}
+    return <Dashboard displayName={s.name} busy={s.busy} message={s.message} community={model}
       onProfile={() => void model.act('profile')} onLogout={() => void model.act('logout')} />;
   }
 

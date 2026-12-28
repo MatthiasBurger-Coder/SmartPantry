@@ -40,7 +40,7 @@ function Icon({ name }) {
 const Demo = createContext(null);
 
 // Im Kontorahmen je Sitzung neu einhängen. Die Demo benötigt keine Kontodaten.
-export function DashboardDemo({ children, page }) {
+export function DashboardDemo({ children, page, onHousehold, onList }) {
   const [notice, setNotice] = useState(null);
   const closeButton = useRef(null);
   useEffect(() => { setNotice(null); }, [page]);
@@ -61,6 +61,9 @@ export function DashboardDemo({ children, page }) {
   }, [notice]);
 
   function show(title) {
+    if (onHousehold && title === 'Gemeinschaften') return onHousehold;
+    if (onList && title === 'Einkaufsliste') return () => onList(false);
+    if (onList && title === 'Artikel hinzufügen') return () => onList(true);
     return event => setNotice({ title, trigger: event.currentTarget });
   }
 
@@ -74,13 +77,15 @@ export function DashboardDemo({ children, page }) {
   </Demo.Provider>;
 }
 
-export function DemoNavigation({ onOverview, disabled }) {
+export function DemoNavigation({ onOverview, disabled, panel }) {
   const { show, overview } = useContext(Demo);
   return <nav className="demo-nav" aria-label="Hauptnavigation">
     <button type="button" aria-current={onOverview ? undefined : 'page'} disabled={disabled}
       onClick={onOverview ?? overview}><Icon name="home" />Übersicht</button>
     {cards.slice(0, 3).map(({ title, icon }) =>
-      <button key={title} type="button" onClick={show(title)}><Icon name={icon === 'list' ? 'cart' : icon} />{title}</button>)}
+      <button key={title} type="button" disabled={disabled}
+        aria-current={(panel?.startsWith('list') && icon === 'list') || (panel === 'household' && icon === 'people') ? 'page' : undefined}
+        onClick={show(title)}><Icon name={icon === 'list' ? 'cart' : icon} />{title}</button>)}
   </nav>;
 }
 

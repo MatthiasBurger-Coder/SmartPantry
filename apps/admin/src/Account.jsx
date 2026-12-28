@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createAccount } from '@smartpantry/api';
 import { Profile } from './Profile';
+import { CommunityPanel } from './CommunityPanel';
 import { DashboardDemo, DemoNavigation, DemoSettings, DemoTools, DemoContent } from './DashboardDemo';
 import './style.css';
 
@@ -14,18 +15,25 @@ const titles = { login: 'Anmelden', register: 'Konto erstellen', verify: 'E-Mail
 
 function Dashboard({ state, model, title }) {
   const { name, message, busy } = state;
+  const [panel, setPanel] = useState(null);
   const profile = state.screen === 'profile';
+  function navigate(next) {
+    if (profile) model.act('cancelProfile');
+    setPanel(next);
+  }
+  useEffect(() => { title.current?.focus(); }, [panel, title]);
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('');
-  return <DashboardDemo page={state.screen}>
+  return <DashboardDemo page={panel ?? state.screen}
+    onHousehold={() => navigate('household')} onList={add => navigate(add ? 'list-add' : 'list')}>
     <main className="dashboard">
-      {!profile && <header className="dashboard-greeting">
+      {!profile && !panel && <header className="dashboard-greeting">
         <h1 tabIndex={-1} ref={title}>Guten Morgen, {name}!</h1>
-        <p>Das ist deine Übersicht für heute.</p>
+        <p>Die Kacheln und Vorschauen zeigen Beispieldaten.</p>
         {message && <div role="alert">{message}</div>}
       </header>}
       <aside className="dashboard-sidebar">
         <div className="sp-brand">SmartPantry</div>
-        <DemoNavigation onOverview={profile ? () => model.act('cancelProfile') : undefined}
+        <DemoNavigation onOverview={profile || panel ? () => navigate(null) : undefined} panel={panel}
           disabled={profile && busy} />
         <section aria-label="Benutzerkonto">
           <div className="dashboard-identity">
@@ -33,7 +41,7 @@ function Dashboard({ state, model, title }) {
             <div><strong>{name}</strong><small>Benutzerkonto</small></div>
           </div>
           <button type="button" aria-current={profile ? 'page' : undefined} disabled={busy && !profile}
-            onClick={() => profile ? title.current.focus() : model.act('profile')}>Mein Profil</button>
+            onClick={() => { setPanel(null); if (profile) title.current.focus(); else model.act('profile'); }}>Mein Profil</button>
           <DemoSettings />
           <button type="button" disabled={busy && !profile} onClick={() => model.act('logout')}>
             <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none"
@@ -52,7 +60,8 @@ function Dashboard({ state, model, title }) {
           {message && !state.profileError && <div role="alert">{message}</div>}
           <Profile state={state} model={model} />
         </form>
-      </div> : <><DemoTools /><DemoContent /></>}
+      </div> : panel ? <CommunityPanel key={panel} page={panel} model={model} title={title} /> :
+        <><DemoTools /><DemoContent /></>}
     </main>
   </DashboardDemo>;
 }

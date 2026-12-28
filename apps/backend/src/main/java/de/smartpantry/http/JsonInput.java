@@ -5,6 +5,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
+import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -46,6 +47,13 @@ final class JsonInput {
     }
 
     static JsonNode read(HttpServletRequest request) { return read(request, 65536); }
+
+    static UUID idempotencyKey(HttpServletRequest request) {
+        var keys = Collections.list(request.getHeaders("Idempotency-Key"));
+        if (keys.size() != 1 || !keys.getFirst().matches("(?i)[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}"))
+            throw new Invalid(400);
+        return UUID.fromString(keys.getFirst());
+    }
 
     static JsonNode read(HttpServletRequest request, int limit) {
         try {

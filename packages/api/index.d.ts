@@ -8,6 +8,9 @@ export type Screen = 'checking' | 'login' | 'register' | 'verify' | 'account' | 
 export type ProfileField = 'displayName' | 'firstName' | 'lastName' | 'phoneNumber' |
   'street' | 'houseNumber' | 'postalCode' | 'city' | 'countryCode' | 'addressAddition';
 export const profileLabels: Record<ProfileField, string>;
+export type Household = { id: string; name: string; role: 'ADMIN' | 'MEMBER' };
+export type PrivateItemInput = { name: string; quantity: number; unit: string; privateNote?: string | null };
+export type PrivateItem = PrivateItemInput & { id: string; privateNote: string | null };
 export type AccountState = {
   profile: Record<ProfileField | 'email', string> | null;
   profileError: ProfileField | null; reloadProfile: boolean;
@@ -25,6 +28,10 @@ export function createAccount(options: {
 }): {
   subscribe(callback: () => void): () => void;
   snapshot(): AccountState;
+  getHousehold(): Promise<Household | null>;
+  householdCreation(name: string): () => Promise<Household>;
+  getPrivateItems(): Promise<PrivateItem[]>;
+  privateItemCreation(item: PrivateItemInput): () => Promise<PrivateItem>;
   dispose(): void;
   act(action: 'start' | 'submit' | 'logout' | 'register' | 'login' | 'verify' | 'resend' |
     'profile' | 'saveProfile' | 'cancelProfile' | 'removeAddress' | 'invalidate' |

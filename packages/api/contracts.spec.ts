@@ -96,6 +96,63 @@ test('der Erzeuger übernimmt keinen Fehlertext und ändert beim Bündeln keine 
 
 import { registrationIntent, businessFetch, isBackendReady } from './index.js';
 import { vi } from 'vitest';
+import { createAccount } from './account.js';
+
+test.each([false, true])('Haushalt und private Liste verwenden denselben Vertrag · Android %s', async android => {
+  const me = { id: crypto.randomUUID(), displayName: 'Alex' };
+  const household = api.paths['/api/v1/me/household'];
+  const items = api.paths['/api/v1/me/shopping-list/items'];
+  const item = { name: 'Kaffee', quantity: 0.5, unit: 'kg', privateNote: null };
+  const membership = { name: 'Zuhause', role: 'ADMIN', id: crypto.randomUUID() };
+  const saved = { ...item, id: crypto.randomUUID() };
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json(me))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockRejectedValueOnce(new Error('Verbindung unterbrochen'))
+    .mockResolvedValueOnce(Response.json(membership))
+    .mockResolvedValueOnce(Response.json(saved, { status: 201 }))
+    .mockResolvedValueOnce(Response.json(saved))
+    .mockResolvedValueOnce(Response.json([saved]));
+  const model = createAccount({ request, android, uuid: () => crypto.randomUUID(), storage: {
+    get: async key => key === 'sp-token' ? 'test' : null, remove: vi.fn(), set: vi.fn()
+  } });
+  try {
+    await model.act('start');
+    expect(await model.getHousehold()).toBeNull();
+    const create = model.householdCreation('Zuhause');
+    await expect(create()).rejects.toThrow();
+    const actual = await create();
+    expect(validator.validate(household.get.responses[200].content['application/json'].schema, actual)).toBe(true);
+    const add = model.privateItemCreation(item);
+    expect(await add()).toEqual(saved);
+    expect(await add()).toEqual(saved);
+    const list = await model.getPrivateItems();
+    expect(validator.validate(items.get.responses[200].content['application/json'].schema, list)).toBe(true);
+    const calls = request.mock.calls.slice(1);
+    expect(calls.map(([url]) => url)).toEqual([
+      ...Array(3).fill('/api/v1/me/household'), ...Array(3).fill('/api/v1/me/shopping-list/items')
+    ]);
+    expect(calls.map(([, options]) => options.method)).toEqual(['GET', 'POST', 'POST', 'POST', 'POST', 'GET']);
+    for (const [, options] of calls) {
+      expect(options.headers['X-Client']).toBe(android ? 'android' : 'web');
+      expect(options.headers.Authorization).toBe(android ? 'Bearer test' : undefined);
+      expect(options.credentials).toBe(android ? 'omit' : 'same-origin');
+    }
+    const keys = calls.map(([, options]) => options.headers['Idempotency-Key']);
+    expect(keys[1]).toBe(keys[2]);
+    expect(keys[3]).toBe(keys[4]);
+    expect(keys[1]).not.toBe(keys[3]);
+    for (const [index, operation] of [[1, household.post], [3, items.post]] as const) {
+      expect(validator.validate(operation.parameters[0].schema, keys[index])).toBe(true);
+      expect(validator.validate(operation.requestBody.content['application/json'].schema,
+        JSON.parse(calls[index][1].body))).toBe(true);
+    }
+    await model.act('invalidate');
+    await expect(create()).rejects.toThrow();
+    await expect(add()).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(7);
+  } finally { model.dispose(); }
+});
 
 test('IDEM-01 · Wiederholung einer Absicht behält den Schlüssel, neue Absicht wechselt ihn', async () => {
   const operation = api.paths['/api/v1/users'].post;

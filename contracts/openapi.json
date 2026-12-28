@@ -73,6 +73,167 @@
       "get": {"summary":"Eigenes Profil abrufen","parameters":[{"name":"X-Client","in":"header","required":false,"schema":{"type":"string","enum":["web","android"]},"description":"Web-Mutationen mit vertrauenswürdigem Origin. Android ohne Origin und Cookies."}],"security":[{"cookieSession":[]},{"androidToken":[]}],"responses":{"200":{"headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},"description":"Eigenes Profil","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Profile"},"example":{"displayName":"Alex","email":"alex@example.invalid","firstName":null,"lastName":null,"phoneNumber":null,"address":{"street":"Testweg","houseNumber":"12a","postalCode":"01067","city":"Dresden","countryCode":"DE","addressAddition":null}}}}},"400":{"description":"INVALID","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["INVALID"]}}}}}},"401":{"description":"Keine gültige Sitzung"},"403":{"description":"Ursprung oder Transport nicht erlaubt"},"503":{"description":"UNAVAILABLE","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["UNAVAILABLE"]}}}}}}}},
       "patch": {"summary":"Eigenes Profil ändern","description":"Ausgelassene Felder bleiben erhalten. null löscht optionale Angaben. Anschrift immer vollständig ersetzen oder löschen. Web mit X-Client: web und zugelassenem Origin.","parameters":[{"name":"X-Client","in":"header","required":false,"schema":{"type":"string","enum":["web","android"]},"description":"Web-Mutationen mit vertrauenswürdigem Origin. Android ohne Origin und Cookies."}],"security":[{"cookieSession":[]},{"androidToken":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ProfilePatch"},"example":{"phoneNumber":null,"address":{"street":"Testweg","houseNumber":"12a","postalCode":"01067","city":"Dresden","countryCode":"DE","addressAddition":null}}}}},"responses":{"200":{"headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},"description":"Eigenes Profil","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Profile"},"example":{"displayName":"Alex","email":"alex@example.invalid","firstName":null,"lastName":null,"phoneNumber":null,"address":{"street":"Testweg","houseNumber":"12a","postalCode":"01067","city":"Dresden","countryCode":"DE","addressAddition":null}}}}},"400":{"description":"INVALID","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["INVALID"]},"fields":{"type":"array","items":{"type":"string"}}}}}}},"401":{"description":"Keine gültige Sitzung"},"403":{"description":"Ursprung oder Transport nicht erlaubt"},"413":{"description":"TOO_LARGE","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["TOO_LARGE"]}}},"example":{"code":"TOO_LARGE"}}}},"415":{"description":"UNSUPPORTED","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["UNSUPPORTED"]}}},"example":{"code":"UNSUPPORTED"}}}},"503":{"description":"UNAVAILABLE","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["UNAVAILABLE"]}}}}}}}}
     },
+    "/api/v1/me/household/invitations": {
+      "parameters": [{"$ref":"#/components/parameters/SessionClient"}],
+      "get": {
+        "summary": "Offene Einladungen im eigenen Haushalt als Admin ansehen",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "responses": {
+          "200": {"description":"Offene Einladungen, ohne Link","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},"content":{"application/json":{"schema":{"type":"array","items":{"$ref":"#/components/schemas/Invitation"}}}}},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"description":"Keine Adminmitgliedschaft oder unzulässiger Sitzungstransport"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "summary": "Personalisierte Einladung für 24 Stunden erstellen",
+        "description": "Der relative Einladungspfad wird bei der Erstellung einmalig zurückgegeben. Eine Wiederholung mit demselben Schlüssel liefert die Metadaten der offenen Einladung. Ist der Pfad verloren, kann der Admin die Einladung widerrufen und einen neuen Link erstellen.",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "parameters": [{"$ref":"#/components/parameters/HouseholdKey"}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["email"],"properties":{"email":{"type":"string","format":"email","maxLength":254}}}}}},
+        "responses": {
+          "200": {"description":"Bereits erstellte offene Einladung","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Invitation"}}}},
+          "201": {"description":"Neue Einladung mit einmalig ausgegebenem Pfad","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["invitation","linkPath"],"properties":{"invitation":{"$ref":"#/components/schemas/Invitation"},"linkPath":{"type":"string","pattern":"^/invite#[A-Za-z0-9_-]{43}$"}}}}}},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"description":"Keine Adminmitgliedschaft oder unzulässiger Sitzungstransport"},
+          "409": {"description":"Abweichende Wiederholung oder bereits geschlossene Einladung","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["KEY_REUSED","INVITATION_CLOSED"]}}}}}},
+          "413": {"$ref":"#/components/responses/TooLarge"},
+          "415": {"$ref":"#/components/responses/UnsupportedFormat"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/me/household/invitations/{invitationId}": {
+      "parameters": [{"$ref":"#/components/parameters/SessionClient"},{"name":"invitationId","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Id"}}],
+      "delete": {
+        "summary": "Eine einzelne Einladung im eigenen Haushalt widerrufen",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "responses": {
+          "204": {"description":"Widerrufen","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}}},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"description":"Keine Adminmitgliedschaft oder unzulässiger Sitzungstransport"},
+          "404": {"description":"Keine solche Einladung im eigenen Haushalt"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/me/household": {
+      "parameters": [{"$ref":"#/components/parameters/SessionClient"}],
+      "get": {
+        "summary": "Eigenen Haushaltszustand abrufen",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "responses": {
+          "200": {"$ref":"#/components/responses/HouseholdState"},
+          "204": {"description":"Noch kein Haushalt","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}}},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"$ref":"#/components/responses/ForbiddenTransport"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "summary": "Haushalt und Adminmitgliedschaft gemeinsam anlegen",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "parameters": [{"$ref":"#/components/parameters/HouseholdKey"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json":{"schema":{"$ref":"#/components/schemas/HouseholdCreation"},"example":{"name":"Zuhause"}}}
+        },
+        "responses": {
+          "200": {"$ref":"#/components/responses/HouseholdState"},
+          "201": {
+            "description": "Haushalt gegründet",
+            "headers": {"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/Household"},
+                "example": {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Zuhause","role":"ADMIN"}
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"$ref":"#/components/responses/ForbiddenTransport"},
+          "409": {
+            "description": "Bestehende Mitgliedschaft oder abweichende Wiederholung",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code"],
+                  "properties": {"code":{"enum":["ALREADY_IN_HOUSEHOLD","KEY_REUSED"]}}
+                },
+                "example": {"code":"ALREADY_IN_HOUSEHOLD"}
+              }
+            }
+          },
+          "413": {"$ref":"#/components/responses/TooLarge"},
+          "415": {"$ref":"#/components/responses/UnsupportedFormat"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/me/shopping-list/items": {
+      "parameters": [{"$ref":"#/components/parameters/SessionClient"}],
+      "get": {
+        "summary": "Eigene private Einträge laden",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "responses": {
+          "200": {
+            "description": "Alle privaten Einträge des angemeldeten Kontos",
+            "headers": {"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},
+            "content": {
+              "application/json": {
+                "schema": {"type":"array","items":{"$ref":"#/components/schemas/PrivateItem"}},
+                "example": [{"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Kaffee","quantity":0.5,"unit":"kg","privateNote":null}]
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"$ref":"#/components/responses/ForbiddenTransport"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "summary": "Privaten Eintrag anlegen",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "parameters": [{"name":"Idempotency-Key","in":"header","schema":{"$ref":"#/components/schemas/Id"},"description":"Je Absicht und Konto eine UUIDv4. Bei Wiederholung mit denselben Werten denselben Eintrag zurückgeben."}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref":"#/components/schemas/PrivateItemCreation"},
+              "example": {"name":"Kaffee","quantity":0.5,"unit":"kg","privateNote":null}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description":"Identischer privater Eintrag erneut bestätigt","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PrivateItem"}}}},
+          "409": {"description":"Geänderte Eingaben zu einer bereits verwendeten Absicht","content":{"application/json":{"schema":{"type":"object","required":["code"],"additionalProperties":false,"properties":{"code":{"const":"KEY_REUSED"}}}}}},
+          "201": {
+            "description": "Privater Eintrag angelegt",
+            "headers": {"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},
+            "content": {
+              "application/json": {
+                "schema": {"$ref":"#/components/schemas/PrivateItem"},
+                "example": {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Kaffee","quantity":0.5,"unit":"kg","privateNote":null}
+              }
+            }
+          },
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"$ref":"#/components/responses/ForbiddenTransport"},
+          "413": {"$ref":"#/components/responses/TooLarge"},
+          "415": {"$ref":"#/components/responses/UnsupportedFormat"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/telemetry/logs": {
       "post": {
         "summary": "Anonyme Client-Ereignisse",
@@ -102,7 +263,115 @@
   "components":{"headers":{"SessionRemaining":{"description":"Verbleibende Sitzungsdauer in Millisekunden bis zur früheren Frist aus Inaktivität und absolutem Ablauf.","required":true,"schema":{"type":"integer","minimum":0}}},"securitySchemes":{
     "cookieSession":{"type":"apiKey","in":"cookie","name":"sp_session"},
     "androidToken":{"type":"http","scheme":"bearer"}
-  },"schemas":{
+  },
+  "parameters": {
+    "SessionClient": {
+      "name": "X-Client",
+      "in": "header",
+      "schema": {"enum":["web","android"]},
+      "description": "PC verwendet ein Sitzungscookie, beim Schreiben zusätzlich web und einen zugelassenen Origin. Android verwendet ein Bearer-Token ohne Origin oder Cookies."
+    },
+    "HouseholdKey": {"name":"Idempotency-Key","in":"header","required":true,"schema":{"$ref":"#/components/schemas/Id"}}
+  },
+  "responses": {
+    "InvalidRequest": {
+      "description": "Ungültige Eingabe",
+      "content": {
+        "application/json": {
+          "schema": {"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["INVALID"]}}},
+          "example": {"code":"INVALID"}
+        }
+      }
+    },
+    "NoSession": {"description":"Keine gültige Sitzung"},
+    "ForbiddenTransport": {"description":"Ursprung oder Sitzungstransport unzulässig"},
+    "TooLarge": {
+      "description": "Mehr als 65.536 Bytes",
+      "content": {
+        "application/json": {
+          "schema": {"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["TOO_LARGE"]}}},
+          "example": {"code":"TOO_LARGE"}
+        }
+      }
+    },
+    "UnsupportedFormat": {
+      "description": "Ungeeignetes Format",
+      "content": {
+        "application/json": {
+          "schema": {"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["UNSUPPORTED"]}}},
+          "example": {"code":"UNSUPPORTED"}
+        }
+      }
+    },
+    "Unavailable": {
+      "description": "Dienst nicht verfügbar",
+      "content": {
+        "application/json": {
+          "schema": {"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["UNAVAILABLE"]}}},
+          "example": {"code":"UNAVAILABLE"}
+        }
+      }
+    },
+    "HouseholdState": {
+      "description": "Eigene Mitgliedschaft",
+      "headers": {"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},
+      "content": {
+        "application/json": {
+          "schema": {"$ref":"#/components/schemas/Household"},
+          "example": {"id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","name":"Zuhause","role":"ADMIN"}
+        }
+      }
+    }
+  },
+  "schemas":{
+    "Invitation": {
+      "type":"object","additionalProperties":false,"required":["id","email","createdAt","expiresAt"],
+      "properties":{"id":{"$ref":"#/components/schemas/Id"},"email":{"type":"string","format":"email"},"createdAt":{"type":"string","format":"date-time"},"expiresAt":{"type":"string","format":"date-time"}}
+    },
+    "HouseholdName": {"type":"string","minLength":1,"maxLength":120,"pattern":"^(?=.*\\S)[^\\u0000-\\u001f\\u007f-\\u009f]+$"},
+    "HouseholdCreation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {"name":{"$ref":"#/components/schemas/HouseholdName"}}
+    },
+    "Household": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","name","role"],
+      "properties": {
+        "id": {"$ref":"#/components/schemas/Id"},
+        "name": {"$ref":"#/components/schemas/HouseholdName"},
+        "role": {"enum":["ADMIN","MEMBER"]}
+      }
+    },
+    "ItemName": {"type":"string","minLength":1,"maxLength":120,"pattern":"^(?=[\\s\\S]*\\S)[^\\u0000]+$"},
+    "ItemUnit": {"type":"string","minLength":1,"maxLength":32,"pattern":"^(?=[\\s\\S]*\\S)[^\\u0000]+$"},
+    "ItemQuantity": {"type":"number","minimum":0.001,"maximum":999999999.999,"multipleOf":0.001},
+    "PrivateNote": {"type":["string","null"],"maxLength":1000,"pattern":"^[^\\u0000]*$"},
+    "PrivateItemCreation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name","quantity","unit"],
+      "properties": {
+        "name": {"$ref":"#/components/schemas/ItemName"},
+        "quantity": {"$ref":"#/components/schemas/ItemQuantity"},
+        "unit": {"$ref":"#/components/schemas/ItemUnit"},
+        "privateNote": {"$ref":"#/components/schemas/PrivateNote"}
+      }
+    },
+    "PrivateItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","name","quantity","unit","privateNote"],
+      "properties": {
+        "id": {"$ref":"#/components/schemas/Id"},
+        "name": {"$ref":"#/components/schemas/ItemName"},
+        "quantity": {"$ref":"#/components/schemas/ItemQuantity"},
+        "unit": {"$ref":"#/components/schemas/ItemUnit"},
+        "privateNote": {"$ref":"#/components/schemas/PrivateNote"}
+      }
+    },
     "ProfileAddress": {"type":"object","additionalProperties":false,"required":["street","houseNumber","postalCode","city","countryCode"],"properties":{"street":{"type":"string","pattern":"\\S"},"houseNumber":{"type":"string","pattern":"\\S"},"postalCode":{"type":"string","pattern":"\\S"},"city":{"type":"string","pattern":"\\S"},"countryCode":{"type":"string","pattern":"^[A-Z]{2}$","description":"ISO 3166-1 alpha-2"},"addressAddition":{"type":["string","null"]}}},
     "ProfilePatch": {"type":"object","additionalProperties":false,"required":[],"properties":{"displayName":{"type":"string","pattern":"\\S"},"firstName":{"type":["string","null"]},"lastName":{"type":["string","null"]},"phoneNumber":{"type":["string","null"],"pattern":"^\\+[1-9][0-9]{1,14}$"},"address":{"anyOf":[{"$ref":"#/components/schemas/ProfileAddress"},{"type":"null"}]}}},
     "Profile": {"type":"object","additionalProperties":false,"required":["displayName","firstName","lastName","phoneNumber","address","email"],"properties":{"displayName":{"type":"string","pattern":"\\S"},"firstName":{"type":["string","null"]},"lastName":{"type":["string","null"]},"phoneNumber":{"type":["string","null"],"pattern":"^\\+[1-9][0-9]{1,14}$"},"address":{"anyOf":[{"$ref":"#/components/schemas/ProfileAddress"},{"type":"null"}]},"email":{"type":"string","readOnly":true}}},

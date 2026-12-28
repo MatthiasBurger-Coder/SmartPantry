@@ -42,7 +42,7 @@ test('HOME-02 · vier Kacheln über zwei gleich breiten Vorschauen', async ({ pa
   expect((await new AxeBuilder({ page }).analyze()).violations.map(item => item.id)).toEqual([]);
 });
 
-test('HOME-03/04 · elf Einstiege, acht Rückmeldungen und vier lokale Auswahlen', async ({ page }) => {
+test('HOME-03/04 · Demoeinstiege zeigen Hinweise und die vier Auswahlen bleiben lokal', async ({ page }) => {
   const effects = [];
   page.on('request', request => effects.push(request.resourceType()));
   page.on('filechooser', () => effects.push('Dateiauswahl'));
@@ -66,14 +66,12 @@ test('HOME-03/04 · elf Einstiege, acht Rückmeldungen und vier lokale Auswahlen
     await expect(dialog).toHaveCount(0);
     await expect(trigger).toBeFocused();
   }
-  for (const title of ['Einkaufsliste', 'Kassenbons', 'Gemeinschaften', 'Einstellungen']) {
+  for (const title of ['Kassenbons', 'Einstellungen']) {
     await check(button(title), title);
     await check(page.locator('.demo-cards button').filter({ hasText: title }), title);
   }
-  await check(button('Zur Einkaufsliste'), 'Einkaufsliste');
-  await check(button('10 weitere Artikel auf der Liste'), 'Einkaufsliste');
   await check(button('Alle Kassenbons'), 'Kassenbons');
-  await button('Einkaufsliste').click();
+  await button('Kassenbons').click();
   await button('Übersicht').click();
   await expect(dialog).toHaveCount(0);
 
@@ -88,7 +86,7 @@ test('HOME-03/04 · elf Einstiege, acht Rückmeldungen und vier lokale Auswahlen
     await box.uncheck();
   }
   await boxes.first().check();
-  for (const title of ['Bon hochladen', 'Artikel hinzufügen', 'Benachrichtigungen']) await check(button(title), title);
+  for (const title of ['Bon hochladen', 'Benachrichtigungen']) await check(button(title), title);
   for (const store of ['REWE', 'ALDI Süd', 'EDEKA', 'Lidl']) {
     await check(page.locator('.demo-receipt').filter({ hasText: store }), store);
   }
@@ -107,4 +105,32 @@ test('HOME-03/04 · elf Einstiege, acht Rückmeldungen und vier lokale Auswahlen
   await expect(boxes).toHaveCount(4);
   await expect(page.locator(':checked')).toHaveCount(0);
   expect(await cards.innerText()).toBe(totals);
+});
+
+test('HH-01/04 · die Übersicht öffnet die Haushalts- und Privatlistenwege per Tastatur', async ({ page }) => {
+  await page.route('**/api/v1/me/household', route => route.fulfill({ status: 204 }));
+  await page.route('**/api/v1/me/shopping-list/items', route => route.fulfill({ json: [] }));
+  const button = name => page.getByRole('button', { name, exact: true });
+  const card = name => page.locator('.demo-cards button').filter({ hasText: name });
+  for (const trigger of [button('Gemeinschaften'), card('Gemeinschaften')]) {
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Haushalt', exact: true })).toBeFocused();
+    await button('Haushalt gründen').click();
+    await expect(page.getByLabel('Haushaltsname')).toBeFocused();
+    expect((await new AxeBuilder({ page }).analyze()).violations.map(item => item.id)).toEqual([]);
+    await button('Abbrechen').click();
+    await button('Übersicht').click();
+  }
+  for (const trigger of [button('Einkaufsliste'), card('Einkaufsliste'), button('Zur Einkaufsliste'),
+    button('10 weitere Artikel auf der Liste')]) {
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Meine Einkaufsliste' })).toBeFocused();
+    await expect(page.getByText('Deine persönliche Einkaufsliste ist leer.')).toBeVisible();
+    await button('Übersicht').click();
+  }
+  await button('Artikel hinzufügen').click();
+  await expect(page.getByLabel('Artikelname')).toBeFocused();
+  expect((await new AxeBuilder({ page }).analyze()).violations.map(item => item.id)).toEqual([]);
 });

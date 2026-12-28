@@ -71,9 +71,9 @@ export function createAccount({ request, storage, uuid, android = false }) {
       return { status: response.status, data, wait, lifetime: Number.isSafeInteger(lifetime) ? lifetime : 0 };
     } finally { clearTimeout(timeout); }
   }
-  async function session(method, body, path = 'session', current = revision) {
-    const headers = { 'X-Client': android ? 'android' : 'web' };
-    if (android && method !== 'POST') {
+  async function session(method, body, path = 'session', current = revision, extraHeaders = {}) {
+    const headers = { ...extraHeaders, 'X-Client': android ? 'android' : 'web' };
+    if (android && !(path === 'session' && method === 'POST')) {
       const token = await storage.get(credential);
       if (!token || current !== revision) return { status: 401 };
       headers.Authorization = 'Bearer ' + token;
@@ -82,6 +82,39 @@ export function createAccount({ request, storage, uuid, android = false }) {
     const sent = Date.now();
     const result = await send(path, method, body, headers);
     return { ...result, until: sent + result.lifetime };
+  }
+  const householdPath = 'me/household';
+  const itemsPath = 'me/shopping-list/items';
+  function requireActive(current) {
+    if (deadline !== undefined && Date.now() >= deadline) expire();
+    if (!owner || background || state.screen !== 'account' || current !== revision)
+      throw new Error('Bitte die aktuelle Sitzung prüfen.');
+  }
+  async function resource(path, method, current, body, headers = {}) {
+    requireActive(current);
+    let result;
+    try {
+      result = await session(method, body, path, current, { ...headers, 'X-Correlation-ID': uuid() });
+    } catch {
+      throw new Error(method === 'POST'
+        ? 'Speichern wurde nicht bestätigt. Bitte erneut laden oder unverändert wiederholen.'
+        : 'Daten konnten nicht geladen werden. Bitte prüfe die Verbindung.');
+    }
+    requireActive(current);
+    if (result.status === 401) {
+      expire();
+      throw new Error('Sitzung abgelaufen. Bitte erneut anmelden.');
+    }
+    if (result.status === 409) {
+      if (result.data.code === 'ALREADY_IN_HOUSEHOLD') throw new Error('Du gehörst bereits zu einem Haushalt.');
+      throw new Error('Der Vorgang wurde bereits mit anderen Angaben begonnen.');
+    }
+    if (result.status === 400) throw new Error('Bitte prüfe die Eingaben.');
+    const emptyHousehold = path === householdPath && method === 'GET' && result.status === 204;
+    if (!(emptyHousehold || result.status === 200 || (method === 'POST' && result.status === 201)))
+      throw new Error('Anfrage fehlgeschlagen. Bitte erneut laden.');
+    if (!arm(result.until)) throw new Error('Sitzung abgelaufen.');
+    return emptyHousehold ? null : result.data;
   }
   async function logout() {
     navigate('pending', 'Abmeldung noch nicht bestätigt. Verbindung prüfen.');
@@ -246,6 +279,19 @@ export function createAccount({ request, storage, uuid, android = false }) {
   return {
     subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback); },
     snapshot: () => state, act,
+    getHousehold: () => resource(householdPath, 'GET', revision),
+    householdCreation(name) {
+      const current = revision;
+      const key = uuid();
+      return () => resource(householdPath, 'POST', current, { name }, { 'Idempotency-Key': key });
+    },
+    getPrivateItems: () => resource(itemsPath, 'GET', revision),
+    privateItemCreation(input) {
+      const current = revision;
+      const key = uuid();
+      const item = { ...input };
+      return () => resource(itemsPath, 'POST', current, item, { 'Idempotency-Key': key });
+    },
     dispose() {
       revision++;
       clearTimeout(timer);
