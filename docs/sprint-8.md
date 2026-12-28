@@ -61,6 +61,25 @@ die native Fokus- und TalkBack-Prüfung sowie die Zwei-Geräte-Abnahme. Die
 vorhandenen Emulatoren dienen früheren Sprints. Der Offline-Einkauf, der Beitritt
 über einen Link und das Teilen von Bedarfen sind weitere offene Teile des Epics.
 
+## Teilnachweis für #84 A3 und A4
+
+Zwei synthetische Konten übermitteln zuvor vorbereitete Einkäufe erneut.
+MockMvc verwendet dabei dieselbe Sitzung wie vor der fachlichen Änderung.
+
+| Fall | Beobachtetes Ergebnis auf PostgreSQL 18 |
+| --- | --- |
+| Lisa wird entfernt und sendet danach einen Haken, eine eigene Mengenkorrektur und einen Abschluss. | Alle drei Anfragen erhalten 404. Lisas leerer Korb bleibt abgebrochen, ihre Mitgliedschaft bleibt beendet. Ihr privater Eintrag und der gemeinsame Anteil des Admins behalten jeweils zwei Gläser. |
+| Alex löst den Haushalt auf und sendet diese drei Änderungen für seinen früheren Korb. | Alle drei Anfragen erhalten 404. Haushalt und Körbe bleiben gelöscht. Alex findet den ursprünglichen Anteil mit zwei Gläsern privat wieder. |
+| Alex übermittelt den Haken für ein Glas zweimal. Lisa versucht, dasselbe Glas ihrem Korb zuzuordnen. | Alex erhält beim zweiten Versuch `ALREADY_MARKED` mit unveränderter Version und Menge. Lisa erhält 409 mit `QUANTITY_UNAVAILABLE`. |
+| Alex bestätigt ein halbes Glas. Anschließend kommen eine alte Abwahl, eine abweichende Bestätigung und die identische Abschlussbestätigung an. | Die ersten beiden Änderungen erhalten 409. Die Wiederholung liefert das bestehende Archiv, ein halbes Glas bleibt offen. |
+
+Gradle `checkPush` bestand mit 89 JUnit-Fällen. Auf PostgreSQL 18 bestanden
+`postgresTest` und `testcontainersTest` mit je 66 Fällen. Die beiden neuen Prüfungen liegen in
+`PrivateShoppingListCases`. Der Wiederanlauf eines Android-Geräts mit lokal
+gespeicherten Änderungen gehört zu #85 und #89. Für #84 A1/A2 stehen
+die Toleranz für abweichende Uhren, Gleichstände und die Rückmeldung bei
+unplausibler Gerätezeit zur Entscheidung aus.
+
 ## Nachweis für #76 und #78
 
 Stand der Implementierung auf `iteration-8`: PC `ec3127e`, gemeinsame und

@@ -16,7 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = JdbcShoppingTrips.Problem.class)
 public class JdbcShoppingTrips {
     public record Line(UUID itemId, String name, String unit, BigDecimal quantity, String ownerName) {}
-    public record Trip(UUID id, String shopperName, boolean mine, String status, long version, List<Line> items) {}
+    public record Trip(UUID id, String shopperName, boolean mine, String status, long version, List<Line> items,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String notice) {}
     public record Start(boolean created, Trip trip) {}
     public static final class Problem extends RuntimeException {
         public Problem(String code) { super(code); }
@@ -43,7 +44,7 @@ public class JdbcShoppingTrips {
                 var trip = trips.get(id);
                 if (trip == null) {
                     trip = new Trip(id, rows.getString("display_name"), actor.equals(rows.getObject("shopper_id", UUID.class)),
-                            rows.getString("status"), rows.getLong("version"), new ArrayList<>());
+                            rows.getString("status"), rows.getLong("version"), new ArrayList<>(), null);
                     trips.put(id, trip);
                 }
                 var item = rows.getObject("item_id", UUID.class);
@@ -108,7 +109,10 @@ public class JdbcShoppingTrips {
         var demand = lock(household, item);
         var current = trip.items.stream().filter(line -> line.itemId.equals(item)).map(Line::quantity)
                 .findFirst().orElse(BigDecimal.ZERO);
-        if (current.compareTo(value) == 0) return trip;
+        if (current.compareTo(value) == 0) {
+            if (value.signum() == 0) return trip;
+            return new Trip(trip.id, trip.shopperName, trip.mine, trip.status, trip.version, trip.items, "ALREADY_MARKED");
+        }
         if (expectedVersion != null && expectedVersion != trip.version) throw new Problem("TRIP_CHANGED");
         BigDecimal taken = db.queryForObject("""
                 SELECT COALESCE(SUM(i.quantity),0) FROM shopping_trip_item i JOIN shopping_trip t ON t.id=i.trip_id

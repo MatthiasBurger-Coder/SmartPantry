@@ -362,6 +362,65 @@ abstract class PrivateShoppingListCases {
         assertEquals(2, groups.at("/0/shares").size());
     }
 
+    @Test void delayedReservationsAfterRemovalOrDissolutionNeverReopenMembershipsOrTrips() throws Exception {
+        var s = shoppers();
+        String item = item(s, s.lisa, "Glas", 2);
+        String trip = trip(s, s.lisa);
+        String details = "/api/v1/me/household/details";
+        String membership = JsonInput.JSON.readTree(call(s.mvc, s.lisa, get(details), 200).getContentAsByteArray())
+                .required("membershipId").asString();
+        call(s.mvc, s.alex, delete("/api/v1/me/household/members/{membership}", membership), 204);
+        call(s.mvc, s.lisa, mark(s, trip, item, "1"), 404);
+        call(s.mvc, s.lisa, put(OWN_QUANTITY, s.house, item).content("{\"quantity\":7}"), 404);
+        call(s.mvc, s.lisa, post(FINISH, s.house, trip).content(confirm(0, item, "1")), 404);
+        call(s.mvc, s.lisa, get(details), 403);
+        assertEquals("CANCELLED", db.queryForObject("SELECT status FROM shopping_trip WHERE id=?", String.class, UUID.fromString(trip)));
+        var remaining = JsonInput.JSON.readTree(call(s.mvc, s.alex, get(POSITIONS, s.house), 200).getContentAsByteArray());
+        assertEquals(2, remaining.at("/0/quantity").asInt());
+        var copied = JsonInput.JSON.readTree(call(s.mvc, s.lisa, get(ITEMS), 200).getContentAsByteArray());
+        assertEquals(1, copied.size());
+        assertEquals(2, copied.at("/0/quantity").asInt());
+
+        String adminTrip = trip(s, s.alex);
+        String dissolve = "/api/v1/me/household/dissolution";
+        var preview = JsonInput.JSON.readTree(call(s.mvc, s.alex, get(dissolve), 200).getContentAsByteArray());
+        var decision = JsonInput.JSON.createObjectNode().put("id", s.house)
+                .put("version", preview.required("version").asString()).put("confirm", true);
+        call(s.mvc, s.alex, post(dissolve).content(decision.toString()), 204);
+        call(s.mvc, s.alex, mark(s, adminTrip, item, "2"), 404);
+        call(s.mvc, s.alex, put(OWN_QUANTITY, s.house, item).content("{\"quantity\":8}"), 404);
+        call(s.mvc, s.alex, post(FINISH, s.house, adminTrip).content(confirm(0, item, "2")), 404);
+        call(s.mvc, s.alex, get(details), 403);
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM household WHERE id=?", Integer.class, UUID.fromString(s.house)));
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM shopping_trip WHERE household_id=?", Integer.class, UUID.fromString(s.house)));
+        var personal = JsonInput.JSON.readTree(call(s.mvc, s.alex, get(ITEMS), 200).getContentAsByteArray());
+        assertEquals(item, personal.at("/0/id").asString());
+        assertEquals(2, personal.at("/0/quantity").asInt());
+    }
+
+    @Test void duplicateMarksCarryANoticeAndClosedTripsRejectDelayedChanges() throws Exception {
+        var s = shoppers();
+        String item = item(s, s.alex, "Glas", 1), a = trip(s, s.alex), b = trip(s, s.lisa);
+        var mark = call(s.mvc, s.alex, mark(s, a, item, "1"), 200);
+        assertFalse(JsonInput.JSON.readTree(mark.getContentAsByteArray()).has("notice"));
+        var retry = call(s.mvc, s.alex, put(MARK, s.house, a, item).content("{\"quantity\":1,\"version\":0}"), 200);
+        OpenApiResponse.assertMatches(MARK, "put", retry);
+        var alreadyMarked = JsonInput.JSON.readTree(retry.getContentAsByteArray());
+        assertEquals("ALREADY_MARKED", alreadyMarked.required("notice").asString());
+        assertEquals(1, alreadyMarked.required("version").asInt());
+        assertEquals(1, alreadyMarked.at("/items/0/quantity").asInt());
+        var unavailable = call(s.mvc, s.lisa, mark(s, b, item, "1"), 409);
+        assertEquals("QUANTITY_UNAVAILABLE", JsonInput.JSON.readTree(unavailable.getContentAsByteArray()).required("code").asString());
+        String confirmed = confirm(1, item, "0.5");
+        var receipt = call(s.mvc, s.alex, post(FINISH, s.house, a).content(confirmed), 200);
+        var late = call(s.mvc, s.alex, mark(s, a, item, "0"), 409);
+        assertEquals("TRIP_CLOSED", JsonInput.JSON.readTree(late.getContentAsByteArray()).required("code").asString());
+        call(s.mvc, s.alex, post(FINISH, s.house, a).content(confirm(1, item, "1")), 409);
+        assertEquals(receipt.getContentAsString(), call(s.mvc, s.alex, post(FINISH, s.house, a).content(confirmed), 200).getContentAsString());
+        assertEquals(0.5, JsonInput.JSON.readTree(call(s.mvc, s.alex, get(POSITIONS, s.house), 200)
+                .getContentAsByteArray()).at("/0/quantity").asDouble());
+    }
+
     @Test void shoppingWithoutAHouseholdKeepsItemsAndNotesPrivate() throws Exception {
         var mvc = MockMvcBuilders.webAppContextSetup(context).build();
         String alex = login(mvc, "list-alex"), lisa = login(mvc, "list-lisa");
