@@ -9,7 +9,7 @@ eingetragene Planzeitraum ist der 2. bis 15. April 2027.
 Beim Abgleich am 28. Dezember standen #72, #76, #77, #78, #80, #81,
 #86 und #87 auf **Done**. Die Umsetzung liegt auf dem lokalen Zweig
 `iteration-8`. Für #79, #82, #83 und #84 stehen Produktentscheidungen aus.
-#85, #88 und #89 benötigen noch die vollständige Offlineprüfung.
+Der nachfolgende Gerätebericht ergänzt die Onlineabnahme von #85, #88 und #89 um Flugmodus, Kaltstart und Wiederverbindung.
 
 Das Sprintziel ist ein gemeinsamer Einkauf von Alex und Lisa. Beide teilen
 ausgewählte Bedarfe, kaufen getrennt ein und sehen nach einem Offline-Einkauf
@@ -183,25 +183,133 @@ nutzten denselben Testserver mit PostgreSQL 18.
    gelesen. Lisas Abschluss enthielt genau ein Glas, Alex' Abschluss genau
    ein Brot. Beide Konten hatten keinen offenen Korb mehr.
 
-Für die Offlineabnahme fehlen Flugmodus, App-Neustart und Wiederverbindung
-zwischen dem lokalen Abhaken und der serverseitigen Bestätigung.
+### Android mit Flugmodus und Kaltstart · #85, #88 und #89
+
+Auf einem Android-13-Emulator (API 33, x86_64, 720 × 1280) öffnete QA Lisa
+ihren zuvor online begonnenen Einkauf. Im Flugmodus wurde zusätzlich die
+API-Weiterleitung des Testgeräts entfernt. Sie wählte zwischen den beiden
+namentlichen Empfängern von „Oliven“ den Anteil von QA Alex, hakte zwei
+Gläser ab und korrigierte die Menge auf eins. Die App zeigte ein Glas
+im eigenen Korb, ein offenes Glas und genau eine ausstehende Änderung.
+Der Server führte zu diesem Zeitpunkt null Gläser im Korb. Parallel
+bestätigte QA Alex in Chromium ein Brot. [Offlinekorb mit Empfängern und Restmenge](../e2e/android/iteration-8-offline-glas.png).
+
+Nach Prozessstopp und Kaltstart im Flugmodus zeigte die Anmeldeseite
+den allgemeinen Hinweis auf wartende Änderungen. Namen, Haushalt,
+Artikel und Mengen waren verborgen. Die Wartemeldung setzt eine lokal
+zuordenbare, zeitlich noch gültige Sitzung voraus. Nach Wiederherstellung
+der Weiterleitung und Ausschalten des Flugmodus prüfte die App die Sitzung
+und Mitgliedschaft erneut. Ohne erneutes Speichern stand exakt ein Glas
+im Serverkorb. Nach Lisas Abschluss enthielten die zwei kontogebundenen
+Archive jeweils nur das Glas bzw. das Brot. [Anmeldeseite nach echtem Offline-Kaltstart](../e2e/android/iteration-8-offline-kaltstart.png).
+
+Die mobile Warteschlange aus `95720eb` speichert den letzten bestätigten
+Einkauf mit absoluten Zielmengen im App-Speicher. Konto, Haushalt,
+Mitgliedschaft und Einkauf begrenzen jeden Abgleich. Bei bereits
+erreichter Zielmenge entfällt der Schreibzugriff. Bei abweichendem Stand
+bleibt die Änderung zur Prüfung sichtbar. Backup und Gerätetransfer
+schließen das Verzeichnis der Einkaufsdaten aus. Die beim Expo-Prebuild
+erzeugten XML-Regeln wurden geprüft. Ein physischer Datentransfer war
+kein Teil dieses Gerätelaufs.
+
+Die installierte lokale Test-APK verwendete den nativen x86_64-Releasebau
+mit dieser Backup-Konfiguration und ein unter Windows mit
+`expo export --platform android` erzeugtes Hermes-Bundle. Android
+Build Tools 35 richteten und signierten die Test-APK mit dem
+Projekt-Testschlüssel. Der erste Lauf verwendete SHA-256
+`a33f4c65356fe55ba3987150fd13c366d5a2dc2db7c2a38cc6b2e4bc798d61f1`.
+Die Windows-Testdienste umfassten Java 25, PostgreSQL 18.6, Mailpit und
+Chromium. Der zuvor verwendete WSL-Testdienst war während dieses Laufs
+nicht erreichbar.
+
+Im zweiten Haushalt wurden zwei persönliche Anteile zu je einem Glas
+ausdrücklich zu einer Position zusammengefasst. Android zeigte beide
+Empfänger einzeln. Im Flugmodus hakte QA Lisa das Glas für QA Alex ab.
+Die gemeinsame Restmenge fiel von zwei auf eins. Nach gleichzeitigem
+Brotabschluss in Chromium, Prozessneustart und Wiederverbindung blieb der
+Abgleichabschluss beim erneuten Öffnen sichtbar. Abbrechen in der
+Abschlussprüfung ließ das abgehakte Glas im Serverkorb. Nach „Fertig“
+bestätigten die beiden Archivabfragen getrennt genau das Glas und das Brot.
+Ein Glas für QA Lisa blieb auf der Liste. Für diese Prüfung lief der
+Stand `856a9fa` mit der Test-APK
+`bbb589f7418eb8d04b6d442371eba4d5fa4746cf5a11611d87d401071f552b73`.
+[Gruppierte Anteile im Flugmodus](../e2e/android/iteration-8-offline-gruppe.png)
+und [bestätigter Abgleich nach Neustart](../e2e/android/iteration-8-abgleich.png).
+
+TalkBack 16.2 fokussierte die beiden Empfängerknöpfe und übergab „Oliven
+für QA Alex auswählen, Button“, „Oliven für QA Lisa auswählen, Button“,
+„Oliven · gemeinsam noch offen: 1 Glas“, „Offline · Änderungen bleiben
+auf diesem Gerät.“ und „Abgleich abgeschlossen.“ an die Sprachsynthese.
+Die Prüfung erfasste den TalkBack-Fokus und die tatsächlich übergebenen
+Texte, die Aussprache wurde nicht bewertet.
+
+Für den Ausschluss öffnete QA Lisa danach einen neuen leeren Einkauf.
+Sie hakte im Flugmodus ihren verbleibenden Anteil ab. Vor Wiederverbindung
+entfernte der Admin sie aus dem Haushalt. Android meldete das Ende der
+Mitgliedschaft und entfernte Namen, Liste und Korb aus der Ansicht.
+Die Abfrage als Admin bestätigte null übernommene Gläser im neuen Einkauf.
+[Geräteansicht nach Entzug](../e2e/android/iteration-8-offline-ausschluss.png).
+
+Die Android-Jest-Fälle simulieren zusätzlich die verlorene Schreibantwort,
+die wiederholte Übertragung zweier Anteile, eine verworfene Korrektur,
+einen abweichenden Serverstand, den Wiedereintritt ins gleiche Haus mit
+neuer Mitgliedschaft sowie einen lokalen Sitzungseintrag für ein anderes
+Konto. Bei der Übertragung wird die tatsächliche Identität der Mitgliedschaft
+geprüft. Der Profilentwurf und der Warenkorb bleiben beim unbestätigten
+Kaltstart verborgen. Das Anlegen neuer Bedarfe, der Start eines Einkaufs und
+der Abschluss benötigen eine Verbindung. Für abweichende Änderungen fehlt
+die Zeitentscheidung aus #84. Der Client hält diese Änderungen sichtbar
+zurück, bis der Benutzer den Stand prüft.
+
+Für #88 A1 erstellte der Admin auf Android eine personalisierte
+Einladung, öffnete den Systemdialog zum Teilen und brach ihn ab.
+Das eingeladene Konto öffnete den Link vor der Registrierung. Es
+registrierte sich in der App, bestätigte den Code aus Mailpit und
+meldete sich an. Android kehrte zur Einladung zurück. Nach „Ablehnen“
+zeigten App und Kontoabfrage, dass kein Haushalt zugeordnet war. Der
+frühere Beitrittslauf prüft die Annahme. Der Rollenprüffall im Backend
+und die Android-Komponententests sichern die Beschränkung der
+Einladungsverwaltung auf Admins ab.
+
+Für #85 A3 und #88 A3 hakte der Admin im Flugmodus Kakao in einem
+frischen Einkauf ab. Die App zeigte eine ausstehende Änderung. Nach
+Abmeldung, Wiederverbindung und tatsächlichem Wechsel zum neuen Konto
+blieb der frühere Serverkorb leer. Geprüft wurde der Ausgang der
+Abmeldung. Eine dauerhaft ausstehende Abmeldung wurde hierbei nicht
+beobachtet. Android-Zurück verwarf außerdem den ungespeicherten
+Vornamen im Profil, die Kontoabfrage bestätigte den unveränderten Wert.
+Der separate Einstiegstest auf `a734380` setzt gleichzeitig eine
+Serveradresse und den Demomodus. Beide Demoantworten wurden ohne
+Netzanfrage angezeigt, die Kontooberfläche blieb geschlossen.
+
+Für den Gerätefall dienten `adb shell cmd connectivity airplane-mode enable`,
+`adb reverse --remove tcp:<API-Port>` und
+`adb shell am force-stop de.smartpantry.mobile`. Danach wurde die
+MainActivity neu gestartet. Vor dem Abschalten des Flugmodus wurde die
+API-Weiterleitung wieder eingerichtet. `npm run test:android` bestand mit
+68 Fällen in zwölf Suiten, die Android-Typprüfung mit
+`npm run typecheck:android` ebenfalls. Für die gemeinsamen Pakete
+bestanden unter `npm run test:shared` 119 Fälle. Die
+26 Node-Fälle liefen unter WSL erfolgreich. Der Windows-Lauf von
+`npm run test:node` erreichte bei der Kalibrierungsprüfung nur den
+Python-Verweis auf den Microsoft Store.
 
 | Kriterium | Soll | Nachweis und offene Prüfung |
 | --- | --- | --- |
 | A1 · Konto und Haushalt | Der Admin gründet, lädt ein und benennt den Haushalt. Nur das eingeladene Konto kann beitreten. | Chromium prüft zwei Links, Ersatz und verbrauchte Links. Die installierte Android-App bestätigt den Beitritt über den personalisierten Link und zeigt dieselben Mitglieder wie Chromium. PostgreSQL und MockMvc prüfen den Ablauf nach 24 Stunden, die fremde Adresse und zwei konkurrierende Beitritte sowie Gründung gegen Beitritt. |
-| A2 · Einkauf über Geräte | Ein offline abgehaktes Glas und parallel gekauftes Brot müssen nach Wiederverbindung getrennt im Archiv erscheinen. | Zwei Android-Geräte und Chromium bestätigten online die getrennten Körbe, beide Archive und die Restmenge. Flugmodus, Neustart und Abgleich mit der lokalen Warteschlange aus #85 stehen aus. |
-| A3 · Ausscheiden | Bei Austritt, Entfernung und Auflösung bleiben die jeweils vorgesehenen privaten Anteile erhalten. Entzogene Rechte müssen auch nach Wiederverbindung gelten. | Die PostgreSQL-Fälle beginnen mit getrennten Testhaushalten. Sie prüfen bestehende Sitzungen, Wiederholung, neue Mitgliedschaft, private Notizen, Rollback und konkurrierende Auflösung. Der Chromium-Lauf prüft die Dialoge und Listen danach. Eine vor Entzug auf Android gespeicherte und später abgelehnte Offlineänderung bleibt offen. |
-| A4 · Abdeckung | Je Fachregel müssen Soll, beobachtete Plattform und verbleibende Lücke erkennbar sein. | Die folgende Zuordnung ergänzt die ticketbezogenen Prüfberichte. Für die Gesamtabnahme fehlen die nativen Offlinebelege und die in den Tickets genannten Produktentscheidungen. |
+| A2 · Einkauf über Geräte | Ein offline abgehaktes Glas und parallel gekauftes Brot müssen nach Wiederverbindung getrennt im Archiv erscheinen. | Im Onlinelauf verglichen zwei Android-Instanzen und Chromium die getrennten Körbe. Im separaten Flugmoduslauf prüften Android und Chromium die ausdrücklich zusammengefassten Gläser, Kaltstart, Wiederverbindung und die getrennten Abschlüsse. Ein Glas blieb offen. Die integrierte Offlineprüfung lief mit einem Android-Gerät. |
+| A3 · Ausscheiden | Bei Austritt, Entfernung und Auflösung bleiben die jeweils vorgesehenen privaten Anteile erhalten. Entzogene Rechte müssen auch nach Wiederverbindung gelten. | Die PostgreSQL-Fälle beginnen mit getrennten Testhaushalten. Sie prüfen bestehende Sitzungen, Wiederholung, neue Mitgliedschaft, private Notizen, Rollback und konkurrierende Auflösung. Der Chromium-Lauf prüft die Dialoge und Listen danach. Im Flugmodus hakte das Mitglied den verbleibenden eigenen Anteil im neuen Einkauf ab. Vor Wiederverbindung entfernte der Admin das Mitglied. Android verwarf die lokale Änderung, entzog die bisherige Ansicht und zeigte den Grund. Der Serverkorb blieb leer. |
+| A4 · Abdeckung | Je Fachregel müssen Soll, beobachtete Plattform und verbleibende Lücke erkennbar sein. | Die folgende Zuordnung ergänzt die ticketbezogenen Prüfberichte. Die Geräteberichte belegen die geprüften Online- und Offlinefälle getrennt. Für die offenen Produktentscheidungen, insbesondere die konkurrierende Änderungszeit, fehlt die fachliche Abnahme. |
 
 | Fachregeln | Erwartung | PC und Backend | Android |
 | --- | --- | --- | --- |
 | F01, F12, F16 | Personalisierte Links, nur ein erfolgreicher Beitritt je Konto | Zwei Links, Ersatz, Ablauf, falsche Adresse, Transaktionsrennen und Wiederholung geprüft. | App-Schema, Rückkehr zur Einladung nach Anmeldung und bestätigter Beitritt sind am Emulator geprüft. Der Transaktionsrenntest verwendet zwei unabhängige Sitzungen. |
 | F02–F04 | Haushalt ohne fachliche Größenbegrenzung, gemeinsame und eigene Namen, sichtbare Rollen | Offenes Mitgliedermodell. Tests mit mehreren Konten prüfen Namen, Rollen und die API-Projektion ohne Kontaktdaten. Ein Lasttest für große Haushalte steht aus. Das Profil enthält derzeit kein Bildfeld. | Nach Namensänderung am PC zeigte die native App den neuen gemeinsamen Namen und beide Rollen. |
 | F05–F07, F13, F20 | Beim Teilen, Zusammenfassen und Zurückholen bleiben persönliche Anteile und „Für alle“ unterscheidbar. | #78 deckt Sichtbarkeit, private Notizen und Zuordnung ab. In #79 werden persönlich zugeordnete Mengen nach bewusster Auswahl gruppiert und einzeln korrigiert. Rechte an fremden Anteilen und „Für alle“ bleiben im Refinement. | Komponenten prüfen Ansichten, Verschieben, Zurückholen und die drei Entscheidungen „Zusammenfassen“, „Separat“ und „Abbrechen“ mit zwei Gläsern. |
-| F08–F11, F24 | Mengen beim Ausscheiden erhalten, Auflösung bestätigen, betroffene Haken schützen | In `3ead5e1` prüfen echte Transaktionen die Rückübertragung, den Verlust einer Bestätigung, veraltete Vorschau und den Abbruch bei Datenbankfehlern. Ein Admin kann nicht regulär austreten. Die Zuständigkeit für fremde Körbe sowie der Anschluss der Kontolöschung aus #1 sind offen. | Bestätigungsdialoge sind komponentengeprüft. Die Gerätereaktion auf zwischenzeitlich entzogene Rechte im Offlinebetrieb steht aus. |
+| F08–F11, F24 | Mengen beim Ausscheiden erhalten, Auflösung bestätigen, betroffene Haken schützen | In `3ead5e1` prüfen echte Transaktionen die Rückübertragung, den Verlust einer Bestätigung, veraltete Vorschau und den Abbruch bei Datenbankfehlern. Ein Admin kann nicht regulär austreten. Die Zuständigkeit für fremde Körbe sowie der Anschluss der Kontolöschung aus #1 sind offen. | Bestätigungsdialoge sind komponentengeprüft. Im Flugmodus gespeicherte Haken verschwanden nach der Ausschlussmeldung. Der Serverkorb blieb leer. |
 | F17 | Eine kontogebundene Glocke zeigt Hinweise und berücksichtigt entzogene Rechte am Ziel. | Ergebnis und Plattformprüfung werden unter #86 geführt. | Für die native Zugänglichkeit zählt die gesonderte TalkBack-Prüfung. |
-| F18, F19, F21, F22 | Teilmengen je Person getrennt abhaken, korrigieren und nur den eigenen Einkauf abschließen. | Onlinepfad mit zwei Konten, Konflikt, Antwortverlust und Archiv gemäß #80/#81 geprüft. | Zwei native Sitzungen reservierten unterschiedliche Artikel und bestätigten jeweils ihren eigenen Einkauf. Nach beiden Abschlüssen zeigten beide Geräte dieselbe Restmenge. Der Offlinekorb bleibt offen. |
-| F14, F15, F23 | Unabhängige Änderungen erhalten, gleichzeitige Änderungen nach Änderungszeit prüfen und offline gespeicherte Änderungen abgleichen. | Zeitplausibilität und Gleichstand aus #84 sind als offene Entscheidungen dokumentiert. | Für Neustart mit offener Warteschlange, Wiederverbindung und Rechteverlust fehlt der integrierte Nachweis aus #85. |
+| F18, F19, F21, F22 | Teilmengen je Person getrennt abhaken, korrigieren und nur den eigenen Einkauf abschließen. | Onlinepfad mit zwei Konten, Konflikt, Antwortverlust und Archiv gemäß #80/#81 geprüft. | Zwei native Sitzungen reservierten unterschiedliche Artikel und bestätigten jeweils ihren eigenen Einkauf. Nach beiden Abschlüssen zeigten beide Geräte dieselbe Restmenge. Im zusätzlichen Flugmoduslauf mit Chromium wurden Glas und Brot nach Wiederverbindung getrennt archiviert. |
+| F14, F15, F23 | Unabhängige Änderungen erhalten, gleichzeitige Änderungen nach Änderungszeit prüfen und offline gespeicherte Änderungen abgleichen. | Zeitplausibilität und Gleichstand aus #84 sind als offene Entscheidungen dokumentiert. | Android behielt die wartende Änderung nach Prozessneustart und übertrug die Zielmenge nach bestätigter Sitzung und Mitgliedschaft. Bei geänderter Basis fordert der Client eine Prüfung. Die Zeitregel aus #84 bleibt offen. |
 
 Backendnachweis für Haushalt und Auflösung auf `3ead5e1`: Gradle
 `checkPush` mit 89 bestandenen JUnit-Fällen sowie `postgresTest` und
