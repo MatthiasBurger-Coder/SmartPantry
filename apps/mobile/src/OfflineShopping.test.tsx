@@ -4,6 +4,7 @@ import { CommunityScreen, type CommunityModel } from './CommunityScreen';
 import { OfflineShopping, type CartStorage, type SavedCart } from './OfflineShopping';
 import { ShoppingCache } from './ShoppingCache';
 import { ShoppingTrips } from './ShoppingTrips';
+import { OfflineListScreen } from './OfflineListScreen';
 
 const row: SharedItem = { id: 'oliven', name: 'Oliven', quantity: 3, unit: 'Glas', recipient: 'ALL', ownerName: null };
 const bread = { ...row, id: 'brot', name: 'Brot', unit: 'Stück' };
@@ -20,13 +21,24 @@ function setup() {
     read: async () => encoded ? JSON.parse(encoded) as SavedCart : null,
     write: async value => { encoded = value && JSON.stringify(value); }
   };
-  let trip = initial;
+  let trip: ShoppingTrip | undefined = initial;
+  let screenName = 'account';
+  let sequence = 0;
   const model = {
-    activeAccountId: jest.fn(() => 'alex'), snapshot: () => ({screen: 'account'}),
+    activeAccountId: jest.fn(() => 'alex'), snapshot: () => ({screen: screenName}),
+    activeShoppingAccountId: () => model.activeAccountId(),
+    bindShoppingScope: jest.fn(async () => {}),
+    localShoppingScope: jest.fn(async () => ({home:'home',membership:'beitritt-1',owner:'alex',until:Date.now()+60000})),
+    restoreShoppingSession: jest.fn(async () => { screenName = 'offlineShopping'; return true; }),
     getHouseholdMembers: jest.fn(async () => ({id: 'home', membershipId: 'beitritt-1', name: 'Testhaushalt'})),
     getShoppingPositions: jest.fn(async () => [row, bread].map(item => ({ ...item, shares: [item] }))),
-    getShoppingTrips: jest.fn(async (): Promise<ShoppingTrip[]> => [trip]),
-    setTripQuantity: jest.fn(async (_home: string, _trip: string, item: string, quantity: number, version: number) => {
+    getShoppingSyncState: async () => ({positions:await model.getShoppingPositions(),versions:{},membershipId:'beitritt-1',serverTime:new Date().toISOString()}),
+    syncShoppingField: jest.fn(async (_home:string, _event:unknown) => ({status:'APPLIED',version:1})),
+    shoppingTripCreation: jest.fn((_home:string,_key:string) => async () => { trip ??= initial; return trip; }),
+    getShoppingTrips: jest.fn(async (): Promise<ShoppingTrip[]> => trip ? [trip] : []),
+    setTripQuantity: jest.fn(async (_home: string, _trip: string, item: string, quantity: number, version: number, _eventId: string, _membership: string) => {
+      if (!trip) throw new Error('Einkauf fehlt');
+      if (trip.items.some(i=>i.itemId===item && i.quantity===quantity)) return trip;
       expect(version).toBe(trip.version);
       const rows = trip.items.filter(line => line.itemId !== item);
       const details = item === row.id ? row : bread;
@@ -35,8 +47,9 @@ function setup() {
       return trip;
     })
   };
-  const create = () => new OfflineShopping(model as unknown as CommunityModel, storage);
-  return { cache: create(), create, model, storage, server: (next: ShoppingTrip) => { trip = next; } };
+  const create = () => new OfflineShopping(model as unknown as CommunityModel, storage, () => 'intent-'+(++sequence));
+  return { cache: create(), create, model, storage, confirmSession: () => { screenName = 'account'; },
+    server: (next?: ShoppingTrip) => { trip = next; } };
 }
 async function queued() {
   const env = setup();
@@ -59,7 +72,7 @@ test('Netzverlust und Korrektur ergeben einen dauerhaften Zielwert pro Anteil, m
   expect((await storage.read())?.changes).toHaveLength(2);
   await restarted.open();
   await restarted.open();
-  expect(model.setTripQuantity.mock.calls).toEqual([['home', initial.id, row.id, 0.5, 1], ['home', initial.id, bread.id, 1, 2]]);
+  expect(model.setTripQuantity.mock.calls.map(args=>args.slice(0,5))).toEqual([['home', initial.id, row.id, 0.5, 1], ['home', initial.id, bread.id, 1, 2]]);
   expect((await storage.read())?.changes).toEqual([]);
   expect(restarted.snapshot().notice).toBe('Abgleich abgeschlossen.');
   const reopened = create();
@@ -67,7 +80,7 @@ test('Netzverlust und Korrektur ergeben einen dauerhaften Zielwert pro Anteil, m
   expect(reopened.snapshot().notice).toBe('Abgleich abgeschlossen.');
 });
 
-test('Antwortverlust nach Speichern wird ohne zweiten Schreibzugriff erkannt, Rücknahme wird als absolute Null gespeichert', async () => {
+test('Antwortverlust wiederholt dieselbe Haken-ID und Version, Rücknahme wird als absolute Null gespeichert', async () => {
   const { cache, model, server, storage } = await queued();
   model.setTripQuantity.mockImplementationOnce(async () => {
     server({...initial, items: [line(2)], version: 2});
@@ -77,13 +90,13 @@ test('Antwortverlust nach Speichern wird ohne zweiten Schreibzugriff erkannt, R�
   expect(cache.snapshot().offline).toBe(true);
   await cache.open();
   expect(cache.snapshot().changes).toHaveLength(0);
-  expect(model.setTripQuantity).toHaveBeenCalledTimes(1);
+  expect(model.setTripQuantity.mock.calls[0]).toEqual(model.setTripQuantity.mock.calls[1]);
   await cache.connectivity(false);
   await cache.change('home', cache.snapshot().trips[0], row.id, 0);
   expect(cache.snapshot().trips[0].items).toEqual([]);
   expect((await storage.read())?.changes[0].quantity).toBe(0);
   await cache.connectivity(true);
-  expect(model.setTripQuantity).toHaveBeenLastCalledWith('home', initial.id, row.id, 0, 2);
+  expect(model.setTripQuantity).toHaveBeenLastCalledWith('home', initial.id, row.id, 0, 2,expect.any(String),'beitritt-1');
 });
 
 test('Abweichender Serverstand bleibt sichtbar und unverändert, Verwerfen löst den Konflikt ausdrücklich', async () => {
@@ -147,7 +160,77 @@ test('Rückkehr zur Einkaufsliste ohne Netz führt im selben Sitzungskontext wie
   await render(<ShoppingCache.Provider value={cache}><CommunityScreen model={disconnected as unknown as CommunityModel}
     household={false} close={() => {}} headingRef={null} /></ShoppingCache.Provider>);
   await fireEvent.press(await screen.findByRole('button', {name: 'Letzten Einkauf öffnen'}));
-  await fireEvent.press(await screen.findByRole('button', {name: 'Einkäufe öffnen'}));
-  expect(await screen.findByText('Oliven für alle · 2 Glas in meinem Korb')).toBeVisible();
+  expect(await screen.findByText('Oliven für alle · offen: 1 Glas · im eigenen Korb: 2')).toBeVisible();
   expect(screen.getByText('Ausstehende Änderungen: 1')).toBeVisible();
+});
+
+test('Kaltstart ohne vorherigen Einkauf behält die ganze Liste, Haken und Korrekturen. Abgleich startet genau einen Korb.', async () => {
+  const {cache,model,create,server,storage,confirmSession} = setup();
+  server();
+  await cache.open('home');
+  const key = (await storage.read())!.startKey;
+  expect(key).toBeTruthy();
+  expect(cache.snapshot().trips).toEqual([]);
+  await cache.connectivity(false);
+  const localTrip = cache.snapshot().trips[0];
+  await cache.change('home',localTrip,row.id,1);
+  await cache.field('NAME',row.id,'Offlineoliven');
+  const restarted = create();
+  await expect(restarted.restoreLocal()).resolves.toBe(true);
+  await render(<OfflineListScreen cache={restarted} />);
+  expect(screen.getByText('Offlineoliven für alle · offen: 2 Glas · im eigenen Korb: 1')).toBeVisible();
+  expect(screen.getByText('Brot für alle · offen: 3 Stück · im eigenen Korb: 0')).toBeVisible();
+  expect(screen.getByText('Ausstehende Änderungen: 2')).toBeVisible();
+  await act(() => restarted.change('home',localTrip,row.id,0.5));
+  expect(model.setTripQuantity).not.toHaveBeenCalled();
+  confirmSession();
+  model.syncShoppingField.mockResolvedValue({status:'CONFLICT',version:2});
+  await act(() => restarted.connectivity(true));
+  expect(screen.getByText(/Verworfener Wert: Offlineoliven/)).toBeVisible();
+  expect(screen.getByText('Oliven für alle · offen: 2,5 Glas · im eigenen Korb: 0,5')).toBeVisible();
+  await act(() => restarted.open());
+  expect(model.shoppingTripCreation.mock.calls).toEqual([['home',key]]);
+  expect(model.setTripQuantity.mock.calls.map(args=>args.slice(0,5))).toEqual([['home','korb','oliven',0.5,1]]);
+  expect(model.syncShoppingField).toHaveBeenCalledTimes(1);
+  model.syncShoppingField.mockResolvedValue({status:'APPLIED',version:3});
+  await fireEvent.press(screen.getByRole('button',{name:'Erneut anwenden · Offlineoliven'}));
+  expect(screen.queryByText(/Verworfener Wert/)).toBeNull();
+  expect(model.syncShoppingField.mock.calls[0][1]).not.toMatchObject({eventId:(model.syncShoppingField.mock.calls[1][1] as {eventId:string}).eventId});
+});
+
+test.each([0,5])('Eine spätere offene Mengenkorrektur folgt dem Haken und übernimmt nur dessen eigene Feldrevision · %s', async previousVersion => {
+  const {cache,model} = await queued();
+  await cache.field('OPEN_QUANTITY',row.id,0.5);
+  await cache.change('home',initial,row.id,1);
+  expect(cache.snapshot().positions.find(p=>p.id===row.id)?.quantity).toBe(2.5);
+  const calls:string[]=[];
+  model.setTripQuantity.mockImplementation(async (_h,_t,item,q,v) => {
+    calls.push('Haken '+q);
+    return {...initial,items:[{...line(q),itemId:item}],version:v+1,quantityTransition:{previousVersion,version:10+v}};
+  });
+  model.syncShoppingField.mockImplementation(async (_h,event) => {
+    calls.push('Menge');
+    expect(event).toMatchObject({field:'OPEN_QUANTITY',value:0.5,baseVersion:previousVersion===0?11:0});
+    return {status:'APPLIED',version:12};
+  });
+  await cache.connectivity(true);
+  expect(calls).toEqual(['Haken 2','Menge','Haken 1']);
+});
+
+test('Verlorene Feldantwort verwendet dieselbe Ereignis-ID, unpassende lokale Mitgliedschaft zeigt keine Zeilen', async () => {
+  const {cache,model,storage,create} = setup();
+  await cache.open('home');
+  await cache.connectivity(false);
+  await cache.field('OPEN_QUANTITY',row.id,2);
+  const saved = await storage.read();
+  model.localShoppingScope.mockResolvedValueOnce({owner:'alex',home:'home',membership:'anderer Beitritt',until:Date.now()+10000});
+  const other = create();
+  await expect(other.restoreLocal()).resolves.toBe(false);
+  expect(other.snapshot().positions).toEqual([]);
+  model.syncShoppingField.mockRejectedValueOnce(missing());
+  await cache.connectivity(true);
+  await cache.open();
+  expect(model.syncShoppingField.mock.calls[0][1]).toEqual(model.syncShoppingField.mock.calls[1][1]);
+  expect(model.syncShoppingField.mock.calls[0][1]).toMatchObject({eventId:saved?.fields?.[0].eventId,value:2});
+  expect((await storage.read())?.fields ?? []).toEqual([]);
 });

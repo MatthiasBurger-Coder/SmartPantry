@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, BackHandler, Linking, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native';
 import { addNetworkStateListener } from 'expo-network';
 import { randomUUID } from 'expo-crypto';
@@ -10,6 +10,7 @@ import { Dashboard } from './Dashboard';
 import { ProfileFields } from './ProfileFields';
 import { OfflineShopping } from './OfflineShopping';
 import { ShoppingCache, cartStorage } from './ShoppingCache';
+import { OfflineListScreen } from './OfflineListScreen';
 
 const storage = { get: secure.getItemAsync, set: secure.setItemAsync, remove: secure.deleteItemAsync };
 const titles = { login: 'Anmelden', register: 'Konto erstellen', verify: 'E-Mail bestätigen',
@@ -20,7 +21,7 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
     const model = createAccount({ request, android: true, uuid: randomUUID, storage,
       onBackendContact: () => { void shopping.retryIfNeeded().catch(() => {}); },
       onHouseholdExit: () => { void shopping.clear(true).catch(() => {}); } });
-    const shopping = new OfflineShopping(model, cartStorage());
+    const shopping = new OfflineShopping(model, cartStorage(), randomUUID);
     return { model, shopping };
   });
   const s = useSyncExternalStore(model.subscribe, model.snapshot);
@@ -28,11 +29,14 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
   const [now, time] = useState(Date.now);
   const [invitation, setInvitation] = useState<string | null>(null);
   const [unverifiedPending, setUnverifiedPending] = useState(false);
+  const [continueList, setContinueList] = useState(false);
+  const connected = useRef(true);
   useEffect(() => {
     let active = true;
     setUnverifiedPending(false);
-    if (s.localSessionUnconfirmed && !s.busy && !s.email) void shopping.pendingWithoutSession()
-      .then(pending => { if (active) setUnverifiedPending(pending); }).catch(() => {});
+    if (s.localSessionUnconfirmed && !s.busy && !s.email) void shopping.restoreLocal().then(async restored => {
+      if (!restored && active) setUnverifiedPending(await shopping.pendingWithoutSession());
+    }).catch(() => {});
     return () => { active = false; };
   }, [s.localSessionUnconfirmed, s.busy, s.email, shopping]);
   useEffect(() => {
@@ -54,9 +58,11 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
     void model.act('start');
     const listener = addNetworkStateListener(network => {
       const current = model.snapshot();
+      if (network.isConnected !== undefined) connected.current = network.isConnected;
       if (network.isConnected && current.screen === 'pending') void model.act('logout');
       if (network.isConnected && current.screen === 'login' && current.localSessionUnconfirmed && !current.email)
         void model.act('start');
+      if (network.isConnected && current.screen === 'offlineShopping') void model.act('start');
       if (network.isConnected !== undefined) void shopping.connectivity(network.isConnected).catch(() => {});
     });
     return () => {
@@ -66,6 +72,12 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
     };
   }, [model, shopping]);
   useEffect(() => {
+    if (s.screen === 'offlineShopping') {
+      setContinueList(true);
+      const retry = setInterval(() => { if (connected.current) void model.act('start'); }, 15000);
+      return () => clearInterval(retry);
+    }
+    if (s.screen === 'pending' || (s.screen === 'login' && !s.localSessionUnconfirmed)) setContinueList(false);
     if (s.screen === 'pending') { void shopping.clear().catch(() => {}); return; }
     if (s.screen !== 'account') { shopping.suspend(); return; }
     void shopping.open().catch(() => {});
@@ -73,7 +85,7 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
       void shopping.retryIfNeeded().catch(() => {});
     }, 15000);
     return () => { clearInterval(retry); shopping.suspend(); };
-  }, [s.screen, shopping]);
+  }, [s.screen, s.localSessionUnconfirmed, shopping, model]);
   useEffect(() => {
     if (now >= Math.max(s.retryAt, s.resendAt) && s.screen !== 'pending') return;
     const timer = setTimeout(() => {
@@ -94,6 +106,11 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
     return () => back.remove();
   }, [model, profile, saving]);
 
+  if (s.screen === 'offlineShopping' || (s.screen === 'account' && continueList)) {
+    return <OfflineListScreen cache={shopping} logout={() => void model.act('logout')}
+      reconnect={s.screen === 'offlineShopping' ? () => void model.act('start') : undefined}
+      close={s.screen === 'account' ? () => setContinueList(false) : undefined} />;
+  }
   if (s.screen === 'account') {
     if (invitation !== null) return <InvitationScreen key={invitation} token={invitation} model={model}
       close={() => setInvitation(null)} />;

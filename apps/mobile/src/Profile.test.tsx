@@ -52,6 +52,37 @@ async function open(profile: object | Promise<Response> = empty, selectItem = fa
 
 afterEach(() => jest.restoreAllMocks());
 
+test.each(['gültig','andere Anmeldung','fremde Mitgliedschaft','abgelaufen','Abmeldung offen'])(
+  'Kaltstart öffnet nur die lokale Einkaufsliste der gültigen Geräteanmeldung · %s', async fixture => {
+    mockStorage.clear();
+    const until = Date.now() + (fixture === 'abgelaufen' ? -1000 : 60000);
+    mockStorage.set('sp-token', JSON.stringify({token:'test-session',owner:alex.id,context:'Anmeldung A',until}));
+    mockStorage.set('sp-shopping-scope', JSON.stringify({owner:alex.id,home:'haushalt',membership:'aktuell',
+      context:fixture === 'andere Anmeldung' ? 'Anmeldung B' : 'Anmeldung A',until}));
+    if (fixture === 'Abmeldung offen') mockStorage.set('sp-logout','1');
+    const item = {id:'glas',name:'Testoliven',quantity:1,unit:'Glas',recipient:'SELF' as const,ownerName:'Alex'};
+    const read = jest.fn(async () => ({owner:alex.id,home:'haushalt',name:'Testwohnung',
+      membership:fixture === 'fremde Mitgliedschaft' ? 'alt' : 'aktuell',positions:[{...item,shares:[item]}],
+      changes:[],available:[item],trip:{id:'local-einkauf',version:0,mine:true,status:'OPEN' as const,items:[],shopperName:'Ich'}}));
+    jest.spyOn(shoppingCache,'cartStorage').mockReturnValue({read,write:jest.fn(),hasPending:async()=>false});
+    const req = jest.fn().mockRejectedValue(Error('Offline'));
+    await render(<Account request={req} diagnose={jest.fn()} />);
+    if (fixture === 'gültig') {
+      expect(await screen.findByText('Testoliven für Alex · offen: 1 Glas · im eigenen Korb: 0')).toBeVisible();
+      expect(screen.queryByRole('button',{name:'Mein Profil'})).toBeNull();
+      expect(screen.queryByRole('button',{name:'Benutzerkonto'})).toBeNull();
+      await press('Haken ändern · Testoliven für Alex');
+      expect(screen.getByLabelText('Menge im Korb')).toBeVisible();
+    } else {
+      if (fixture === 'Abmeldung offen') await screen.findByText('Abmeldung ausstehend');
+      else await screen.findByRole('button',{name:'Anmelden'});
+      expect(screen.queryByText('Testwohnung')).toBeNull();
+      expect(screen.queryByText(/Testoliven/)).toBeNull();
+      if (fixture !== 'fremde Mitgliedschaft') expect(read).not.toHaveBeenCalled();
+    }
+    expect(req.mock.calls.every(([path])=>path==='/api/v1/session')).toBe(true);
+});
+
 test.each(['passend', 'anderes Konto', 'Frist abgelaufen', 'Altbestand'])(
   'Offline-Kaltstart zeigt ausschließlich eine allgemeine Wartemeldung bei passender sicherer Sitzung · %s', async fixture => {
     mockStorage.clear();
