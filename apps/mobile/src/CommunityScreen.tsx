@@ -4,6 +4,8 @@ import type { createAccount, Household, Placement, PrivateItem, SharedItem, Shop
 import { HouseholdManagement } from './HouseholdManagement';
 import { ShoppingTrips } from './ShoppingTrips';
 import { ShoppingPositions } from './ShoppingPositions';
+import { useShoppingCache } from './ShoppingCache';
+import { isConnectionUnconfirmed } from './OfflineShopping';
 import tokens from '@smartpantry/design-system/native';
 
 export type CommunityModel = ReturnType<typeof createAccount>;
@@ -12,6 +14,7 @@ const emptyDraft = { name: '', quantity: '1', unit: 'Stück', privateNote: '' };
 
 export function CommunityScreen({ model, household, initialShared = false, close, headingRef }: Props) {
   const c = tokens[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  const { cache, view: cart } = useShoppingCache();
   const [home, setHome] = useState<Household | null>(null);
   const [items, setItems] = useState<PrivateItem[]>([]);
   const [shared, setShared] = useState(initialShared);
@@ -49,6 +52,7 @@ export function CommunityScreen({ model, household, initialShared = false, close
         if (household || shared) {
           const value = await model.getHousehold();
           if (active) setHome(value);
+          if (value && cache?.snapshot().revoked) await cache.open(value.id);
           if (shared) {
             const rows = value ? await model.getSharedItems(value.id) : [];
             if (active) setSharedItems(rows);
@@ -58,13 +62,15 @@ export function CommunityScreen({ model, household, initialShared = false, close
           if (active) setItems(values);
         }
         if (active) setPhase('ready');
-      } catch {
+      } catch (reason) {
+        if (cache && !household && isConnectionUnconfirmed(reason)) await cache.open().catch(() => {});
+        if (cache && shared && (reason as {status?: number})?.status === 403) await cache.clear(true).catch(() => {});
         if (active) setPhase('unavailable');
       }
     }
     void load();
     return () => { active = false; mounted.current = false; };
-  }, [model, household, shared, reload]);
+  }, [model, household, shared, reload, cache]);
 
   function refresh() {
     setPositions(undefined);
@@ -165,7 +171,8 @@ export function CommunityScreen({ model, household, initialShared = false, close
     setDraft(previous => ({ ...previous, [key]: value }));
     setMessage('');
   }
-  const ready = phase === 'ready' || phase === 'saving';
+  const hidden = !!(cart?.revoked && (shared || household) && home);
+  const ready = !hidden && (phase === 'ready' || phase === 'saving');
   function switchList() {
     setShared(!shared);
     setPhase('loading');
@@ -233,6 +240,11 @@ export function CommunityScreen({ model, household, initialShared = false, close
     </Text>
     {phase === 'loading' && <Text accessibilityLiveRegion="polite" style={text}>Daten werden geladen …</Text>}
     {phase === 'unavailable' && <Text accessibilityLiveRegion="polite" style={text}>Daten konnten nicht geladen werden.</Text>}
+    {(shared || household) && cart?.revoked && <Text accessibilityLiveRegion="polite" style={text}>{cart.notice}</Text>}
+    {(phase === 'unavailable' || phase === 'loading') && !household && !shared && cart?.offline &&
+      button('Letzten Einkauf öffnen', switchList)}
+    {(phase === 'unavailable' || phase === 'loading') && shared && cache && cart?.offline && <ShoppingTrips key={cart.home}
+      model={model} home={cart.home} items={cart.items} refreshItems={async () => {}} />}
     {!!message && <Text accessibilityLiveRegion="polite" style={text}>{message}</Text>}
     {ready && household && (home ? <>
       <Text style={text}>{home.name}</Text>

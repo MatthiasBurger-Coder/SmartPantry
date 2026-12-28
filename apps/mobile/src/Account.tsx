@@ -8,17 +8,33 @@ import { createAccount, invitationTokenFromPath } from '@smartpantry/api';
 import { InvitationScreen } from './InvitationScreen';
 import { Dashboard } from './Dashboard';
 import { ProfileFields } from './ProfileFields';
+import { OfflineShopping } from './OfflineShopping';
+import { ShoppingCache, cartStorage } from './ShoppingCache';
 
 const storage = { get: secure.getItemAsync, set: secure.setItemAsync, remove: secure.deleteItemAsync };
 const titles = { login: 'Anmelden', register: 'Konto erstellen', verify: 'E-Mail bestätigen',
   profile: 'Mein Profil', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
 
 export function Account({ request, diagnose }: { request: typeof fetch; diagnose: () => void }) {
-  const [model] = useState(() => createAccount({ request, android: true, uuid: randomUUID, storage }));
+  const [{ model, shopping }] = useState(() => {
+    const model = createAccount({ request, android: true, uuid: randomUUID, storage,
+      onBackendContact: () => { void shopping.retryIfNeeded().catch(() => {}); },
+      onHouseholdExit: () => { void shopping.clear(true).catch(() => {}); } });
+    const shopping = new OfflineShopping(model, cartStorage());
+    return { model, shopping };
+  });
   const s = useSyncExternalStore(model.subscribe, model.snapshot);
   const c = tokens[useColorScheme() === 'dark' ? 'dark' : 'light'];
   const [now, time] = useState(Date.now);
   const [invitation, setInvitation] = useState<string | null>(null);
+  const [unverifiedPending, setUnverifiedPending] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setUnverifiedPending(false);
+    if (s.localSessionUnconfirmed && !s.busy && !s.email) void shopping.pendingWithoutSession()
+      .then(pending => { if (active) setUnverifiedPending(pending); }).catch(() => {});
+    return () => { active = false; };
+  }, [s.localSessionUnconfirmed, s.busy, s.email, shopping]);
   useEffect(() => {
     let active = true;
     let received = false;
@@ -37,14 +53,27 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
     if (AppState.currentState === 'background') void model.act('background');
     void model.act('start');
     const listener = addNetworkStateListener(network => {
-      if (network.isConnected && model.snapshot().screen === 'pending') void model.act('logout');
+      const current = model.snapshot();
+      if (network.isConnected && current.screen === 'pending') void model.act('logout');
+      if (network.isConnected && current.screen === 'login' && current.localSessionUnconfirmed && !current.email)
+        void model.act('start');
+      if (network.isConnected !== undefined) void shopping.connectivity(network.isConnected).catch(() => {});
     });
     return () => {
       listener.remove();
       visibility.remove();
       model.dispose();
     };
-  }, [model]);
+  }, [model, shopping]);
+  useEffect(() => {
+    if (s.screen === 'pending') { void shopping.clear().catch(() => {}); return; }
+    if (s.screen !== 'account') { shopping.suspend(); return; }
+    void shopping.open().catch(() => {});
+    const retry = setInterval(() => {
+      void shopping.retryIfNeeded().catch(() => {});
+    }, 15000);
+    return () => { clearInterval(retry); shopping.suspend(); };
+  }, [s.screen, shopping]);
   useEffect(() => {
     if (now >= Math.max(s.retryAt, s.resendAt) && s.screen !== 'pending') return;
     const timer = setTimeout(() => {
@@ -68,8 +97,10 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
   if (s.screen === 'account') {
     if (invitation !== null) return <InvitationScreen key={invitation} token={invitation} model={model}
       close={() => setInvitation(null)} />;
-    return <Dashboard displayName={s.name} busy={s.busy} message={s.message} community={model}
-      onProfile={() => void model.act('profile')} onLogout={() => void model.act('logout')} />;
+    return <ShoppingCache.Provider value={shopping}>
+      <Dashboard displayName={s.name} busy={s.busy} message={s.message} community={model}
+        onProfile={() => void model.act('profile')} onLogout={() => void model.act('logout')} />
+    </ShoppingCache.Provider>;
   }
 
   const text = { color: c.text, fontSize: 16 };
@@ -101,6 +132,10 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
     <View style={{ backgroundColor: c.surface, padding: 18, borderRadius: 18, gap: 14 }}>
       <Text accessibilityRole="header" style={{ ...text, fontSize: 23, fontWeight: '700' }}>{titles[s.screen]}</Text>
       {s.message && !s.profileError && <Text accessibilityLiveRegion="polite" style={text}>{s.message}</Text>}
+      {login && s.localSessionUnconfirmed && !s.email && unverifiedPending && <Text accessibilityLiveRegion="polite" style={text}>
+        Auf diesem Gerät warten Einkaufsänderungen auf den Abgleich. Details werden nach der Sitzungsprüfung angezeigt.
+      </Text>}
+      {login && s.localSessionUnconfirmed && !s.email && button('Sitzung erneut prüfen', 'start')}
       {invitation !== null && (login || register || verify) && <>
         <Text style={text}>Melde dich mit der eingeladenen E-Mail-Adresse an. Danach kannst du über den Beitritt entscheiden.</Text>
         <Pressable accessibilityRole="button" onPress={() => setInvitation(null)} style={{ minHeight: 48, justifyContent: 'center' }}>

@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import type { SharedItem, ShoppingTrip, TripQuantity } from '@smartpantry/api';
 import type { CommunityModel } from './CommunityScreen';
 import { Action, Entry, useCommunityColors } from './CommunityControls';
+import { useShoppingCache } from './ShoppingCache';
 
 type Props = {
   model: CommunityModel; home: string; items: SharedItem[]; refreshItems: () => Promise<void>;
@@ -18,10 +19,14 @@ function parseQuantity(value: string, maximum: number) {
   return parsed;
 }
 
-export function ShoppingTrips({ model, home, items, refreshItems }: Props) {
+export function ShoppingTrips({ model, home, items: listItems, refreshItems }: Props) {
   const c = useCommunityColors();
   const [opened, setOpened] = useState(false);
-  const [trips, setTrips] = useState<ShoppingTrip[]>([]);
+  const [onlineTrips, setTrips] = useState<ShoppingTrip[]>([]);
+  const { cache, view } = useShoppingCache();
+  const cart = view?.home === home ? view : null;
+  const trips = cart?.trips ?? onlineTrips;
+  const items = cart?.items ?? listItems;
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -40,12 +45,21 @@ export function ShoppingTrips({ model, home, items, refreshItems }: Props) {
       .filter(line => line.itemId === row.id).reduce((sum, line) => sum + Math.round(line.quantity * 1000), 0);
     return Math.max(0, Math.round(row.quantity * 1000) - elsewhere) / 1000;
   }
+  function remaining(row: SharedItem) {
+    const marked = mine?.items.find(line => line.itemId === row.id)?.quantity ?? 0;
+    return Math.max(0, Math.round(1000 * available(row)) - Math.round(1000 * marked)) / 1000;
+  }
   function clearDraft() {
     setSelected('');
     setReview(undefined);
     setDiscard(false);
   }
   async function reload() {
+    if (cache) {
+      await cache.open(home);
+      if (mounted.current) setLoaded(true);
+      return;
+    }
     const [current] = await Promise.all([model.getShoppingTrips(home), refreshItems()]);
     if (mounted.current) { setTrips(current); setLoaded(true); }
   }
@@ -71,6 +85,11 @@ export function ShoppingTrips({ model, home, items, refreshItems }: Props) {
   async function saveQuantity() {
     if (!mine || !item) return;
     const value = parseQuantity(quantity, available(item));
+    if (cache) {
+      await cache.change(home, mine, item.id, value);
+      if (mounted.current) clearDraft();
+      return;
+    }
     const updated = await model.setTripQuantity(home, mine.id, item.id, value, mine.version);
     if (!mounted.current) return;
     setTrips(previous => previous.map(trip => trip.id === updated.id ? updated : trip));
@@ -93,12 +112,23 @@ export function ShoppingTrips({ model, home, items, refreshItems }: Props) {
     clearDraft();
     setTrips(previous => previous.filter(trip => trip.id !== review.trip.id));
     setMessage('Dein Einkauf ist abgeschlossen.');
+    if (cache) await cache.open(home);
     await refreshItems();
   }
   if (!opened) return action('Einkäufe öffnen', () => { setOpened(true); void run(reload); });
   return <View style={{ gap: 8 }}>
     <Text accessibilityRole="header" style={{ color: c.text, fontSize: 20 }}>Einkäufe</Text>
     {!!message && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>{message}</Text>}
+    {!!cart?.notice && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>{cart.notice}</Text>}
+    {cart?.offline && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>Offline · Änderungen bleiben auf diesem Gerät.</Text>}
+    {!!cart?.changes.length && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>Ausstehende Änderungen: {cart.changes.length}</Text>}
+    {cart?.changes.filter(change => change.conflict).map(change => {
+      const row = items.find(row => row.id === change.itemId);
+      const label = row ? recipient(row) : 'Entfernter Artikel';
+      return <View key={change.itemId}>{caption(label + ' · gewünschte Menge ' + amount(change.quantity) +
+        '. Der Stand hat sich geändert. Prüfe den aktuellen Korb.')}
+        {action('Lokale Änderung verwerfen · ' + label, () => void run(() => cache!.discardConflict(change.itemId)))}</View>;
+    })}
     {loaded && <>
       {trips.filter(trip => !trip.mine).map(trip => <View key={trip.id}>
         {caption('Einkauf von ' + trip.shopperName)}
@@ -110,26 +140,32 @@ export function ShoppingTrips({ model, home, items, refreshItems }: Props) {
         create.current ??= model.shoppingTripCreation(home);
         const trip = await create.current();
         create.current = undefined;
+        if (cache) await cache.open(home);
         if (mounted.current) setTrips(previous => [...previous.filter(row => row.id !== trip.id), trip]);
       })) : <>
         {caption('Mein Einkauf')}
         {!mine.items.length && caption('Dein Korb ist leer.')}
-        {mine.items.map(row => <Text key={row.itemId} style={{ color: c.text }}>
-          {recipient(row)} · {amount(row.quantity)} {row.unit} in meinem Korb
-        </Text>)}
+        {mine.items.map(row => {
+          const demand = items.find(item => item.id === row.itemId);
+          return <View key={row.itemId}>
+            {caption(recipient(row) + ' · ' + amount(row.quantity) + ' ' + row.unit + ' in meinem Korb')}
+            {demand && caption(recipient(row) + ' · noch offen: ' + amount(remaining(demand)) + ' ' + row.unit)}
+          </View>;
+        })}
         {review ? <>
           {caption('Auswahl prüfen. Mit Menge 0 bleibt der gesamte Anteil offen.')}
           {review.trip.items.map(row => <Entry key={row.itemId} decimal label={'Gekaufte Menge · ' + recipient(row)}
             disabled={busy} value={review.quantities[row.itemId]} change={value =>
               setReview({ ...review, quantities: { ...review.quantities, [row.itemId]: value } })} />)}
-          {action('Fertig', () => void run(finish))}
+          {action('Fertig', () => void run(finish), cart?.offline || !!cart?.changes.length)}
           {action('Abbrechen', clearDraft)}
         </> : discard ? <>
           {caption('Alle Haken deines Einkaufs freigeben?')}
           {action('Verwerfen bestätigen', () => void run(async () => {
             await model.discardTrip(home, mine.id);
+            if (cache) await cache.open(home);
             if (mounted.current) { setTrips(previous => previous.filter(trip => trip.id !== mine.id)); clearDraft(); }
-          }))}
+          }), cart?.offline || !!cart?.changes.length)}
           {action('Abbrechen', clearDraft)}
         </> : <>
           {items.map(row => <View key={row.id}>{action(recipient(row) + ' auswählen', () => {
@@ -141,8 +177,8 @@ export function ShoppingTrips({ model, home, items, refreshItems }: Props) {
             <Entry label={'Menge im Korb · ' + recipient(item)} value={quantity} change={setQuantity} disabled={busy} decimal />
             {action('Menge speichern', () => void run(saveQuantity))}
           </>}
-          {action('Einkauf abschließen', () => beginReview(mine), !mine.items.length)}
-          {action('Einkauf verwerfen', () => { setSelected(''); setDiscard(true); })}
+          {action('Einkauf abschließen', () => beginReview(mine), !mine.items.length || cart?.offline || !!cart?.changes.length)}
+          {action('Einkauf verwerfen', () => { setSelected(''); setDiscard(true); }, cart?.offline || !!cart?.changes.length)}
         </>}
       </>}
     </>}

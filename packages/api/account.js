@@ -3,11 +3,20 @@ import { changes, draft, emptyAddress, invalid } from './profile.js';
 // Nur der Sitzungsadapter darf auf das geschützte native Token zugreifen.
 const identityId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const blank = { password: '', code: '', displayName: '', consent: false, terms: null,
-  profile: null, profileError: null, reloadProfile: false };
+  profile: null, profileError: null, reloadProfile: false, localSessionUnconfirmed: false };
 const pending = 'sp-logout';
 const credential = 'sp-token';
+// Frühere Versionen legten nur das Token im nativen SecureStore ab.
+function nativeCredential(raw) {
+  if (!raw?.startsWith('{')) return { token: raw };
+  try {
+    const saved = JSON.parse(raw);
+    if (typeof saved.token === 'string' && identityId.test(saved.owner)) return saved;
+  } catch { /* Beschädigte Einträge können keine Sitzung öffnen. */ }
+  return {};
+}
 
-export function createAccount({ request, storage, uuid, android = false }) {
+export function createAccount({ request, storage, uuid, android = false, onHouseholdExit, onBackendContact }) {
   let state = { ...blank, screen: 'checking', email: '', message: '', busy: false,
     name: '', resendAt: 0, retryAt: 0 };
   const listeners = new Set();
@@ -74,7 +83,7 @@ export function createAccount({ request, storage, uuid, android = false }) {
   async function session(method, body, path = 'session', current = revision, extraHeaders = {}) {
     const headers = { ...extraHeaders, 'X-Client': android ? 'android' : 'web' };
     if (android && !(path === 'session' && method === 'POST')) {
-      const token = await storage.get(credential);
+      const { token } = nativeCredential(await storage.get(credential));
       if (!token || current !== revision) return { status: 401 };
       headers.Authorization = 'Bearer ' + token;
     }
@@ -108,9 +117,10 @@ export function createAccount({ request, storage, uuid, android = false }) {
     try {
       result = await session(method, body, path, current, { ...headers, 'X-Correlation-ID': uuid() });
     } catch {
-      throw new Error(method !== 'GET'
+      requireActive(current);
+      throw Object.assign(new Error(method !== 'GET'
         ? 'Speichern wurde nicht bestätigt. Bitte erneut laden oder unverändert wiederholen.'
-        : 'Daten konnten nicht geladen werden. Bitte prüfe die Verbindung.');
+        : 'Daten konnten nicht geladen werden. Bitte prüfe die Verbindung.'), { code: 'CONNECTION_UNCONFIRMED' });
     }
     requireActive(current);
     if (result.status === 401) {
@@ -137,13 +147,18 @@ export function createAccount({ request, storage, uuid, android = false }) {
       const message = Object.hasOwn(conflicts, code) ? conflicts[code] : 'Der Vorgang wurde bereits mit anderen Angaben begonnen.';
       throw Object.assign(new Error(message), { status: 409, code });
     }
-    if (result.status === 403) throw new Error('Dein Konto hat für diesen Vorgang keine Berechtigung.');
+    if (method === 'GET' && [403, 404].includes(result.status) && (path === householdPath + '/details' ||
+      /^households\/[^/]+\/(?:shopping-list\/items|shopping-trips)$/.test(path))) onHouseholdExit?.();
+    if (result.status === 403) throw Object.assign(new Error('Dein Konto hat für diesen Vorgang keine Berechtigung.'), { status: 403 });
     if (result.status === 410) throw new Error('Die Einladung ist ungültig oder abgelaufen. Bitte fordere einen neuen Link an.');
-    if (result.status === 404) throw new Error('Der Eintrag ist für dein Konto nicht verfügbar.');
+    if (result.status === 404) throw Object.assign(new Error('Der Eintrag ist für dein Konto nicht verfügbar.'), { status: 404 });
     if (result.status === 400) throw new Error('Bitte prüfe die Eingaben.');
     if (![200, 201, 204].includes(result.status))
       throw new Error('Anfrage fehlgeschlagen. Bitte erneut laden.');
     if (!arm(result.until)) throw new Error('Sitzung abgelaufen.');
+    if (result.status === 204 && (path === householdPath || path.startsWith(householdPath + '/membership/') ||
+      path === householdPath + '/dissolution')) onHouseholdExit?.();
+    onBackendContact?.();
     return result.status === 204 ? null : result.data;
   }
   async function logout() {
@@ -169,9 +184,12 @@ export function createAccount({ request, storage, uuid, android = false }) {
     }
     if (status === 429) return throttle(wait);
     if (status !== 200 || !identityId.test(data.id) || !data.displayName) throw Error();
-    if (login && android) {
-      if (!data.token) throw Error();
-      await storage.set(credential, data.token);
+    if (android) {
+      const saved = nativeCredential(await storage.get(credential));
+      if (current !== revision) return;
+      const token = login ? data.token : saved.token;
+      if (!token) throw Error();
+      await storage.set(credential, JSON.stringify({ token, owner: data.id, until }));
       if (current !== revision) return;
     }
     const restore = data.id === owner ? suspended : undefined;
@@ -302,13 +320,25 @@ export function createAccount({ request, storage, uuid, android = false }) {
           'Profil konnte nicht geladen werden. Bitte erneut laden.' });
       else if (state.screen === 'pending') set({ message: 'Abmeldung noch nicht bestätigt. Verbindung prüfen.' });
       else if (state.screen === 'verify') set({ message: 'Ergebnis ungewiss. Versuche die Anmeldung oder wiederhole die Anfrage manuell.' });
-      else if (state.screen === 'checking') navigate('login', 'Sitzung nicht geprüft. Verbindung prüfen.');
+      else if (state.screen === 'checking') {
+        navigate('login', 'Sitzung nicht geprüft. Verbindung prüfen.');
+        if (android && action === 'start') set({ localSessionUnconfirmed: true });
+      }
       else set({ message: 'Keine sichere Antwort. Prüfe die Verbindung und versuche es erneut.' });
     } finally { if (current === revision) set({ busy: false }); }
   }
   return {
     subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback); },
     snapshot: () => state, act,
+    activeAccountId() { requireActive(revision); return owner; },
+    async unverifiedCartOwner() {
+      const current = revision;
+      if (!android || background || !state.localSessionUnconfirmed || state.screen !== 'login' ||
+          await storage.get(pending)) return null;
+      const saved = nativeCredential(await storage.get(credential));
+      return current === revision && !background && state.localSessionUnconfirmed && state.screen === 'login'
+        && Number.isFinite(saved.until) && saved.until > Date.now() ? saved.owner ?? null : null;
+    },
     getHousehold: () => resource(householdPath, 'GET', revision),
     getNotifications: () => resource('me/notifications', 'GET', revision),
     householdCreation: name => writeIntent(householdPath, 'POST', { name }),

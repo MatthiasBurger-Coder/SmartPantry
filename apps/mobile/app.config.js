@@ -24,7 +24,7 @@ module.exports = ({ config }) => {
       '<network-security-config><base-config cleartextTrafficPermitted="false"/>' +
       '<domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">127.0.0.1</domain>' +
       '<domain includeSubdomains="false">localhost</domain></domain-config></network-security-config>');
-    const exclude = '<exclude domain="file" path="SQLite/telemetry"/><exclude domain="sharedpref" path="SecureStore.xml"/>';
+    const exclude = '<exclude domain="file" path="SQLite/telemetry"/><exclude domain="file" path="SQLite/shopping"/><exclude domain="sharedpref" path="SecureStore.xml"/>';
     await fs.writeFile(path.join(directory, 'pantry_backup.xml'), '<full-backup-content>' + exclude + '</full-backup-content>');
     await fs.writeFile(path.join(directory, 'pantry_extraction.xml'),
       '<data-extraction-rules><cloud-backup>' + exclude + '</cloud-backup><device-transfer>' +

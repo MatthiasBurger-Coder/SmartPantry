@@ -32,12 +32,13 @@ export type Dissolution = { id: string; name: string; memberCount: number; perso
 export type AccountState = {
   profile: Record<ProfileField | 'email', string> | null;
   profileError: ProfileField | null; reloadProfile: boolean;
+  localSessionUnconfirmed: boolean;
   screen: Screen; email: string; displayName: string; name: string; password: string; code: string;
   terms: null | { version: string; text: string }; consent: boolean;
   resendAt: number; retryAt: number; message: string; busy: boolean;
 };
 export function createAccount(options: {
-  request: typeof fetch; uuid: () => string; android?: boolean;
+  request: typeof fetch; uuid: () => string; android?: boolean; onHouseholdExit?: () => void; onBackendContact?: () => void;
   storage: {
     get(key: string): Promise<string | null>;
     set(key: string, value: string): Promise<void>;
@@ -46,6 +47,8 @@ export function createAccount(options: {
 }): {
   subscribe(callback: () => void): () => void;
   snapshot(): AccountState;
+  activeAccountId(): string;
+  unverifiedCartOwner(): Promise<string | null>;
   getHousehold(): Promise<Household | null>;
   getNotifications(): Promise<AccountNotification[]>;
   householdCreation(name: string): () => Promise<Household>;
