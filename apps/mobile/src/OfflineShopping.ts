@@ -18,7 +18,7 @@ export type CartStorage = {
 };
 type View = {
   home: string; name: string; trips: ShoppingTrip[]; items: SharedItem[];
-  groups: Group[]; offline: boolean; changes: Change[]; notice: string; revoked: boolean;
+  groups: Group[]; offline: boolean; changes: Change[]; notice: string; selectionNotice?: string; revoked: boolean;
   positions: ShoppingPosition[]; fields: ListChange[]; rejected: ListChange[]; admin: boolean;
 };
 const empty: View = { home: '', name: '', trips: [], items: [], groups: [], positions: [], fields: [], rejected: [], admin: false,
@@ -271,6 +271,7 @@ export class OfflineShopping {
   }
   private async refresh(session: ReturnType<OfflineShopping['session']>, home: string, saved: SavedCart | null) {
     let notice = '';
+    let quantityNotice = '';
     const recovering = (!!saved?.changes.length || !!saved?.fields?.length) && (this.view.offline || !this.trusted || this.retry);
     const forget = async () => {
       session.check();
@@ -328,7 +329,7 @@ export class OfflineShopping {
         }
         const quantity = saved.trip.items.find(line => line.itemId === change.itemId)?.quantity ?? 0;
         if (quantity === change.quantity && !change.attempted) {
-          notice = change.quantity ? 'Diese Menge ist bereits in deinem Korb.' : 'Haken zurückgenommen.';
+          quantityNotice = change.quantity ? 'Diese Menge ist bereits in deinem Korb.' : 'Haken zurückgenommen.';
         } else {
           if (change.conflict || (!change.attempted && (saved.trip.version !== change.version ||
               !saved.available.some(row => row.id === change.itemId && row.quantity >= change.quantity)))) {
@@ -354,7 +355,7 @@ export class OfflineShopping {
               this.advanceFields(saved,'OPEN_QUANTITY',change.itemId,transition.previousVersion,transition.version,change.order ?? 0);
             }
             saved.trip = result;
-            notice = result.notice === 'ALREADY_MARKED' ? 'Diese Menge ist bereits in deinem Korb.' :
+            quantityNotice = result.notice === 'ALREADY_MARKED' ? 'Diese Menge ist bereits in deinem Korb.' :
               change.quantity ? 'Menge im eigenen Korb gespeichert.' : 'Haken zurückgenommen.';
           } catch (error) {
             if (![404, 409].includes((error as {status?: number})?.status ?? 0)) throw error;
@@ -370,12 +371,15 @@ export class OfflineShopping {
         await this.storage.write(saved);
       }
       if (recovering && !saved.changes.length) saved.syncConfirmed = true;
-      if (saved.syncConfirmed) notice = ('Abgleich abgeschlossen. ' + notice).trimEnd();
+      const syncStatus = saved.syncConfirmed ? 'Abgleich abgeschlossen.' : '';
+      // Beim Öffnen einer Karte gilt nur der allgemeine Status, auch wenn dieser leer ist.
+      const selectionNotice = [notice, syncStatus].filter(Boolean).join(' ');
+      const cartNotice = notice ? selectionNotice : [syncStatus, quantityNotice].filter(Boolean).join(' ');
       await this.storage.write(saved);
       session.check();
       this.show({ ...empty, home, name: saved.name, trips: remoteTrips.map(t => t.id === trip.id ? saved!.trip : t),
         items: saved.positions!.flatMap(p=>p.shares), groups:saved.groups ?? [], positions:saved.positions!,
-        admin: !!saved.admin, changes: saved.changes, rejected: saved.rejected ?? [], notice });
+        admin: !!saved.admin, changes: saved.changes, rejected: saved.rejected ?? [], notice: cartNotice, selectionNotice });
     } catch (error) {
       session.check();
       if ([403, 404].includes((error as {status?: number})?.status ?? 0)) { await forget(); return; }
