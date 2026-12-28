@@ -1,10 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ShoppingTrips } from './ShoppingTrips';
 import { MatchChoice, ShoppingPositions } from './ShoppingPositions';
 
-export function ShoppingLists({ model, items, setItems, onCreate, initialShared }) {
+export function ShoppingLists({ model, items, setItems, onCreate, showShared, selectedHome, selectList }) {
   const [household, setHousehold] = useState(undefined);
-  const [showShared, setShowShared] = useState(initialShared);
   const [shared, setShared] = useState(null);
   const [target, setTarget] = useState(null);
   const [match, setMatch] = useState(null);
@@ -17,28 +16,41 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
   const intent = useRef(null);
   const moveTrigger = useRef(null);
   const addTrigger = useRef(null);
+  const receiveHousehold = useEffectEvent(value => {
+    setHousehold(value);
+    if (!showShared) return;
+    if (!value || (selectedHome && selectedHome !== value.id)) selectList(false);
+    else if (!selectedHome) selectList(true, value.id);
+  });
+  function denied() {
+    setHousehold(null);
+    setShared(null);
+    selectList(false);
+    setError('Die Gemeinschaftsliste ist nicht mehr verfügbar.');
+  }
+  const rejectLoad = useEffectEvent((reason, message) => {
+    if ([403,404].includes(reason.status)) denied();
+    else setError(message);
+  });
   useEffect(() => {
     let active = true;
     model.getHousehold().then(value => {
-      if (active) {
-        setHousehold(value);
-        if (!value) setShowShared(false);
-      }
-    }).catch(() => { if (active) setError('Der Haushaltszustand konnte nicht geladen werden.'); });
+      if (active) receiveHousehold(value);
+    }).catch(reason => { if (active) rejectLoad(reason, 'Der Haushaltszustand konnte nicht geladen werden.'); });
     return () => { active = false; };
   }, [model]);
   useEffect(() => {
-    if (!household || !showShared) return;
+    if (!household || !showShared || selectedHome !== household.id) return;
     let active = true;
     setShared(null);
     model.getShoppingPositions(household.id).then(value => {
       if (active) setShared(value);
-    }).catch(() => { if (active) setError('Die Gemeinschaftsliste konnte nicht geladen werden.'); });
+    }).catch(reason => { if (active) rejectLoad(reason, 'Die Gemeinschaftsliste konnte nicht geladen werden.'); });
     return () => { active = false; };
-  }, [model, household, showShared]);
+  }, [model, household, showShared, selectedHome]);
   function choose(sharedView) {
     if (!sharedView) setShared(null);
-    setShowShared(sharedView);
+    selectList(sharedView, sharedView ? household.id : undefined);
     setAdding(false);
     setAssigned(false);
     setTarget(null);
@@ -180,7 +192,7 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
       </fieldset>
     </form></dialog> : !showShared && <button type="button" className="sp-button" disabled={busy} onClick={onCreate}>
       Privaten Artikel hinzufügen</button>)}
-    {showShared && household && shared && <ShoppingTrips key={household.id} model={model} householdId={household.id}
+    {showShared && household && shared && <ShoppingTrips key={household.id} model={model} householdId={household.id} onDenied={denied}
       items={shared.flatMap(position => position.shares)} refreshLists={reload}>
       {(trips, pick, locked) => <ShoppingPositions positions={shared} model={model} homeId={household.id}
         title={household.name} trips={trips} pick={pick} locked={locked || busy || adding || !!target || !!match}

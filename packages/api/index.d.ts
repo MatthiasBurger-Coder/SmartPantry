@@ -58,6 +58,7 @@ export function createAccount(options: {
 }): {
   subscribe(callback: () => void): () => void;
   snapshot(): AccountState;
+  isCurrentAccount(id: string): boolean;
   activeAccountId(): string;
   activeShoppingAccountId(): string;
   bindShoppingScope(home: string, membership: string): Promise<void>;

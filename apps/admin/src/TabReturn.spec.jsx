@@ -44,9 +44,10 @@ function switchTab() {
   expect(document.querySelector('.dashboard')).toBeNull();
   visibility(false);
 }
-async function open(page = 'Gemeinschaftsliste') {
+async function open(page = 'Gemeinschaftsliste', observe = () => {}) {
   const overview = vi.fn();
   render(<Profiler id="account" onRender={() => {
+    observe();
     if (document.querySelector('.dashboard-greeting')) overview();
   }}><Account /></Profiler>);
   if (page === 'Gemeinschaftsliste') await click('Einkaufsliste');
@@ -125,10 +126,15 @@ test.each([401,503])('#98 AC2 · Sitzung %i sperrt den Inhalt', async status => 
 });
 
 test('#98 AC2 · anderes Konto übernimmt keine Navigation', async () => {
-  await open();
+  const wrongPage = vi.fn();
+  await open('Gemeinschaftsliste', () => {
+    if (document.querySelector('.dashboard-identity')?.textContent.includes('Lisa') &&
+        document.querySelector('.community-panel')) wrongPage();
+  });
   server.use(http.get(session, () => json({...alex,id:alex.id.slice(0,-1)+'1',displayName:'Lisa'})));
   switchTab();
   await screen.findByText('Guten Morgen, Lisa!');
+  expect(wrongPage).not.toHaveBeenCalled();
   expect(screen.queryByText('Meine Einkaufsliste')).toBeNull();
 });
 
@@ -154,5 +160,59 @@ test.each([[positions,403],[trips,404]])('#98 AC3 · alte Antwort nach Ablehnung
   await screen.findByText('Persönliche Artikel');
   await old.release();
   expect(screen.queryByText('Brot')).toBeNull();
+  expect(screen.queryByText('Einkäufe')).toBeNull();
+});
+
+test.each([[false,false],[false,true],[true,false],[true,true]])(
+  '#98 A98-C1 · Artikel hinzufügen beendet (speichern=%s, gemeinsam=%s)', async (save, shared) => {
+    const saved = {...bread,id:'personal'};
+    if (save) server.use(http.post('*/me/shopping-list/items', () => json(saved,{status:201})));
+    const overview = await open('Artikel hinzufügen');
+    await screen.findByLabelText('Artikelname');
+    if (save) {
+      fireEvent.change(screen.getByLabelText('Artikelname'),{target:{value:'Brot'}});
+      fireEvent.change(screen.getByLabelText('Einheit'),{target:{value:'Stück'}});
+      await click('Hinzufügen');
+      await screen.findByRole('listitem');
+      server.use(http.get('*/me/shopping-list/items', () => json([saved])));
+    } else await click('Abbrechen');
+    if (shared) await click('Gemeinschaftsliste');
+    const check = () => shared ? card() : screen.findByText('Persönliche Artikel');
+    await check();
+    for (let i=0;i<2;i++) {
+      switchTab();
+      await check();
+      expect(screen.queryByLabelText('Artikelname')).toBeNull();
+      expect(overview).not.toHaveBeenCalled();
+    }
+  });
+
+test('#98 AC2 · Abmeldung verwirft die Auswahl', async () => {
+  await open();
+  server.use(http.delete(session, () => new HttpResponse(null,{status:204})));
+  await click('Abmelden');
+  await screen.findByRole('heading',{name:'Anmelden'});
+  visibility(true);
+  visibility(false);
+  expect(screen.queryByText('Brot')).toBeNull();
+  expect(screen.getByRole('heading',{name:'Anmelden'})).toBeTruthy();
+});
+
+test('#98 I98-2 · erneuter Klick während der Einkaufsprüfung erhält keine entzogene Auswahl', async () => {
+  await open();
+  const waiting = Promise.withResolvers();
+  const denied = Promise.withResolvers();
+  server.use(http.get(trips, async () => {
+    waiting.resolve();
+    await denied.promise;
+    return new HttpResponse(null,{status:403});
+  },{once:true}));
+  switchTab();
+  await waiting.promise;
+  await click('Gemeinschaftsliste');
+  denied.resolve();
+  await screen.findByText('Persönliche Artikel');
+  switchTab();
+  await screen.findByText('Persönliche Artikel');
   expect(screen.queryByText('Einkäufe')).toBeNull();
 });

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { HouseholdDetails } from './HouseholdDetails';
 import { ShoppingLists } from './ShoppingLists';
 
-export function CommunityPanel({ page, model, title, onSharedList }) {
+export function CommunityPanel({ page, model, title, onSharedList, view, selectList }) {
   const household = page === 'household';
   const [data, setData] = useState(undefined);
   const [error, setError] = useState('');
@@ -23,6 +23,11 @@ export function CommunityPanel({ page, model, title, onSharedList }) {
     });
     return () => { active = false; };
   }, [model, household, attempt]);
+
+  function finishCreation() {
+    setCreating(false);
+    if (page === 'list-add') selectList(false);
+  }
 
   async function save(event) {
     event.preventDefault();
@@ -49,7 +54,7 @@ export function CommunityPanel({ page, model, title, onSharedList }) {
       const saved = await intention.current();
       setData(current => household ? saved : [...current, saved]);
       intention.current = null;
-      setCreating(false);
+      finishCreation();
       if (form.isConnected) title.current.focus();
       form.reset();
     } catch (reason) {
@@ -63,7 +68,7 @@ export function CommunityPanel({ page, model, title, onSharedList }) {
 
   function cancel() {
     intention.current = null;
-    setCreating(false);
+    finishCreation();
     setError('');
     title.current.focus();
   }
@@ -84,7 +89,7 @@ export function CommunityPanel({ page, model, title, onSharedList }) {
       {data !== undefined && (household ? (
         <p>Du gehörst noch keinem Haushalt an.</p>
       ) : !creating && <ShoppingLists model={model} items={data} setItems={setData}
-        initialShared={page === 'list-shared'} onCreate={() => setCreating(true)} />)}
+        showShared={view.shared} selectedHome={view.home} selectList={selectList} onCreate={() => setCreating(true)} />)}
       {data !== undefined && (!household || data === null) && (creating ?
         <form onSubmit={save} onChange={() => { intention.current = null; setError(''); }}>
           <fieldset disabled={saving}>

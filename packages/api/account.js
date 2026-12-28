@@ -57,6 +57,10 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
   function suspend() {
     if (!owner) return;
     revision++;
+    // Beim ersten Profilabruf gibt es noch keine Daten zum Wiederherstellen.
+    if (!android && state.screen === 'profile' && !state.profile && state.busy) {
+      suspended = { screen: 'profile' };
+    }
     // Bei unterbrochenem Speichern den Ausgang erst durch erneutes Laden klären.
     if (state.screen === 'profile' && state.profile) {
       suspended = state.busy ? { ...state, reloadProfile: true, profileError: null,
@@ -253,6 +257,7 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
     if (restore) set({ ...restore, busy: true, name: data.displayName });
     else set({ ...blank, screen: 'account', name: data.displayName, email: '', message: '' });
     if (background) suspend();
+    else if (restore?.screen === 'profile' && !restore.profile) await profile(false, current);
   }
   function closeProfile(message = '', name = state.name) {
     original = undefined;
@@ -382,6 +387,7 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
   return {
     subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback); },
     snapshot: () => state, act,
+    isCurrentAccount(id) { return !!owner && owner === id; },
     activeAccountId() { requireActive(revision); return owner; },
     activeShoppingAccountId() {
       if (state.screen !== 'offlineShopping') requireActive(revision);

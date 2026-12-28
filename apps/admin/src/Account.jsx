@@ -16,9 +16,9 @@ const storage = {
 const titles = { login: 'Anmelden', register: 'Konto erstellen', verify: 'E-Mail bestätigen',
   profile: 'Mein Profil', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
 
-function Dashboard({ state, model, title, initialPanel }) {
+function Dashboard({ state, model, title, view, setPanel, selectList }) {
   const { name, message, busy } = state;
-  const [panel, setPanel] = useState(initialPanel);
+  const panel = view?.panel;
   const profile = state.screen === 'profile';
   function navigate(next) {
     if (profile) model.act('cancelProfile');
@@ -65,7 +65,7 @@ function Dashboard({ state, model, title, initialPanel }) {
           <Profile state={state} model={model} />
         </form>
       </div> : panel === 'notifications' ? <Notifications model={model} title={title} onSharedList={() => navigate('list-shared')} /> :
-        panel ? <CommunityPanel key={panel} page={panel} model={model} title={title}
+        panel ? <CommunityPanel key={panel === 'list-add' ? 'list' : panel} page={panel} model={model} title={title} view={view} selectList={selectList}
         onSharedList={() => navigate('list-shared')} /> :
         <><DemoTools /><DemoContent /></>}
     </main>
@@ -79,10 +79,22 @@ export function Account() {
   const readInvitation = () => window.location.pathname === '/invite'
     ? { token: invitationTokenFromPath(window.location.pathname + window.location.hash) } : null;
   const [invitation, setInvitation] = useState(readInvitation);
-  const [initialPanel, setInitialPanel] = useState(null);
+  // Nur die Auswahl überlebt checking. Inhalte gehören der kurzlebigen Ansicht.
+  const [view, setView] = useState(null);
+  function setPanel(panel) {
+    setView(panel ? { owner: model.activeAccountId(), panel, shared: panel === 'list-shared' } : null);
+  }
+  function selectList(shared, home) {
+    setView(current => {
+      if (current !== view) return current;
+      const panel = current.panel === 'list-add' ? 'list' : current.panel;
+      if (panel === current.panel && current.shared === shared && current.home === home) return current;
+      return { ...current, panel, shared, home };
+    });
+  }
   function closeInvitation(joined = false) {
     setInvitation(null);
-    setInitialPanel(joined ? 'household' : null);
+    setPanel(joined ? 'household' : null);
     if (window.location.pathname === '/invite') window.history.replaceState(null, '', '/');
   }
   useEffect(() => {
@@ -132,8 +144,8 @@ export function Account() {
   }, [model]);
   useEffect(() => { title.current?.focus(); }, [s.screen, invitation]);
   useEffect(() => {
-    if (s.screen === 'login' || s.screen === 'pending') setInitialPanel(null);
-  }, [s.screen]);
+    if (view && s.screen !== 'checking' && !model.isCurrentAccount(view.owner)) setView(null);
+  }, [s.screen, view, model]);
   useEffect(() => {
     if (now >= Math.max(s.retryAt, s.resendAt) && s.screen !== 'pending') return;
     const timer = setTimeout(() => {
@@ -162,7 +174,8 @@ export function Account() {
     if (invitation && s.screen === 'account') return <InvitationEntry key={invitation.token}
       token={invitation.token} model={model} title={title}
       onClose={() => closeInvitation()} onJoin={() => closeInvitation(true)} />;
-    return <Dashboard state={s} model={model} title={title} initialPanel={initialPanel} />;
+    return <Dashboard state={s} model={model} title={title} view={view && model.isCurrentAccount(view.owner) ? view : null}
+      setPanel={setPanel} selectList={selectList} />;
   }
   return <main className="account">
     <header className="sp-brand">SmartPantry</header>
