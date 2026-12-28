@@ -60,7 +60,9 @@ test('B3 · Kacheln, Navigation und Vorschauen führen zum gleichen Ziel', async
 
 test('B3 · Android-Zurück schließt zunächst Einstellungen, dann das Kontomenü', async () => {
   const handlers = jest.spyOn(BackHandler, 'addEventListener');
-  const back = () => act(() => { expect(handlers.mock.calls.at(-1)![1]()).toBe(true); });
+  const back = () => act(() => {
+    expect(handlers.mock.calls.at(-1)![1]({ type: 'hardwareBackPress', timeStamp: Date.now() })).toBe(true);
+  });
   await render(dashboard);
   await press('Benutzerkonto');
   await press('Einstellungen');

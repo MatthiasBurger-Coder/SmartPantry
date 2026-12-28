@@ -52,7 +52,7 @@ async function open(profile: object | Promise<Response> = empty, selectItem = fa
 afterEach(() => jest.restoreAllMocks());
 
 test('Bei Rückkehr ohne Netz bleibt der Entwurf verborgen', async () => {
-  const listener = jest.spyOn(AppState, 'addEventListener');
+  const listener = jest.spyOn(AppState, 'addEventListener').mockClear();
   const request = await open();
   await fill('Vorname', 'Entwurf');
   const change = listener.mock.calls.find(([type]) => type === 'change')![1] as (state: string) => void;
@@ -208,6 +208,30 @@ test('A2 · Android-Zurück schützt laufendes Speichern und verwirft danach nur
   expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET', 'PATCH', 'GET']);
 });
 
+test('C3 · Neustart stellt Sam aus der Sitzung wieder her und löscht die Demoauswahl', async () => {
+  const request = await open();
+  const saved = { ...empty, displayName: 'Sam' };
+  request.mockResolvedValueOnce(json(saved))
+    .mockResolvedValueOnce(json({ ...alex, displayName: 'Sam' }))
+    .mockResolvedValueOnce(json(saved));
+  await fill('Anzeigename', 'Sam');
+  await press('Speichern');
+  await selectMilk();
+  await screen.unmount();
+  await render(<Account request={request} diagnose={jest.fn()} />);
+  expect(await screen.findByText('Guten Morgen, Sam!')).toBeVisible();
+  expect(screen.getAllByRole('checkbox')).toHaveLength(4);
+  for (const box of screen.getAllByRole('checkbox')) expect(box).not.toBeChecked();
+  await press('Benutzerkonto');
+  expect(screen.getByText('Sam')).toBeVisible();
+  await press('Mein Profil');
+  expect(await screen.findByDisplayValue('Sam')).toBeVisible();
+  expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET', 'PATCH', 'GET', 'GET']);
+  expect(request).toHaveBeenLastCalledWith('/api/v1/me/profile', expect.objectContaining({
+    headers: expect.objectContaining({ Authorization: 'Bearer test-session' })
+  }));
+});
+
 test('A3 · Ausstehende Abmeldung sperrt das Konto bis zur Wiederholung', async () => {
   const request = await overview();
   await selectMilk();
@@ -226,7 +250,7 @@ test('A3 · Ausstehende Abmeldung sperrt das Konto bis zur Wiederholung', async 
 });
 
 test('A3 · Abgelaufene Sitzung nach dem Hintergrund zeigt weder Menü noch Übersicht', async () => {
-  const listener = jest.spyOn(AppState, 'addEventListener');
+  const listener = jest.spyOn(AppState, 'addEventListener').mockClear();
   const request = await overview();
   const change = listener.mock.calls.find(([type]) => type === 'change')![1] as (state: string) => void;
   await press('Benutzerkonto');
