@@ -9,6 +9,9 @@ export type ProfileField = 'displayName' | 'firstName' | 'lastName' | 'phoneNumb
   'street' | 'houseNumber' | 'postalCode' | 'city' | 'countryCode' | 'addressAddition';
 export const profileLabels: Record<ProfileField, string>;
 export type Household = { id: string; name: string; role: 'ADMIN' | 'MEMBER' };
+export type AccountNotification = {
+  id: string; kind: 'REVIEW_OPEN_QUANTITIES'; createdAt: string; householdId: string | null;
+};
 export type HouseholdDetails = Household & { membershipId: string; personalName: string | null;
   members: { id: string; displayName: string; role: Household['role'] }[] };
 export type Invitation = { id: string; email: string; createdAt: string; expiresAt: string };
@@ -17,8 +20,10 @@ export function invitationTokenFromPath(path: string): string | null;
 export function invitationAppUrl(token: string): string;
 export type PrivateItemInput = { name: string; quantity: number; unit: string; privateNote?: string | null };
 export type PrivateItem = PrivateItemInput & { id: string; privateNote: string | null; householdId?: string; householdName?: string };
+export type Placement = { placement: 'SEPARATE' } | { placement: 'COMBINE'; positionId: string };
 export type SharedItemInput = { name: string; quantity: number; unit: string; recipient: 'SELF' | 'ALL' };
 export type SharedItem = Omit<SharedItemInput, 'recipient'> & { id: string; recipient: 'SELF' | 'MEMBER' | 'ALL'; ownerName: string | null };
+export type ShoppingPosition = { id: string; name: string; quantity: number; unit: string; shares: SharedItem[] };
 export type TripQuantity = { itemId: string; quantity: number };
 export type ShoppingTrip = { id: string; shopperName: string; mine: boolean; status: 'OPEN' | 'COMPLETED' | 'CANCELLED';
   version: number; items: (TripQuantity & { name: string; unit: string; ownerName: string | null })[] };
@@ -42,6 +47,7 @@ export function createAccount(options: {
   subscribe(callback: () => void): () => void;
   snapshot(): AccountState;
   getHousehold(): Promise<Household | null>;
+  getNotifications(): Promise<AccountNotification[]>;
   householdCreation(name: string): () => Promise<Household>;
   getHouseholdMembers(): Promise<HouseholdDetails>;
   updateHouseholdName(name: string): Promise<HouseholdDetails>;
@@ -59,9 +65,13 @@ export function createAccount(options: {
   getPrivateItems(): Promise<PrivateItem[]>;
   privateItemCreation(item: PrivateItemInput): () => Promise<PrivateItem>;
   getSharedItems(home: string): Promise<SharedItem[]>;
-  sharedItemCreation(home: string, input: SharedItemInput): () => Promise<SharedItem>;
-  shareItem(home: string, item: string): Promise<void>;
+  getShoppingPositions(home: string): Promise<ShoppingPosition[]>;
+  renameShoppingPosition(home: string, position: string, name: string): Promise<void>;
+  setOwnOpenQuantity(home: string, item: string, quantity: number): Promise<void>;
+  sharedItemCreation(home: string, input: SharedItemInput & Partial<Placement>): () => Promise<SharedItem>;
+  shareItem(home: string, item: string, choice?: Placement): Promise<void>;
   withdrawItem(home: string, item: string): Promise<void>;
+  withdrawal(home: string, item: string): () => Promise<void>;
   getShoppingTrips(home: string): Promise<ShoppingTrip[]>;
   shoppingTripCreation(home: string): () => Promise<ShoppingTrip>;
   setTripQuantity(home: string, trip: string, item: string, quantity: number, version?: number): Promise<ShoppingTrip>;

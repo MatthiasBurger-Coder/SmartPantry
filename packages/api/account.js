@@ -87,6 +87,7 @@ export function createAccount({ request, storage, uuid, android = false }) {
   const itemsPath = 'me/shopping-list/items';
   const invitationsPath = householdPath + '/invitations';
   const sharedItemsPath = id => 'households/' + encodeURIComponent(id) + '/shopping-list/items';
+  const positionsPath = id => 'households/' + encodeURIComponent(id) + '/shopping-list/positions';
   const tripsPath = id => 'households/' + encodeURIComponent(id) + '/shopping-trips';
   const tripPath = (home, trip) => tripsPath(home) + '/' + encodeURIComponent(trip);
   const sharingPath = (home, item) => sharedItemsPath(home) + '/' + encodeURIComponent(item) + '/sharing';
@@ -118,6 +119,8 @@ export function createAccount({ request, storage, uuid, android = false }) {
     }
     if (result.status === 409) {
       const conflicts = {
+        MATCH_FOUND: 'Diesen Artikel gibt es bereits. Wähle eine Position oder füge ihn separat hinzu.',
+        POSITION_CHANGED: 'Die gewählte Position wurde geändert. Prüfe die verfügbaren Positionen erneut.',
         ACTIVE_TRIP: 'Du hast bereits einen offenen Einkauf. Bitte lade ihn erneut.',
         QUANTITY_UNAVAILABLE: 'Diese Menge ist bereits in einem anderen Einkauf belegt.',
         TRIP_CHANGED: 'Der Einkauf wurde inzwischen geändert. Bitte prüfe die aktuelle Auswahl.',
@@ -305,6 +308,7 @@ export function createAccount({ request, storage, uuid, android = false }) {
     subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback); },
     snapshot: () => state, act,
     getHousehold: () => resource(householdPath, 'GET', revision),
+    getNotifications: () => resource('me/notifications', 'GET', revision),
     householdCreation: name => writeIntent(householdPath, 'POST', { name }),
     getHouseholdMembers: () => resource(householdPath + '/details', 'GET', revision),
     updateHouseholdName: name => resource(householdPath, 'PATCH', revision, { name }),
@@ -322,9 +326,15 @@ export function createAccount({ request, storage, uuid, android = false }) {
     getPrivateItems: () => resource(itemsPath, 'GET', revision),
     privateItemCreation: input => writeIntent(itemsPath, 'POST', input),
     getSharedItems: home => resource(sharedItemsPath(home), 'GET', revision),
+    getShoppingPositions: home => resource(positionsPath(home), 'GET', revision),
+    renameShoppingPosition: (home, position, name) =>
+      resource(positionsPath(home) + '/' + encodeURIComponent(position), 'PATCH', revision, { name }),
+    setOwnOpenQuantity: (home, item, quantity) =>
+      resource(sharedItemsPath(home) + '/' + encodeURIComponent(item) + '/open-quantity', 'PUT', revision, { quantity }),
     sharedItemCreation: (home, input) => writeIntent(sharedItemsPath(home), 'POST', input),
-    shareItem: (home, item) => resource(sharingPath(home, item), 'PUT', revision),
+    shareItem: (home, item, choice) => resource(sharingPath(home, item), 'PUT', revision, choice),
     withdrawItem: (home, item) => resource(sharingPath(home, item), 'DELETE', revision),
+    withdrawal: (home, item) => writeIntent(sharingPath(home, item), 'DELETE'),
     getShoppingTrips: home => resource(tripsPath(home), 'GET', revision),
     shoppingTripCreation: home => writeIntent(tripsPath(home), 'POST'),
     setTripQuantity: (home, trip, item, quantity, version) =>

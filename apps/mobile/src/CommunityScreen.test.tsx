@@ -79,6 +79,47 @@ test('Haushalt entsteht erst bei Bestätigung, Android-Zurück verwirft den erst
   }));
 });
 
+test('Gleiche Gläser werden erst nach ausdrücklicher Auswahl zusammengefasst', async () => {
+  const request = await overview();
+  const home = { id: 'hh', name: 'Zuhause', role: 'MEMBER' };
+  const glass = { id: 'lisa', name: 'Oliven', quantity: 1, unit: 'Glas', recipient: 'MEMBER', ownerName: 'Lisa' };
+  const own = { ...glass, id: 'alex', recipient: 'SELF', ownerName: 'Alex' };
+  const position = { id: 'position', name: 'Oliven', unit: 'Glas', quantity: 1, shares: [glass] };
+  request.mockResolvedValueOnce(json([]));
+  await press('Zur Einkaufsliste');
+  request.mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json([glass]));
+  await press('Gemeinschaftsliste öffnen');
+  await screen.findByText('Oliven · 1 Glas');
+  await fill('Artikel', 'Oliven');
+  await fill('Einheit', 'Glas');
+  request.mockResolvedValueOnce(json({code: 'MATCH_FOUND'}, 409)).mockResolvedValueOnce(json([position]));
+  await press('Gemeinsam hinzufügen');
+  await press('Separat hinzufügen');
+  const before = request.mock.calls.length;
+  await press('Auswahl abbrechen');
+  expect(request.mock.calls).toHaveLength(before);
+  request.mockResolvedValueOnce(json({code: 'MATCH_FOUND'}, 409)).mockResolvedValueOnce(json([position]));
+  await press('Gemeinsam hinzufügen');
+  await press('Zusammenfassen mit Oliven · 1 Glas (Position 1)');
+  request.mockResolvedValueOnce(json(own, 201));
+  await press('Gemeinsam hinzufügen');
+  await screen.findByText('Artikel gespeichert.');
+  expect(JSON.parse(request.mock.lastCall[1].body)).toMatchObject({placement: 'COMBINE', positionId: 'position'});
+  request.mockResolvedValueOnce(json([{...position, quantity: 2, shares: [glass, own]}]));
+  await press('Positionen und Anteile zeigen');
+  request.mockResolvedValueOnce(json([]));
+  await press('Oliven · 2 Glas · Anteile');
+  await screen.findByText('Lisa · 1 Glas offen');
+  await screen.findByText('Alex · 1 Glas offen');
+  await press('Eigene offene Menge ändern');
+  await fill('Meine offene Menge', '0');
+  request.mockResolvedValueOnce(empty()).mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json([glass]));
+  await press('Änderung speichern');
+  await screen.findByText('Oliven · 1 Glas');
+  const edit = request.mock.calls.find(([url]) => url.endsWith('/alex/open-quantity'));
+  expect(edit?.[1].body).toBe(JSON.stringify({quantity: 0}));
+});
+
 test('Admin kann die personalisierte Einladung teilen, ersetzen und widerrufen', async () => {
   const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   const request = await overview();
