@@ -93,6 +93,10 @@ CREATE TABLE IF NOT EXISTS household_member (
     role TEXT NOT NULL CHECK (role IN ('ADMIN', 'MEMBER'))
 );
 CREATE INDEX IF NOT EXISTS household_members ON household_member(household_id);
+ALTER TABLE household_member ADD COLUMN IF NOT EXISTS personal_name TEXT;
+ALTER TABLE household_member ADD COLUMN IF NOT EXISTS membership_id UUID;
+ALTER TABLE household_member ADD COLUMN IF NOT EXISTS accepted_digest TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS household_membership_id ON household_member(membership_id);
 
 CREATE TABLE IF NOT EXISTS household_invitation (
     id UUID PRIMARY KEY,
@@ -105,6 +109,8 @@ CREATE TABLE IF NOT EXISTS household_invitation (
     UNIQUE (household_id, creation_key)
 );
 CREATE INDEX IF NOT EXISTS household_invitation_expiry ON household_invitation(household_id, expires_at);
+ALTER TABLE household_invitation ADD COLUMN IF NOT EXISTS replaces_id UUID;
+ALTER TABLE household_invitation ADD COLUMN IF NOT EXISTS inviter_id UUID REFERENCES user_account(id);
 
 CREATE TABLE IF NOT EXISTS private_list_item (
     id UUID PRIMARY KEY,
@@ -118,3 +124,26 @@ CREATE TABLE IF NOT EXISTS private_list_item (
     UNIQUE (owner_id, creation_key)
 );
 CREATE INDEX IF NOT EXISTS private_list_item_owner ON private_list_item(owner_id, created_at, id);
+
+ALTER TABLE private_list_item ADD COLUMN IF NOT EXISTS household_id UUID REFERENCES household(id);
+CREATE INDEX IF NOT EXISTS shared_personal_items ON private_list_item(household_id, owner_id);
+
+CREATE TABLE IF NOT EXISTS household_common_item (
+    id UUID PRIMARY KEY,
+    household_id UUID NOT NULL REFERENCES household(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    quantity NUMERIC(12,3) NOT NULL CHECK (quantity > 0),
+    unit TEXT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL
+);
+CREATE INDEX IF NOT EXISTS common_items_by_household ON household_common_item(household_id, created_at, id);
+
+-- Der Schlüssel gehört zum erstellenden Konto, auch wenn ein Bedarf später den Besitzer wechselt.
+CREATE TABLE IF NOT EXISTS shopping_item_intent (
+    actor_id UUID NOT NULL REFERENCES user_account(id) ON DELETE CASCADE,
+    creation_key UUID NOT NULL,
+    result_id UUID NOT NULL,
+    household_id UUID,
+    recipient TEXT NOT NULL CHECK (recipient IN ('SELF', 'ALL')),
+    PRIMARY KEY (actor_id, creation_key)
+);

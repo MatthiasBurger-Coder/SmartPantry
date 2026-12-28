@@ -7,6 +7,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -19,6 +21,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 abstract class PrivateShoppingListCases {
     private static final String ITEMS = "/api/v1/me/shopping-list/items";
+    private static final String SHARED = "/api/v1/households/{householdId}/shopping-list/items";
+    private static final String SHARING = SHARED + "/{itemId}/sharing";
     private static final String COFFEE = """
             {"name":" Kaffee ","quantity":0.5,"unit":"kg","privateNote":"Nur für Alex"}
             """;
@@ -39,6 +43,100 @@ abstract class PrivateShoppingListCases {
                                 java.util.Map.of("email", email, "password", password))))
                 .andExpect(status().isOk()).andReturn().getResponse();
         return "Bearer " + JsonInput.JSON.readTree(response.getContentAsString()).required("token").asString();
+    }
+
+    private MockHttpServletResponse call(MockMvc mvc, String token, MockHttpServletRequestBuilder request, int status) throws Exception {
+        return mvc.perform(request.secure(true).header("Authorization", token).contentType("application/json"))
+                .andExpect(status().is(status)).andReturn().getResponse();
+    }
+
+    private static String id(MockHttpServletResponse response) {
+        return JsonInput.JSON.readTree(response.getContentAsByteArray()).required("id").asString();
+    }
+
+    @Test void personalAndHouseholdProjectionsKeepOwnershipAndNotesSeparate() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        String alex = login(mvc, "Alex"), lisa = login(mvc, "Lisa"), outsider = login(mvc, "Extern");
+        String house = id(call(mvc, alex, post("/api/v1/me/household").header("Idempotency-Key", UUID.randomUUID())
+                .content("{\"name\":\"Zuhause\"}"), 201));
+        String lisaId = id(call(mvc, lisa, get("/api/v1/session"), 200));
+        db.update("INSERT INTO household_member(user_id,household_id,role,personal_name) VALUES (?,?,'MEMBER','Unsere WG')",
+                UUID.fromString(lisaId), UUID.fromString(house));
+        String coffee = id(call(mvc, alex, post(ITEMS).content(COFFEE), 201));
+        String milk = id(call(mvc, lisa, post(ITEMS).content("""
+                {"name":"Milch","quantity":1,"unit":"Liter","privateNote":"Nur für Lisa"}
+                """), 201));
+
+        call(mvc, outsider, get(SHARED, house), 404);
+        call(mvc, outsider, put(SHARING, house, milk), 404);
+        call(mvc, alex, put(SHARING, house, milk), 404);
+        for (int i = 0; i < 2; i++)
+            OpenApiResponse.assertMatches(SHARING, "put", call(mvc, lisa, put(SHARING, house, milk), 204));
+        var alexList = call(mvc, alex, get(SHARED, house), 200);
+        OpenApiResponse.assertMatches(SHARED, "get", alexList);
+        var sharedMilk = JsonInput.JSON.readTree(alexList.getContentAsByteArray()).required(0);
+        assertEquals(milk, sharedMilk.required("id").asString());
+        assertEquals("Lisa", sharedMilk.required("ownerName").asString());
+        assertEquals("MEMBER", sharedMilk.required("recipient").asString());
+        assertFalse(alexList.getContentAsString().contains("privateNote"));
+        assertFalse(alexList.getContentAsString().contains("Nur für Lisa"));
+        assertFalse(alexList.getContentAsString().contains(coffee));
+        var ownList = call(mvc, lisa, get(ITEMS), 200);
+        OpenApiResponse.assertMatches(ITEMS, "get", ownList);
+        var ownMilk = JsonInput.JSON.readTree(ownList.getContentAsByteArray()).required(0);
+        assertEquals(house, ownMilk.required("householdId").asString());
+        assertEquals("Unsere WG", ownMilk.required("householdName").asString());
+        assertEquals("Nur für Lisa", ownMilk.required("privateNote").asString());
+
+        String bread = "{\"name\":\"Brot\",\"quantity\":1,\"unit\":\"Stück\",\"recipient\":\"SELF\"}";
+        String key = UUID.randomUUID().toString();
+        var added = call(mvc, alex, post(SHARED, house).header("Idempotency-Key", key).content(bread), 201);
+        OpenApiResponse.assertMatches(SHARED, "post", added);
+        String breadId = id(added);
+        var replay = call(mvc, alex, post(SHARED, house).header("Idempotency-Key", key).content(bread), 200);
+        assertEquals(breadId, id(replay));
+        String all = bread.replace("Brot", "Reis").replace("SELF", "ALL");
+        call(mvc, alex, post(SHARED, house).header("Idempotency-Key", key).content(all), 409);
+        call(mvc, outsider, post(SHARED, house).header("Idempotency-Key", key).content(all), 404);
+        var common = call(mvc, lisa, post(SHARED, house).header("Idempotency-Key", key).content(all), 201);
+        OpenApiResponse.assertMatches(SHARED, "post", common);
+        assertTrue(JsonInput.JSON.readTree(common.getContentAsByteArray()).required("ownerName").isNull());
+        assertEquals("ALL", JsonInput.JSON.readTree(common.getContentAsByteArray()).required("recipient").asString());
+        call(mvc, lisa, delete(SHARING, house, id(common)), 404);
+        call(mvc, lisa, delete(SHARING, house, breadId), 404);
+        for (int i = 0; i < 2; i++)
+            OpenApiResponse.assertMatches(SHARING, "delete", call(mvc, lisa, delete(SHARING, house, milk), 204));
+        var privateAgain = JsonInput.JSON.readTree(call(mvc, lisa, get(ITEMS), 200).getContentAsByteArray());
+        assertEquals(1, privateAgain.size());
+        assertEquals(milk, privateAgain.required(0).required("id").asString());
+        assertFalse(privateAgain.required(0).has("householdId"));
+        assertEquals("Nur für Lisa", privateAgain.required(0).required("privateNote").asString());
+        var alexPersonal = call(mvc, alex, get(ITEMS), 200).getContentAsString();
+        assertTrue(alexPersonal.contains(breadId));
+        assertTrue(alexPersonal.contains(coffee));
+        assertFalse(alexPersonal.contains(milk));
+        assertFalse(alexPersonal.contains(id(common)));
+        var remaining = call(mvc, lisa, get(SHARED, house), 200).getContentAsString();
+        assertFalse(remaining.contains(milk));
+        assertTrue(remaining.contains(breadId));
+        assertTrue(remaining.contains(id(common)));
+    }
+
+    @Test void existingPrivateItemsKeepIdempotencyAcrossSchemaUpgrade() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        String actor = login(mvc, "Migration");
+        UUID user = UUID.fromString(id(call(mvc, actor, get("/api/v1/session"), 200)));
+        UUID original = UUID.randomUUID(), key = UUID.randomUUID();
+        db.update("""
+                INSERT INTO private_list_item(id,owner_id,creation_key,name,quantity,unit,private_note,created_at)
+                VALUES (?,?,?,'Kaffee',0.5,'kg','Nur für Alex',CURRENT_TIMESTAMP)
+                """, original, user, key);
+        var schema = new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.ClassPathResource("schema.sql"));
+        schema.execute(db.getDataSource());
+        schema.execute(db.getDataSource());
+        assertEquals(original.toString(), id(call(mvc, actor, post(ITEMS)
+                .header("Idempotency-Key", key).content(COFFEE), 200)));
     }
 
     @Test void shoppingWithoutAHouseholdKeepsItemsAndNotesPrivate() throws Exception {
