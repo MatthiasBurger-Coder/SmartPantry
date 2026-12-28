@@ -1,10 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { AppState, BackHandler, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native';
+import { AppState, BackHandler, Linking, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native';
 import { addNetworkStateListener } from 'expo-network';
 import { randomUUID } from 'expo-crypto';
 import * as secure from 'expo-secure-store';
 import tokens from '@smartpantry/design-system/native';
-import { createAccount } from '@smartpantry/api';
+import { createAccount, invitationTokenFromPath } from '@smartpantry/api';
+import { InvitationScreen } from './InvitationScreen';
 import { Dashboard } from './Dashboard';
 import { ProfileFields } from './ProfileFields';
 
@@ -17,6 +18,18 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
   const s = useSyncExternalStore(model.subscribe, model.snapshot);
   const c = tokens[useColorScheme() === 'dark' ? 'dark' : 'light'];
   const [now, time] = useState(Date.now);
+  const [invitation, setInvitation] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    let received = false;
+    function open(url?: string | null) {
+      if (!active || !url || !/^smartpantry:\/\/invite(?:[#/?]|$)/.test(url)) return;
+      setInvitation(invitationTokenFromPath('/' + url.slice('smartpantry://'.length)) ?? '');
+    }
+    const listener = Linking.addEventListener('url', event => { received = true; open(event.url); });
+    Linking.getInitialURL().then(url => { if (!received) open(url); }).catch(() => {});
+    return () => { active = false; listener.remove(); };
+  }, []);
   useEffect(() => {
     const visibility = AppState.addEventListener('change', status => {
       void model.act(status === 'active' ? 'foreground' : 'background');
@@ -53,6 +66,8 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
   }, [model, profile, saving]);
 
   if (s.screen === 'account') {
+    if (invitation !== null) return <InvitationScreen key={invitation} token={invitation} model={model}
+      close={() => setInvitation(null)} />;
     return <Dashboard displayName={s.name} busy={s.busy} message={s.message} community={model}
       onProfile={() => void model.act('profile')} onLogout={() => void model.act('logout')} />;
   }
@@ -86,6 +101,12 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
     <View style={{ backgroundColor: c.surface, padding: 18, borderRadius: 18, gap: 14 }}>
       <Text accessibilityRole="header" style={{ ...text, fontSize: 23, fontWeight: '700' }}>{titles[s.screen]}</Text>
       {s.message && !s.profileError && <Text accessibilityLiveRegion="polite" style={text}>{s.message}</Text>}
+      {invitation !== null && (login || register || verify) && <>
+        <Text style={text}>Melde dich mit der eingeladenen E-Mail-Adresse an. Danach kannst du über den Beitritt entscheiden.</Text>
+        <Pressable accessibilityRole="button" onPress={() => setInvitation(null)} style={{ minHeight: 48, justifyContent: 'center' }}>
+          <Text style={{ color: c.action }}>Einladung verwerfen</Text>
+        </Pressable>
+      </>}
       {register && field('displayName', 'Anzeigename')}
       {(login || register || verify) && field('email', 'E-Mail-Adresse')}
       {(login || register) && field('password', 'Passwort')}

@@ -55,6 +55,14 @@ final class JsonInput {
         return UUID.fromString(keys.getFirst());
     }
 
+    static UUID pathId(String value) {
+        try {
+            UUID id = UUID.fromString(value);
+            if (id.version() == 4 && id.variant() == 2 && id.toString().equalsIgnoreCase(value)) return id;
+        } catch (IllegalArgumentException ignored) {}
+        throw new Invalid(400);
+    }
+
     static JsonNode read(HttpServletRequest request, int limit) {
         try {
             var type = MediaType.parseMediaType(request.getContentType());

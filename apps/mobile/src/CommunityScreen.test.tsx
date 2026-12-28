@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { BackHandler } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { BackHandler, Linking, Share } from 'react-native';
 import { Account } from './Account';
 
 jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
@@ -18,6 +18,7 @@ const press = async (label: string) => fireEvent.press(await screen.findByRole('
 const fill = async (label: string, value: string) => fireEvent.changeText(screen.getByLabelText(label), value);
 
 async function overview() {
+  jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(null);
   const request = jest.fn().mockResolvedValueOnce(json({
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', displayName: 'Alex'
   }));
@@ -47,10 +48,58 @@ test('Haushalt entsteht erst bei Bestätigung, Android-Zurück verwirft den erst
   await press('Haushalt gründen');
   expect(await screen.findByText('Rolle: Admin')).toBeVisible();
   expect(screen.getByText('Zuhause')).toBeVisible();
-  expect(request).toHaveBeenLastCalledWith('/api/v1/me/household', expect.objectContaining({
+  expect(request).toHaveBeenCalledWith('/api/v1/me/household', expect.objectContaining({
     method: 'POST', body: JSON.stringify({ name: 'Zuhause' }),
     headers: expect.objectContaining({ Authorization: 'Bearer test-session', 'Idempotency-Key': expect.any(String) })
   }));
+});
+
+test('Admin kann die personalisierte Einladung teilen, ersetzen und widerrufen', async () => {
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  const request = await overview();
+  const home = { id: 'hh', name: 'Zuhause', role: 'ADMIN' };
+  const details = { ...home, membershipId: 'aa', personalName: null, members: [{ id: 'aa', displayName: 'Alex', role: 'ADMIN' }] };
+  const token = 'A'.repeat(43);
+  const inv = { id: 'inv', email: 'lisa@example.invalid', expiresAt: '2027-01-01T10:00:00Z' };
+  request.mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json(details)).mockResolvedValueOnce(json([]));
+  await press('Gemeinschaften');
+  await screen.findByText('Mitglieder (1)');
+  await fill('E-Mail-Adresse der eingeladenen Person', inv.email);
+  request.mockResolvedValueOnce(json({ invitation: inv, linkPath: '/invite#' + token }, 201))
+    .mockResolvedValueOnce(json(details)).mockResolvedValueOnce(json([inv]));
+  await press('Einladung erstellen');
+  await press('Link teilen');
+  expect(share).toHaveBeenCalledWith({ message: 'smartpantry://invite#' + token });
+  await press('Einladung für ' + inv.email + ' bearbeiten');
+  const changed = { ...inv, email: 'sam@example.invalid' };
+  await fill('E-Mail-Adresse der eingeladenen Person', changed.email);
+  request.mockResolvedValueOnce(json({ invitation: changed, linkPath: '/invite#' + 'B'.repeat(43) }, 201))
+    .mockResolvedValueOnce(json(details)).mockResolvedValueOnce(json([changed]));
+  await press('Einladung ersetzen');
+  await press('Einladung für ' + changed.email + ' widerrufen');
+  request.mockResolvedValueOnce(empty()).mockResolvedValueOnce(json(details)).mockResolvedValueOnce(json([]));
+  await press('Bestätigen');
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Einladung für ' + changed.email + ' widerrufen' })).toBeNull());
+  expect(request.mock.calls.filter(([url, opts]) => url.endsWith('/invitations/inv') && opts.method === 'DELETE')).toHaveLength(1);
+});
+
+test('Einladungslink kehrt nach der Anmeldung zur Vorschau zurück und erteilt Rechte erst bei Beitritt', async () => {
+  const token = 'C'.repeat(43);
+  jest.spyOn(Linking, 'getInitialURL').mockResolvedValue('smartpantry://invite#' + token);
+  const request = jest.fn().mockResolvedValueOnce(new Response(null, {status: 401}));
+  await render(<Account request={request} diagnose={jest.fn()} />);
+  await screen.findByText(/eingeladenen E-Mail-Adresse/);
+  await fill('E-Mail-Adresse', 'lisa@example.invalid');
+  await fill('Passwort', 'synthetic-password');
+  request.mockResolvedValueOnce(json({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', displayName: 'Lisa', token: 'test' }))
+    .mockResolvedValueOnce(json({ householdName: 'Zuhause', inviterDisplayName: 'Alex' }));
+  await press('Anmelden');
+  await screen.findByText('Alex lädt dich in „Zuhause“ ein.');
+  expect(request.mock.calls.some(([url]) => url.endsWith('/accept'))).toBe(false);
+  request.mockResolvedValueOnce(json({ id: 'home', name: 'Zuhause', role: 'MEMBER' }));
+  await press('Beitreten');
+  await screen.findByText('Du gehörst jetzt zum Haushalt „Zuhause“.');
+  expect(request.mock.lastCall[1].body).toBe(JSON.stringify({token}));
 });
 
 test('Private Liste lädt nach Antwortverlust und wiederholt nur manuell mit demselben Schlüssel', async () => {

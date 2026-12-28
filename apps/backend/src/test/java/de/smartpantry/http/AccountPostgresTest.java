@@ -8,4 +8,4 @@ import org.springframework.test.context.TestPropertySource;
         "spring.datasource.url=jdbc:postgresql://postgres:5432/registration_test",
         "spring.datasource.username=postgres", "spring.datasource.password=registration_test"
 })
-class AccountPostgresTest extends AccountPostgresCases {}
+class AccountPostgresTest extends HouseholdWorkflowCases {}

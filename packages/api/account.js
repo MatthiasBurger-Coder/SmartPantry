@@ -85,6 +85,15 @@ export function createAccount({ request, storage, uuid, android = false }) {
   }
   const householdPath = 'me/household';
   const itemsPath = 'me/shopping-list/items';
+  const invitationsPath = householdPath + '/invitations';
+  const sharedItemsPath = id => 'households/' + encodeURIComponent(id) + '/shopping-list/items';
+  const sharingPath = (home, item) => sharedItemsPath(home) + '/' + encodeURIComponent(item) + '/sharing';
+  function writeIntent(path, method, input) {
+    const current = revision;
+    const key = uuid();
+    const body = { ...input };
+    return () => resource(path, method, current, body, { 'Idempotency-Key': key });
+  }
   function requireActive(current) {
     if (deadline !== undefined && Date.now() >= deadline) expire();
     if (!owner || background || state.screen !== 'account' || current !== revision)
@@ -96,7 +105,7 @@ export function createAccount({ request, storage, uuid, android = false }) {
     try {
       result = await session(method, body, path, current, { ...headers, 'X-Correlation-ID': uuid() });
     } catch {
-      throw new Error(method === 'POST'
+      throw new Error(method !== 'GET'
         ? 'Speichern wurde nicht bestätigt. Bitte erneut laden oder unverändert wiederholen.'
         : 'Daten konnten nicht geladen werden. Bitte prüfe die Verbindung.');
     }
@@ -107,14 +116,17 @@ export function createAccount({ request, storage, uuid, android = false }) {
     }
     if (result.status === 409) {
       if (result.data.code === 'ALREADY_IN_HOUSEHOLD') throw new Error('Du gehörst bereits zu einem Haushalt.');
+      if (result.data.code === 'INVITATION_CLOSED') throw new Error('Die Einladung ist nicht mehr offen.');
       throw new Error('Der Vorgang wurde bereits mit anderen Angaben begonnen.');
     }
+    if (result.status === 403) throw new Error('Dein Konto hat für diesen Vorgang keine Berechtigung.');
+    if (result.status === 410) throw new Error('Die Einladung ist ungültig oder abgelaufen. Bitte fordere einen neuen Link an.');
+    if (result.status === 404) throw new Error('Der Eintrag ist für dein Konto nicht verfügbar.');
     if (result.status === 400) throw new Error('Bitte prüfe die Eingaben.');
-    const emptyHousehold = path === householdPath && method === 'GET' && result.status === 204;
-    if (!(emptyHousehold || result.status === 200 || (method === 'POST' && result.status === 201)))
+    if (![200, 201, 204].includes(result.status))
       throw new Error('Anfrage fehlgeschlagen. Bitte erneut laden.');
     if (!arm(result.until)) throw new Error('Sitzung abgelaufen.');
-    return emptyHousehold ? null : result.data;
+    return result.status === 204 ? null : result.data;
   }
   async function logout() {
     navigate('pending', 'Abmeldung noch nicht bestätigt. Verbindung prüfen.');
@@ -280,18 +292,24 @@ export function createAccount({ request, storage, uuid, android = false }) {
     subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback); },
     snapshot: () => state, act,
     getHousehold: () => resource(householdPath, 'GET', revision),
-    householdCreation(name) {
-      const current = revision;
-      const key = uuid();
-      return () => resource(householdPath, 'POST', current, { name }, { 'Idempotency-Key': key });
-    },
+    householdCreation: name => writeIntent(householdPath, 'POST', { name }),
+    getHouseholdMembers: () => resource(householdPath + '/details', 'GET', revision),
+    updateHouseholdName: name => resource(householdPath, 'PATCH', revision, { name }),
+    updateHouseholdAlias: personalName => resource(householdPath, 'PATCH', revision, { personalName }),
+    removeHouseholdMember: id => resource(householdPath + '/members/' + encodeURIComponent(id), 'DELETE', revision),
+    leaveHousehold: id => resource(householdPath + '/membership/' + encodeURIComponent(id), 'DELETE', revision),
+    getInvitations: () => resource(invitationsPath, 'GET', revision),
+    invitationCreation: email => writeIntent(invitationsPath, 'POST', { email }),
+    updateInvitation: (id, email) => writeIntent(invitationsPath + '/' + encodeURIComponent(id), 'PATCH', { email }),
+    revokeInvitation: id => resource(invitationsPath + '/' + encodeURIComponent(id), 'DELETE', revision),
+    previewInvitation: token => resource('invitations/preview', 'POST', revision, { token }),
+    acceptInvitation: token => resource('invitations/accept', 'POST', revision, { token }),
     getPrivateItems: () => resource(itemsPath, 'GET', revision),
-    privateItemCreation(input) {
-      const current = revision;
-      const key = uuid();
-      const item = { ...input };
-      return () => resource(itemsPath, 'POST', current, item, { 'Idempotency-Key': key });
-    },
+    privateItemCreation: input => writeIntent(itemsPath, 'POST', input),
+    getSharedItems: home => resource(sharedItemsPath(home), 'GET', revision),
+    sharedItemCreation: (home, input) => writeIntent(sharedItemsPath(home), 'POST', input),
+    shareItem: (home, item) => resource(sharingPath(home, item), 'PUT', revision),
+    withdrawItem: (home, item) => resource(sharingPath(home, item), 'DELETE', revision),
     dispose() {
       revision++;
       clearTimeout(timer);

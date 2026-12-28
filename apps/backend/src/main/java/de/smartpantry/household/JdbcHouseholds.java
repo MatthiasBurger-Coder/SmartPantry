@@ -21,7 +21,7 @@ public class JdbcHouseholds {
 
     private Optional<Membership> membership(UUID owner) {
         return db.query("""
-                SELECT h.id,h.name,m.role,h.created_by,h.creation_key,h.creation_name
+                SELECT h.id,COALESCE(m.personal_name,h.name) AS name,m.role,h.created_by,h.creation_key,h.creation_name
                 FROM household_member m JOIN household h ON h.id=m.household_id WHERE m.user_id=?
                 """, (row, index) -> new Membership(new Household(row.getObject("id", UUID.class),
                 row.getString("name"), Household.Role.valueOf(row.getString("role"))),
@@ -32,7 +32,7 @@ public class JdbcHouseholds {
     @Transactional
     public Creation create(UUID owner, UUID key, String name) {
         // Auch zwei Sitzungen desselben Kontos können gleichzeitig gründen.
-        db.queryForObject("SELECT id FROM user_account WHERE id=? FOR UPDATE", UUID.class, owner);
+        db.queryForObject("SELECT id FROM user_account WHERE id=? FOR NO KEY UPDATE", UUID.class, owner);
         var existing = membership(owner);
         if (existing.isPresent()) {
             var membership = existing.get();
@@ -45,8 +45,8 @@ public class JdbcHouseholds {
         var household = new Household(UUID.randomUUID(), name, Household.Role.ADMIN);
         db.update("INSERT INTO household(id,name,created_by,creation_key,creation_name) VALUES(?,?,?,?,?)",
                 household.id(), name, owner, key, name);
-        db.update("INSERT INTO household_member(user_id,household_id,role) VALUES(?,?,?)",
-                owner, household.id(), household.role().name());
+        db.update("INSERT INTO household_member(user_id,household_id,role,membership_id) VALUES(?,?,?,?)",
+                owner, household.id(), household.role().name(), UUID.randomUUID());
         return new Creation(Outcome.CREATED, Optional.of(household));
     }
 }

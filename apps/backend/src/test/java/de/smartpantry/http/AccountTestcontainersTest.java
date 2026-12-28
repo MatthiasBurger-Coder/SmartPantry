@@ -6,4 +6,4 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Tag("testcontainers")
 @Testcontainers
-class AccountTestcontainersTest extends AccountPostgresCases implements PostgresFixture {}
+class AccountTestcontainersTest extends HouseholdWorkflowCases implements PostgresFixture {}

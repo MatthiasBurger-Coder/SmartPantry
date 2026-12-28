@@ -9,8 +9,16 @@ export type ProfileField = 'displayName' | 'firstName' | 'lastName' | 'phoneNumb
   'street' | 'houseNumber' | 'postalCode' | 'city' | 'countryCode' | 'addressAddition';
 export const profileLabels: Record<ProfileField, string>;
 export type Household = { id: string; name: string; role: 'ADMIN' | 'MEMBER' };
+export type HouseholdDetails = Household & { membershipId: string; personalName: string | null;
+  members: { id: string; displayName: string; role: Household['role'] }[] };
+export type Invitation = { id: string; email: string; createdAt: string; expiresAt: string };
+export type InvitationResult = Invitation | { invitation: Invitation; linkPath: string };
+export function invitationTokenFromPath(path: string): string | null;
+export function invitationAppUrl(token: string): string;
 export type PrivateItemInput = { name: string; quantity: number; unit: string; privateNote?: string | null };
-export type PrivateItem = PrivateItemInput & { id: string; privateNote: string | null };
+export type PrivateItem = PrivateItemInput & { id: string; privateNote: string | null; householdId?: string; householdName?: string };
+export type SharedItemInput = { name: string; quantity: number; unit: string; recipient: 'SELF' | 'ALL' };
+export type SharedItem = Omit<SharedItemInput, 'recipient'> & { id: string; recipient: 'SELF' | 'MEMBER' | 'ALL'; ownerName: string | null };
 export type AccountState = {
   profile: Record<ProfileField | 'email', string> | null;
   profileError: ProfileField | null; reloadProfile: boolean;
@@ -30,8 +38,23 @@ export function createAccount(options: {
   snapshot(): AccountState;
   getHousehold(): Promise<Household | null>;
   householdCreation(name: string): () => Promise<Household>;
+  getHouseholdMembers(): Promise<HouseholdDetails>;
+  updateHouseholdName(name: string): Promise<HouseholdDetails>;
+  updateHouseholdAlias(name: string | null): Promise<HouseholdDetails>;
+  removeHouseholdMember(id: string): Promise<void>;
+  leaveHousehold(membershipId: string): Promise<void>;
+  getInvitations(): Promise<Invitation[]>;
+  invitationCreation(email: string): () => Promise<InvitationResult>;
+  updateInvitation(id: string, email: string): () => Promise<InvitationResult>;
+  revokeInvitation(id: string): Promise<void>;
+  previewInvitation(token: string): Promise<{ householdName: string; inviterDisplayName: string }>;
+  acceptInvitation(token: string): Promise<Household>;
   getPrivateItems(): Promise<PrivateItem[]>;
   privateItemCreation(item: PrivateItemInput): () => Promise<PrivateItem>;
+  getSharedItems(home: string): Promise<SharedItem[]>;
+  sharedItemCreation(home: string, input: SharedItemInput): () => Promise<SharedItem>;
+  shareItem(home: string, item: string): Promise<void>;
+  withdrawItem(home: string, item: string): Promise<void>;
   dispose(): void;
   act(action: 'start' | 'submit' | 'logout' | 'register' | 'login' | 'verify' | 'resend' |
     'profile' | 'saveProfile' | 'cancelProfile' | 'removeAddress' | 'invalidate' |

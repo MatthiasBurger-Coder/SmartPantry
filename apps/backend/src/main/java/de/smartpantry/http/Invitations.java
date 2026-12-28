@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/me/household/invitations")
 class Invitations {
     record Invitation(UUID id, String email, Instant createdAt, Instant expiresAt) {}
+    private record Admin(UUID owner, UUID household) {}
     private static final Duration LIFETIME = Duration.ofHours(24);
     private static final RowMapper<Invitation> INVITATION = (row, index) -> new Invitation(
             row.getObject("id", UUID.class), row.getString("recipient"),
@@ -36,28 +38,39 @@ class Invitations {
     }
 
     private ResponseEntity<?> asAdmin(HttpServletRequest request, HttpServletResponse response,
-                                      BiFunction<UUID, Instant, ResponseEntity<?>> action) {
+                                      BiFunction<Admin, Instant, ResponseEntity<?>> action) {
         return sessions.authenticated(request, response, (owner, now) -> {
             var households = db.queryForList("""
                     SELECT h.id FROM household_member m JOIN household h ON h.id=m.household_id
-                    WHERE m.user_id=? AND m.role='ADMIN' FOR UPDATE OF h,m
+                    WHERE m.user_id=? AND m.role='ADMIN' FOR NO KEY UPDATE OF h FOR UPDATE OF m
                     """, UUID.class, owner);
             if (households.isEmpty()) return ResponseEntity.status(403).build();
-            return action.apply(households.getFirst(), clock.instant().truncatedTo(ChronoUnit.MICROS));
+            return action.apply(new Admin(owner, households.getFirst()), clock.instant().truncatedTo(ChronoUnit.MICROS));
         });
     }
 
     @GetMapping
     ResponseEntity<?> open(HttpServletRequest request, HttpServletResponse response) {
-        return asAdmin(request, response, (household, now) -> ResponseEntity.ok(db.query("""
+        return asAdmin(request, response, (admin, now) -> ResponseEntity.ok(db.query("""
                 SELECT id,recipient,created_at,expires_at FROM household_invitation
                 WHERE household_id=? AND token_digest IS NOT NULL AND expires_at>? ORDER BY created_at,id
-                """, INVITATION, household, Timestamp.from(now))));
+                """, INVITATION, admin.household(), Timestamp.from(now))));
     }
 
     @PostMapping
     ResponseEntity<?> create(HttpServletRequest request, HttpServletResponse response) {
-        return asAdmin(request, response, (household, now) -> {
+        return issue(null, request, response);
+    }
+
+    @PatchMapping("/{invitationId}")
+    ResponseEntity<?> replace(@PathVariable String invitationId, HttpServletRequest request, HttpServletResponse response) {
+        return issue(invitationId, request, response);
+    }
+
+    private ResponseEntity<?> issue(String previousId, HttpServletRequest request, HttpServletResponse response) {
+        return asAdmin(request, response, (admin, now) -> {
+            UUID household = admin.household();
+            UUID replaces = previousId == null ? null : JsonInput.pathId(previousId);
             UUID key = JsonInput.idempotencyKey(request);
             var body = JsonInput.read(request);
             if (body.size() != 1 || !body.path("email").isString()) return JsonInput.error(400);
@@ -65,23 +78,31 @@ class Invitations {
             try { email = Registration.normalize(body.get("email").asString()); }
             catch (Registration.InvalidInput invalid) { return JsonInput.error(400); }
             var previous = db.query("""
-                    SELECT id,recipient,created_at,expires_at,token_digest IS NOT NULL AS enabled
+                    SELECT id,recipient,created_at,expires_at,replaces_id,token_digest IS NOT NULL AS enabled
                     FROM household_invitation WHERE household_id=? AND creation_key=?
                     """, (row, index) -> {
                 var invitation = INVITATION.mapRow(row, index);
-                if (!invitation.email().equals(email)) return conflict("KEY_REUSED");
+                if (!invitation.email().equals(email) || !Objects.equals(replaces, row.getObject("replaces_id", UUID.class)))
+                    return conflict("KEY_REUSED");
                 if (!row.getBoolean("enabled") || !now.isBefore(invitation.expiresAt())) return conflict("INVITATION_CLOSED");
                 return ResponseEntity.ok(invitation);
             }, household, key);
             if (!previous.isEmpty()) return previous.getFirst();
 
+            if (replaces != null) {
+                int closed = db.update("""
+                        UPDATE household_invitation SET token_digest=NULL WHERE id=? AND household_id=?
+                        AND token_digest IS NOT NULL AND expires_at>?
+                        """, replaces, household, Timestamp.from(now));
+                if (closed == 0) return ResponseEntity.notFound().build();
+            }
             var invitation = new Invitation(UUID.randomUUID(), email, now, now.plus(LIFETIME));
             String token = OpaqueTokens.issue();
             db.update("""
-                    INSERT INTO household_invitation(id,household_id,creation_key,recipient,token_digest,created_at,expires_at)
-                    VALUES(?,?,?,?,?,?,?)
+                    INSERT INTO household_invitation(id,household_id,creation_key,recipient,token_digest,created_at,expires_at,replaces_id,inviter_id)
+                    VALUES(?,?,?,?,?,?,?,?,?)
                     """, invitation.id(), household, key, email, AccessLimits.hash(token),
-                    Timestamp.from(now), Timestamp.from(invitation.expiresAt()));
+                    Timestamp.from(now), Timestamp.from(invitation.expiresAt()), replaces, admin.owner());
             return ResponseEntity.status(201).body(Map.of("invitation", invitation, "linkPath", "/invite#" + token));
         });
     }
@@ -92,14 +113,11 @@ class Invitations {
 
     @DeleteMapping("/{invitationId}")
     ResponseEntity<?> revoke(@PathVariable String invitationId, HttpServletRequest request, HttpServletResponse response) {
-        return asAdmin(request, response, (household, now) -> {
-            UUID id;
-            try { id = UUID.fromString(invitationId); }
-            catch (IllegalArgumentException invalid) { return JsonInput.error(400); }
-            if (!id.toString().equalsIgnoreCase(invitationId)) return JsonInput.error(400);
+        return asAdmin(request, response, (admin, now) -> {
+            UUID id = JsonInput.pathId(invitationId);
             int rows = db.update("""
                     UPDATE household_invitation SET token_digest=NULL WHERE id=? AND household_id=?
-                    """, id, household);
+                    """, id, admin.household());
             return rows == 0 ? ResponseEntity.notFound().build() : ResponseEntity.noContent().build();
         });
     }
