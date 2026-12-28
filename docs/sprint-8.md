@@ -60,3 +60,25 @@ Für den aktuellen Stand fehlen die Installation auf einem eigenen Android-Testg
 die native Fokus- und TalkBack-Prüfung sowie die Zwei-Geräte-Abnahme. Die
 vorhandenen Emulatoren dienen früheren Sprints. Der Offline-Einkauf, der Beitritt
 über einen Link und das Teilen von Bedarfen sind weitere offene Teile des Epics.
+
+## Nachweis für #76 und #78
+
+Stand der Implementierung auf `iteration-8`: PC `ec3127e`, gemeinsame und
+private Listen `0dbbdfd`, Haushaltsverwaltung und Android `6234de2`. Die
+folgenden Ergebnisse ergänzen den historischen Startbericht.
+
+| Ticket | Soll und beobachtetes Ergebnis | Prüfung |
+| --- | --- | --- |
+| #76 A1–A3 | Der Admin verwaltet zwei getrennte Links für dieselbe synthetische Adresse. Ersetzen, Widerruf, Ablauf exakt nach 24 Stunden, Wiederholung und der verweigerte Zugriff eines Nichtadmins entsprechen den Vorgaben. | PostgreSQL 18, Gradle `postgresTest` und `testcontainersTest`, je 54 bestandene Fälle im geprüften Stand. |
+| #76 A4 | In Chromium wurde der Link in die Zwischenablage kopiert. Android übergab den erzeugten Link an den nativen Teilendialog. Adresse und Linkgeheimnis erschienen bei Erstellung, Anzeige, Vorschau, falscher Adresse und Annahme nicht im aufgezeichneten Anwendungslog. | Chromium gegen Spring Boot, PostgreSQL und Mailpit mit `scripts/check-community.mjs`, Android-Komponententest mit `npm run test:android`, fokussierter MockMvc-Test `invitationRequestsKeepRecipientsAndLinkSecretsOutOfApplicationLogs`. Der Android-Test prüft die Übergabe an das Betriebssystem. |
+| #78 A1–A4 | Privater Kaffee bleibt nach Beitritt privat. Das Verschieben teilt einen einzelnen Bedarf ohne seine Notiz. Die persönliche Ansicht zeigt den Haushaltsnamen, der Rückzug betrifft allein den eigenen Anteil. Fremde Artikel und „Für alle“ erhalten keinen persönlichen Eintrag beim Ersteller. Direkte Zugriffe Dritter werden abgewiesen. | PostgreSQL und MockMvc prüfen Daten und Rechte, der Chromium-Test prüft die Ansichten für Alex und Lisa. Android-Komponententests prüfen persönliche und gemeinsame Ansicht, Erstellen für alle und Rückzug. 46 von 46 Android-Tests bestanden. |
+
+## Nachweis für #80 und #81
+
+| Ticket | Soll und beobachtetes Ergebnis | Prüfung |
+| --- | --- | --- |
+| #80 A1–A3 | Der Haken gehört zum konkreten Bedarf und zum eigenen Korb. Zwei konkurrierende vollständige Reservierungen ergeben einmal Erfolg und einmal 409. Zwei getrennte Teilmengen lassen sich gleichzeitig reservieren. Korrektur und Freigabe betreffen nur den eigenen Korb. Bei einem Konflikt laden beide Clients die belegte Menge und den Namen der einkaufenden Person nach. | Backend `c7aed7a`, PostgreSQL 18 mit zwei Sitzungen, gemeinsam 61 PostgreSQL-Fälle und 89 JUnit-Fälle bestanden. Chromium gegen Spring Boot und Mailpit mit `scripts/check-community.mjs`, Auswahl und Konflikt zusätzlich in Android mit `ShoppingTrips.test.tsx`. |
+| #81 A1–A3 | Alex prüft die Auswahl und schließt 0,5 Glas ab. Unbestätigter Tee bleibt offen, Lisas Brot bleibt in ihrem eigenen Korb. Eine Wiederholung nach Antwortverlust ergibt dasselbe Archiv. Ein erzwungener Datenbankfehler lässt Bedarf und Korb vollständig bestehen. Der Abschluss kommt ohne Kassenbon und Bestandsbuchung aus. | Derselbe Backend- und Chromium-Lauf. Nach den letzten Anpassungen bestanden alle sechs betroffenen PostgreSQL-Prüfungen. Android prüft Abbruch, Teilabschluss und dieselbe Wiederholung nach Antwortverlust. 49 Android-Komponententests und TSX-Typprüfung bestanden. |
+
+Der native Online- und Offline-Durchlauf auf zwei Geräten gehört zur
+Gesamtabnahme #89.

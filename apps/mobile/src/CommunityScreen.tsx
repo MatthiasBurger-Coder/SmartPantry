@@ -2,6 +2,7 @@ import { type ComponentRef, type Ref, useEffect, useRef, useState } from 'react'
 import { BackHandler, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native';
 import type { createAccount, Household, PrivateItem, SharedItem } from '@smartpantry/api';
 import { HouseholdManagement } from './HouseholdManagement';
+import { ShoppingTrips } from './ShoppingTrips';
 import tokens from '@smartpantry/design-system/native';
 
 export type CommunityModel = ReturnType<typeof createAccount>;
@@ -198,6 +199,10 @@ export function CommunityScreen({ model, household, close, headingRef }: Props) 
       </View>)}
       {shared && (home ? <>
         <Text accessibilityRole="header" style={text}>{home.name}</Text>
+        <ShoppingTrips key={home.id} model={model} home={home.id} items={sharedItems} refreshItems={async () => {
+          const current = await model.getSharedItems(home.id);
+          if (mounted.current) setSharedItems(current);
+        }} />
         {!sharedItems.length && <Text style={text}>Die gemeinsame Liste ist leer.</Text>}
         {sharedItems.map(item => <View key={item.id} style={{ padding: 10 }}>
           <Text style={text}>{item.name} · {item.quantity.toLocaleString('de-DE')} {item.unit}</Text>

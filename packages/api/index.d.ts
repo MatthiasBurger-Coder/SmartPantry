@@ -19,6 +19,11 @@ export type PrivateItemInput = { name: string; quantity: number; unit: string; p
 export type PrivateItem = PrivateItemInput & { id: string; privateNote: string | null; householdId?: string; householdName?: string };
 export type SharedItemInput = { name: string; quantity: number; unit: string; recipient: 'SELF' | 'ALL' };
 export type SharedItem = Omit<SharedItemInput, 'recipient'> & { id: string; recipient: 'SELF' | 'MEMBER' | 'ALL'; ownerName: string | null };
+export type TripQuantity = { itemId: string; quantity: number };
+export type ShoppingTrip = { id: string; shopperName: string; mine: boolean; status: 'OPEN' | 'COMPLETED' | 'CANCELLED';
+  version: number; items: (TripQuantity & { name: string; unit: string; ownerName: string | null })[] };
+export type Dissolution = { id: string; name: string; memberCount: number; personalItemCount: number;
+  commonItemCount: number; reservationCount: number; version: string };
 export type AccountState = {
   profile: Record<ProfileField | 'email', string> | null;
   profileError: ProfileField | null; reloadProfile: boolean;
@@ -43,6 +48,8 @@ export function createAccount(options: {
   updateHouseholdAlias(name: string | null): Promise<HouseholdDetails>;
   removeHouseholdMember(id: string): Promise<void>;
   leaveHousehold(membershipId: string): Promise<void>;
+  dissolutionPreview(): Promise<Dissolution>;
+  dissolveHousehold(preview: Dissolution): Promise<void>;
   getInvitations(): Promise<Invitation[]>;
   invitationCreation(email: string): () => Promise<InvitationResult>;
   updateInvitation(id: string, email: string): () => Promise<InvitationResult>;
@@ -55,6 +62,11 @@ export function createAccount(options: {
   sharedItemCreation(home: string, input: SharedItemInput): () => Promise<SharedItem>;
   shareItem(home: string, item: string): Promise<void>;
   withdrawItem(home: string, item: string): Promise<void>;
+  getShoppingTrips(home: string): Promise<ShoppingTrip[]>;
+  shoppingTripCreation(home: string): () => Promise<ShoppingTrip>;
+  setTripQuantity(home: string, trip: string, item: string, quantity: number, version?: number): Promise<ShoppingTrip>;
+  completeTrip(home: string, trip: string, version: number, items: TripQuantity[]): Promise<ShoppingTrip>;
+  discardTrip(home: string, trip: string): Promise<void>;
   dispose(): void;
   act(action: 'start' | 'submit' | 'logout' | 'register' | 'login' | 'verify' | 'resend' |
     'profile' | 'saveProfile' | 'cancelProfile' | 'removeAddress' | 'invalidate' |

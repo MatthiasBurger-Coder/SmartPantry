@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Share, Text, View } from 'react-native';
-import { invitationAppUrl, invitationTokenFromPath, type createAccount, type HouseholdDetails,
+import { invitationAppUrl, invitationTokenFromPath, type createAccount, type Dissolution, type HouseholdDetails,
   type Invitation, type InvitationResult } from '@smartpantry/api';
 import { Action, Entry, useCommunityColors } from './CommunityControls';
 
@@ -20,6 +20,7 @@ export function HouseholdManagement({ model, refresh }: Props) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<Confirmation>();
+  const [dissolution, setDissolution] = useState<Dissolution>();
   const active = useRef(false);
   const locked = useRef(false);
   const intent = useRef<(() => Promise<InvitationResult>) | null>(null);
@@ -120,6 +121,23 @@ export function HouseholdManagement({ model, refresh }: Props) {
             }
           }))}
         </View>)}
+        {dissolution ? <View>
+          {caption('„' + dissolution.name + '“ auflösen? Betroffene Mitglieder: ' + dissolution.memberCount +
+            '. Eigene offene Anteile werden privat übernommen: ' + dissolution.personalItemCount +
+            '. Einträge für alle entfallen: ' + dissolution.commonItemCount + '. Archiv und Einladungen werden gelöscht.')}
+          {dissolution.reservationCount > 0
+            ? caption('Noch abgehakte Mengen: ' + dissolution.reservationCount + '. Die einkaufenden Personen können ihren eigenen Einkauf abschließen oder verwerfen.')
+            : action('Auflösung bestätigen', () => void run(async () => {
+              const reviewed = dissolution;
+              setDissolution(undefined);
+              await model.dissolveHousehold(reviewed);
+              refresh();
+            }, false))}
+          {action('Auflösung abbrechen', () => setDissolution(undefined))}
+        </View> : action('Haushalt auflösen', () => void run(async () => {
+          const value = await model.dissolutionPreview();
+          if (active.current) setDissolution(value);
+        }, false))}
       </>}
       {confirm && <View>{caption(confirm.label)}
         {action('Bestätigen', () => void run(confirm.submit))}

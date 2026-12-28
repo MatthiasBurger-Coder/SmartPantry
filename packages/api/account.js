@@ -87,11 +87,13 @@ export function createAccount({ request, storage, uuid, android = false }) {
   const itemsPath = 'me/shopping-list/items';
   const invitationsPath = householdPath + '/invitations';
   const sharedItemsPath = id => 'households/' + encodeURIComponent(id) + '/shopping-list/items';
+  const tripsPath = id => 'households/' + encodeURIComponent(id) + '/shopping-trips';
+  const tripPath = (home, trip) => tripsPath(home) + '/' + encodeURIComponent(trip);
   const sharingPath = (home, item) => sharedItemsPath(home) + '/' + encodeURIComponent(item) + '/sharing';
   function writeIntent(path, method, input) {
     const current = revision;
     const key = uuid();
-    const body = { ...input };
+    const body = input === undefined ? undefined : { ...input };
     return () => resource(path, method, current, body, { 'Idempotency-Key': key });
   }
   function requireActive(current) {
@@ -115,9 +117,20 @@ export function createAccount({ request, storage, uuid, android = false }) {
       throw new Error('Sitzung abgelaufen. Bitte erneut anmelden.');
     }
     if (result.status === 409) {
-      if (result.data.code === 'ALREADY_IN_HOUSEHOLD') throw new Error('Du gehörst bereits zu einem Haushalt.');
-      if (result.data.code === 'INVITATION_CLOSED') throw new Error('Die Einladung ist nicht mehr offen.');
-      throw new Error('Der Vorgang wurde bereits mit anderen Angaben begonnen.');
+      const conflicts = {
+        ACTIVE_TRIP: 'Du hast bereits einen offenen Einkauf. Bitte lade ihn erneut.',
+        QUANTITY_UNAVAILABLE: 'Diese Menge ist bereits in einem anderen Einkauf belegt.',
+        TRIP_CHANGED: 'Der Einkauf wurde inzwischen geändert. Bitte prüfe die aktuelle Auswahl.',
+        TRIP_CLOSED: 'Dieser Einkauf ist bereits beendet.',
+        ITEM_RESERVED: 'Dieser Anteil ist bereits für einen Einkauf abgehakt.',
+        ACTIVE_PURCHASES: 'Es gibt noch abgehakte Mengen. Bitte zuerst die betroffenen Einkäufe klären.',
+        DISSOLUTION_CHANGED: 'Die Folgen haben sich geändert. Bitte öffne die Vorschau erneut.',
+        ALREADY_IN_HOUSEHOLD: 'Du gehörst bereits zu einem Haushalt.',
+        INVITATION_CLOSED: 'Die Einladung ist nicht mehr offen.'
+      };
+      const code = result.data?.code;
+      const message = Object.hasOwn(conflicts, code) ? conflicts[code] : 'Der Vorgang wurde bereits mit anderen Angaben begonnen.';
+      throw Object.assign(new Error(message), { status: 409, code });
     }
     if (result.status === 403) throw new Error('Dein Konto hat für diesen Vorgang keine Berechtigung.');
     if (result.status === 410) throw new Error('Die Einladung ist ungültig oder abgelaufen. Bitte fordere einen neuen Link an.');
@@ -298,6 +311,8 @@ export function createAccount({ request, storage, uuid, android = false }) {
     updateHouseholdAlias: personalName => resource(householdPath, 'PATCH', revision, { personalName }),
     removeHouseholdMember: id => resource(householdPath + '/members/' + encodeURIComponent(id), 'DELETE', revision),
     leaveHousehold: id => resource(householdPath + '/membership/' + encodeURIComponent(id), 'DELETE', revision),
+    dissolutionPreview: () => resource(householdPath + '/dissolution', 'GET', revision),
+    dissolveHousehold: ({ id, version }) => resource(householdPath + '/dissolution', 'POST', revision, { id, version, confirm: true }),
     getInvitations: () => resource(invitationsPath, 'GET', revision),
     invitationCreation: email => writeIntent(invitationsPath, 'POST', { email }),
     updateInvitation: (id, email) => writeIntent(invitationsPath + '/' + encodeURIComponent(id), 'PATCH', { email }),
@@ -310,6 +325,12 @@ export function createAccount({ request, storage, uuid, android = false }) {
     sharedItemCreation: (home, input) => writeIntent(sharedItemsPath(home), 'POST', input),
     shareItem: (home, item) => resource(sharingPath(home, item), 'PUT', revision),
     withdrawItem: (home, item) => resource(sharingPath(home, item), 'DELETE', revision),
+    getShoppingTrips: home => resource(tripsPath(home), 'GET', revision),
+    shoppingTripCreation: home => writeIntent(tripsPath(home), 'POST'),
+    setTripQuantity: (home, trip, item, quantity, version) =>
+      resource(tripPath(home, trip) + '/items/' + encodeURIComponent(item), 'PUT', revision, { quantity, version }),
+    completeTrip: (home, trip, version, items) => resource(tripPath(home, trip) + '/complete', 'POST', revision, { version, items }),
+    discardTrip: (home, trip) => resource(tripPath(home, trip), 'DELETE', revision),
     dispose() {
       revision++;
       clearTimeout(timer);

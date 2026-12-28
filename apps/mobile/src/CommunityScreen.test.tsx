@@ -29,6 +29,31 @@ async function overview() {
 
 afterEach(() => jest.restoreAllMocks());
 
+test('Eigener gemeinsamer Artikel bleibt persönlich, „Für alle“ wird getrennt angelegt', async () => {
+  const request = await overview();
+  const home = { id: 'hh', name: 'Zuhause', role: 'MEMBER' };
+  const own = { id: 'milk', name: 'Milch', quantity: 1, unit: 'Liter', recipient: 'SELF', ownerName: 'Alex' };
+  const personal = { ...own, householdId: home.id, householdName: home.name, privateNote: 'Nur privat' };
+  request.mockResolvedValueOnce(json([personal]));
+  await press('Zur Einkaufsliste');
+  await screen.findByText('Nur privat');
+  request.mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json([own]));
+  await press('Gemeinschaftsliste öffnen');
+  await screen.findByText('Milch · 1 Liter');
+  expect(screen.queryByText('Nur privat')).toBeNull();
+  await fill('Artikel', 'Wasser');
+  await fireEvent.press(screen.getByRole('checkbox', {name: /Für alle/}));
+  request.mockResolvedValueOnce(json({id:'water',name:'Wasser',quantity:1,unit:'Stück',recipient:'ALL',ownerName:null}, 201));
+  await press('Gemeinsam hinzufügen');
+  await screen.findByText('Wasser · 1 Stück');
+  expect(JSON.parse(request.mock.lastCall[1].body).recipient).toBe('ALL');
+  await press('Zurück auf meine private Liste');
+  request.mockResolvedValueOnce(empty()).mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json([]));
+  await press('Bestätigen');
+  await screen.findByText('Die gemeinsame Liste ist leer.');
+  expect(request.mock.calls.some(([url, opts]) => url.endsWith('/milk/sharing') && opts.method === 'DELETE')).toBe(true);
+});
+
 test('Haushalt entsteht erst bei Bestätigung, Android-Zurück verwirft den ersten Entwurf', async () => {
   const back = jest.spyOn(BackHandler, 'addEventListener');
   const request = await overview();
@@ -55,7 +80,7 @@ test('Haushalt entsteht erst bei Bestätigung, Android-Zurück verwirft den erst
 });
 
 test('Admin kann die personalisierte Einladung teilen, ersetzen und widerrufen', async () => {
-  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction, activityType: undefined });
   const request = await overview();
   const home = { id: 'hh', name: 'Zuhause', role: 'ADMIN' };
   const details = { ...home, membershipId: 'aa', personalName: null, members: [{ id: 'aa', displayName: 'Alex', role: 'ADMIN' }] };
@@ -100,6 +125,58 @@ test('Einladungslink kehrt nach der Anmeldung zur Vorschau zurück und erteilt R
   await press('Beitreten');
   await screen.findByText('Du gehörst jetzt zum Haushalt „Zuhause“.');
   expect(request.mock.lastCall[1].body).toBe(JSON.stringify({token}));
+});
+
+test('Einladung bleibt über Registrierung, E-Mail-Bestätigung und Anmeldung erhalten', async () => {
+  const token = 'D'.repeat(43);
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  jest.spyOn(Linking, 'getInitialURL').mockResolvedValue('smartpantry://invite#' + token);
+  const request = jest.fn().mockResolvedValueOnce(new Response(null, {status: 401}));
+  await render(<Account request={request} diagnose={jest.fn()} />);
+  await screen.findByText(/eingeladenen E-Mail-Adresse/);
+  request.mockResolvedValueOnce(json({ text: 'Testbedingungen', version: 'v1' }));
+  await press('Konto erstellen');
+  await fill('Anzeigename', 'Lisa');
+  await fill('E-Mail-Adresse', 'lisa@example.invalid');
+  await fill('Passwort', 'synthetic-password');
+  await fireEvent.press(screen.getByRole('checkbox'));
+  request.mockResolvedValueOnce(json({ id }, 201));
+  await press('Konto erstellen');
+  await screen.findByLabelText('Bestätigungscode');
+  await fill('Bestätigungscode', '01234567');
+  request.mockResolvedValueOnce(empty());
+  await press('E-Mail bestätigen');
+  await screen.findByText(/Du kannst dich jetzt anmelden/);
+  await fill('Passwort', 'synthetic-password');
+  request.mockResolvedValueOnce(json({ id, displayName: 'Lisa', token: 'test' }))
+    .mockResolvedValueOnce(json({ householdName: 'Zuhause', inviterDisplayName: 'Alex' }));
+  await press('Anmelden');
+  await screen.findByText('Alex lädt dich in „Zuhause“ ein.');
+  await press('Ablehnen');
+  await screen.findByRole('header', { name: 'Guten Morgen, Lisa!' });
+  expect(request.mock.calls.some(([url]) => url.endsWith('/accept'))).toBe(false);
+});
+
+test('Auflösung zeigt betroffene Mengen und sperrt die Bestätigung bei laufenden Haken', async () => {
+  const request = await overview();
+  const home = { id: 'hh', name: 'Zuhause', role: 'ADMIN' };
+  const members = { ...home, membershipId: 'aa', personalName: null, members: [] };
+  const preview = { ...home, version: 'stand', memberCount: 2, personalItemCount: 2, commonItemCount: 1, reservationCount: 1 };
+  request.mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json(members)).mockResolvedValueOnce(json([]));
+  await press('Gemeinschaften');
+  request.mockResolvedValueOnce(json(preview));
+  await press('Haushalt auflösen');
+  await screen.findByText(/Noch abgehakte Mengen: 1/);
+  expect(screen.queryByRole('button', { name: 'Auflösung bestätigen' })).toBeNull();
+  await press('Auflösung abbrechen');
+  request.mockResolvedValueOnce(json({ ...preview, reservationCount: 0 }));
+  await press('Haushalt auflösen');
+  expect(request.mock.calls.some(([, options]) => options.method === 'POST')).toBe(false);
+  request.mockResolvedValueOnce(empty()).mockResolvedValueOnce(empty());
+  await press('Auflösung bestätigen');
+  await screen.findByText('Du gehörst noch keinem Haushalt an.');
+  expect(request.mock.calls.find(([, options]) => options.method === 'POST')?.[1].body)
+    .toBe(JSON.stringify({ id: home.id, version: preview.version, confirm: true }));
 });
 
 test('Private Liste lädt nach Antwortverlust und wiederholt nur manuell mit demselben Schlüssel', async () => {

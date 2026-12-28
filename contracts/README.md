@@ -130,3 +130,25 @@ Für die Limits gelten `smartpantry.limit.<aktion>.seconds`, `.email` und
 Anmeldung zählen Fehlversuche. Die Quelle ist die direkte Adresse der
 HTTP-Verbindung. Bei vorgeschaltetem Proxy teilen sich dessen Nutzer das
 Quellenlimit. Das Deployment muss dies bei der Konfiguration berücksichtigen.
+
+## Haushalte, Einladungen und Listen
+
+Die aktuelle Sitzung bestimmt die handelnde Person. Über
+`GET /api/v1/me/household` ermitteln die Clients den eigenen Haushalt. Eine
+fehlende Mitgliedschaft ergibt 204. Die Haushalts-ID in einer Listenroute
+ersetzt keine Mitgliedschaftsprüfung. Private Notizen erscheinen ausschließlich
+in der persönlichen Liste.
+
+Die Einladungsverwaltung gibt das Linkgeheimnis bei der ersten Erstellung oder
+Ersetzung einmalig als Fragment von `/invite` zurück. Die Weboberfläche bietet
+die Übergabe an `smartpantry://invite` an. Mit `EXPO_PUBLIC_WEB_URL` kann die
+Android-App eine gemeinsame Webadresse für den nativen Teilendialog verwenden.
+Vorschau und Beitritt senden das Fragment im JSON-Anfragekörper. Ein Beitritt
+braucht eine ausdrückliche Bestätigung.
+
+Ein Einkauf reserviert Teilmengen anhand der ID des einzelnen Bedarfs.
+Änderungen an einem Korb können seine Version mitführen. Beim Abschluss sendet
+der Client die geprüfte Version und die tatsächlich gekauften Mengen. Nach
+einer verlorenen Antwort kann er denselben Abschluss wiederholen. Status 409
+mit `QUANTITY_UNAVAILABLE` oder `TRIP_CHANGED` veranlasst die Clients, offene
+Einkäufe und Anteile neu zu laden. [OpenAPI-Vertrag](openapi.json)
