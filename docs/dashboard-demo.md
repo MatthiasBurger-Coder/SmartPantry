@@ -9,11 +9,16 @@ lag für einen pixelgenauen Vergleich nicht vor.
 
 ## Einbindung durch [#68](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/68)
 
-[Account.jsx](../apps/admin/src/Account.jsx) zeigt die Übersicht ausschließlich
-im Zustand `account`. Beide Namensstellen und die Initialen verwenden den
+[Account.jsx](../apps/admin/src/Account.jsx) zeigt die Übersicht im Zustand
+`account` und das Profil im Zustand `profile` neben derselben Seitenleiste.
+Der aktive Menüpunkt ist markiert. Im Profil öffnet „Einstellungen“ einen
+Hinweis und behält den Entwurf. „Übersicht“ verwirft ihn wie „Abbrechen“.
+Während des Speicherns sind beide Rückwege gesperrt.
+Beide Namensstellen und die Initialen verwenden den
 bestätigten Anzeigenamen aus `createAccount`. Die Demo erhält keine Kontodaten.
-Beim Wechsel zum Profil, zur Sitzungsprüfung oder zur Abmeldung wird die
-Übersicht samt Auswahl und Rückmeldungen entfernt. Das bestehende Profilformular
+Beim Wechsel zum Profil werden die Karten, die lokale Auswahl und die
+Rückmeldungen entfernt. Bei Sitzungsprüfung oder Abmeldung verschwindet
+auch die Seitenleiste. Das bestehende Profilformular
 bleibt für alle Änderungen zuständig. Die Suche liegt außerhalb des Formulars.
 
 Der separate Testrahmen aus #69 entfällt. Der [Browservergleich](../e2e/dashboard-demo.spec.mjs)

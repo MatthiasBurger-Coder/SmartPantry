@@ -46,6 +46,26 @@ test.each([null, 'Testhaushalt'])('HOME-01 · Übersicht unabhängig vom Haushal
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+test('Das Profil bleibt neben dem Menü, Demoziele erhalten den Entwurf und Übersicht bricht ab', async () => {
+  const request = await open();
+  const menu = screen.getByRole('navigation', { name: 'Hauptnavigation' });
+  const account = screen.getByRole('region', { name: 'Benutzerkonto' });
+  expect(within(account).getByRole('button', { name: 'Mein Profil', current: 'page' })).toBeTruthy();
+  expect(within(menu).getByRole('button', { name: 'Übersicht' }).hasAttribute('aria-current')).toBe(false);
+  expect(screen.getByRole('button', { name: 'Abmelden' })).toBeTruthy();
+  change('Anzeigename', 'Entwurf');
+  click('Einstellungen');
+  click('Schließen');
+  click('Mein Profil');
+  expect(screen.getByLabelText('Anzeigename').value).toBe('Entwurf');
+  expect(within(account).getByText('Alex')).toBeTruthy();
+  click('Übersicht');
+  await overview('Alex');
+  expect(screen.getByRole('navigation')).toBe(menu);
+  expect(screen.queryByLabelText('Anzeigename')).toBeNull();
+  expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET']);
+});
+
 test('ACC-3 · nur die bestätigte Profiländerung übersteht einen Neustart', async () => {
   const saved = { ...empty, displayName: 'Sam' };
   const request = vi.fn().mockResolvedValueOnce(Response.json(alex))

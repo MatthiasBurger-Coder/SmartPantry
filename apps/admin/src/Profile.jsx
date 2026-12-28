@@ -56,8 +56,6 @@ export function Profile({ state, model }) {
         : profile && <button className="sp-button" type="submit" disabled={busy}>Speichern</button>}
       <button type="button" className="sp-button sp-button--secondary"
         disabled={busy} onClick={() => model.act('cancelProfile')}>Abbrechen</button>
-      <button type="button" className="sp-button sp-button--secondary"
-        onClick={() => model.act('logout')}>Abmelden</button>
     </div>
   </>;
 }
