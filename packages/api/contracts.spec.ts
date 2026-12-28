@@ -274,3 +274,17 @@ test('LOG-11-3 · Timeout, HTTP-Fehler, fremde Routen und Telemetrie', async () 
     expect(report.mock.calls).toEqual([['API_TIMEOUT',ids[0]],['API_FAILURE',ids[1]]]);
   } finally { vi.useRealTimers(); }
 });
+
+test('#95 · nur personenbezogene Anteile enthalten eine Mitglieds-ID', () => {
+  const valid = validator.compile(api.components.schemas.HouseholdItem);
+  const row = {id:crypto.randomUUID(),name:'Glas',unit:'Stück',quantity:1};
+  for (const recipient of ['SELF','MEMBER']) {
+    const share = {...row,recipient,ownerName:'Alex'};
+    expect(valid({...share,membershipId:crypto.randomUUID()})).toBe(true);
+    expect(valid({...share,membershipId:null})).toBe(false);
+    expect(valid(share)).toBe(false);
+  }
+  const all = {...row,recipient:'ALL',ownerName:null};
+  expect(valid({...all,membershipId:null})).toBe(true);
+  expect(valid({...all,membershipId:crypto.randomUUID()})).toBe(false);
+});

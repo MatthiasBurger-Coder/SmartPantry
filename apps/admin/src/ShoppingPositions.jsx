@@ -1,12 +1,16 @@
 import React, { useRef, useState } from 'react';
 
-export function ShoppingPositions({ positions, model, homeId, admin, onWithdraw, reload }) {
+import { shoppingCards, stepQuantity } from '@smartpantry/api';
+import { Icon } from './DashboardDemo';
+
+export function ShoppingPositions({ title, add, trips = [], pick, locked, positions, model, homeId, admin, onWithdraw, reload }) {
   const [edit, setEdit] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const trigger = useRef(null);
   const positionRow = useRef(null);
   function finish() {
+    setError('');
     setEdit(null);
     requestAnimationFrame(() => (trigger.current?.isConnected ? trigger.current : positionRow.current)?.focus());
   }
@@ -30,23 +34,69 @@ export function ShoppingPositions({ positions, model, homeId, admin, onWithdraw,
     setEdit(change);
     setError('');
   }
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('');
+  const {cards, filters} = shoppingCards(positions, trips ?? [], query, filter);
+  const disabled = busy || locked || !trips || !!edit;
+  async function step(row, delta, context) {
+    setBusy(true);
+    setError('');
+    try {
+      await model.setOwnOpenQuantity(homeId, row.id, stepQuantity(row.open, delta), context);
+      await reload();
+    } catch (reason) { setError(reason.message || 'Menge konnte nicht geändert werden.'); }
+    finally { setBusy(false); }
+  }
   return <>
-    <ul>{positions.map(position => <li key={position.id}><details open={position.shares.length === 1}>
-      <summary><strong>{position.name}</strong> · {position.quantity.toLocaleString('de-DE')} {position.unit}</summary>
-      {position.shares.map(share => <div key={share.id}>
-        <p><strong>{share.recipient === 'ALL' ? 'Für alle' : 'Für ' + share.ownerName}</strong> ·
-          {' '}{share.quantity.toLocaleString('de-DE')} {share.unit}</p>
-        {(admin || share.recipient !== 'MEMBER') && <div className="profile-actions">
-          <button type="button" disabled={busy} onClick={event => start(event.currentTarget,{type:'quantity',id:share.id,name:position.name,context:position.editContext})}>
-            {share.recipient === 'SELF' ? 'Eigene offene Menge ändern' : 'Offene Menge für ' + (share.ownerName ?? 'alle') + ' ändern'}</button>
-          {share.recipient === 'SELF' && <button type="button" disabled={busy} onClick={() => onWithdraw(share)}>Zurück auf meine private Liste</button>}
-        </div>}
-      </div>)}
-      <button type="button" disabled={busy} onClick={event => start(event.currentTarget,{type:'name',id:position.id,name:position.name,context:position.editContext})}>
-        Gemeinsame Bezeichnung ändern</button>
-      {(admin || position.shares.every(share => share.recipient !== 'MEMBER')) && <button type="button" disabled={busy}
-        onClick={event => start(event.currentTarget,{type:'remove',id:position.id,name:position.name})}>Position entfernen</button>}
-    </details></li>)}</ul>
+    <div className="list-heading">
+      <div><h2>{title}</h2><span role="status">Gemeinsame Einkaufsliste · {cards.length} Artikel</span></div>
+      {add}
+    </div>
+    <div className="list-tools">
+      <input className="sp-input" type="search" aria-label="Artikel suchen" placeholder="Artikel suchen …"
+        value={query} onChange={event => setQuery(event.target.value)} />
+      {filters.map(([id,label]) => <button key={id} type="button" aria-pressed={filter === id}
+        onClick={() => setFilter(id)}>{label}</button>)}
+    </div>
+    {error && !edit && <p role="alert">{error}</p>}
+    {!positions.length ? <p>Die Gemeinschaftsliste ist leer.</p> : !cards.length && <p>Keine passenden Artikel.</p>}
+    {trips && cards.map(position => <article className="shopping-card" key={position.id} aria-label={position.name}>
+      <input type="checkbox" checked={position.checked} disabled={disabled}
+        aria-label={position.name + ' · Anteil für meinen Einkauf auswählen'} onChange={() => pick(position)} />
+      <details open>
+        <summary><Icon name="cart" /> <strong>{position.name}</strong>
+          <span className="quantity-badge">{position.open.toLocaleString('de-DE')} {position.unit}</span>
+        </summary>
+        {position.shares.map(row => {
+          const who = row.ownerName ?? 'alle';
+          const label = position.name + ' für ' + who;
+          const amount = row.open.toLocaleString('de-DE');
+          return <div key={row.id} className="share-line">
+            <span className="share-avatar" aria-hidden="true">{(row.ownerName && Array.from(row.ownerName)[0]) ?? <Icon name="people" />}</span>
+            <span>{row.ownerName ?? 'Für alle'} · Offene Menge: {amount} {row.unit}</span>
+            {(admin || row.recipient !== 'MEMBER') && <div className="stepper">
+              <button type="button" disabled={disabled || !row.open} aria-label={label + ' verringern'}
+                onClick={() => step(row,-1,position.editContext)}>−</button>
+              <button type="button" disabled={disabled} aria-label={label + ' · offene Menge ändern · ' + amount + ' ' + row.unit}
+                onClick={event => start(event.currentTarget,{type:'quantity',id:row.id,name:label,context:position.editContext})}>{amount}</button>
+              <button type="button" disabled={disabled || row.open >= 999999999} aria-label={label + ' erhöhen'}
+                onClick={() => step(row,1,position.editContext)}>+</button>
+            </div>}
+            {row.recipient === 'SELF' && row.open > 0 && <button type="button" disabled={disabled}
+              aria-label={'Auf private Liste · ' + label} onClick={() => onWithdraw({...row,quantity:row.open})}>Auf private Liste</button>}
+          </div>;
+        })}
+        <footer className="profile-actions">
+          <button type="button" disabled={disabled} aria-label={'Bezeichnung ändern · ' + position.name}
+            onClick={event => start(event.currentTarget,{type:'name',id:position.id,name:position.name,context:position.editContext})}>
+            <Icon name="pencil" /> Bezeichnung ändern</button>
+          {(admin || position.shares.every(share => share.recipient !== 'MEMBER')) && <button type="button" disabled={disabled}
+            aria-label={'Entfernen · ' + position.name}
+            onClick={event => start(event.currentTarget,{type:'remove',id:position.id,name:position.name})}>
+            <Icon name="trash" /> Entfernen</button>}
+        </footer>
+      </details>
+    </article>)}
     {edit && <form key={edit.id} onSubmit={save}><fieldset disabled={busy}>
       <legend>{edit.name}</legend>
       {edit.type === 'remove' ? <p>Alle offenen Mengen dieser Position entfernen? Abgehakte Mengen bleiben im Einkauf.</p> :

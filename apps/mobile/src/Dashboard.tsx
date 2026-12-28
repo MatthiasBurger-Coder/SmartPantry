@@ -148,7 +148,7 @@ export function Dashboard({ displayName, busy, message, onProfile, onLogout, com
         nextFocus.current = 'notice';
         setNotice('Gemeinschaftsliste');
       }} onBack={notice === 'Gemeinschaftsliste' && returnToHousehold.current ? show('Gemeinschaften', 'nav-Gemeinschaften') : dismiss}
-      profileInitials={initials} openProfile={onProfile}
+      profileInitials={initials} openProfile={onProfile} openNotifications={show('Benachrichtigungen')}
       close={dismiss} headingRef={register('notice')} />
       {tabs(notice === 'Gemeinschaften' ? 'Gemeinschaften' : 'Einkaufsliste')}</>;
   }

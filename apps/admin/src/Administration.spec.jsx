@@ -15,11 +15,15 @@ test.each([true, false])('QA-22-1 · ausstehende Prüfung, Erfolg=%s', async rea
   render(<Administration />);
   const status = screen.getByRole('status');
   const retry = screen.getByRole('button', { name: 'Erneut prüfen' });
+  const back = screen.getByRole('button', { name: 'Zurück zur Anmeldung' });
+  back.focus();
+  expect(document.activeElement).toBe(back);
   expect(status.textContent).toBe('Prüfe Verbindung …');
   expect(retry.disabled).toBe(true);
   pending.resolve(Response.json({ status: ready ? 'UP' : 'DOWN' }));
   await waitFor(() => expect(status.textContent).toBe(ready ? 'Server bereit' : 'Server nicht verfügbar'));
   expect(retry.disabled).toBe(false);
+  expect(document.activeElement).toBe(back);
 });
 
 test('QA-22-2 · nach Netzfehler genau eine manuelle Wiederholung', async () => {

@@ -24,7 +24,7 @@ public class JdbcShoppingLists {
     public record PersonalItem(UUID id, String name, BigDecimal quantity, String unit, String privateNote,
             @JsonInclude(JsonInclude.Include.NON_NULL) UUID householdId,
             @JsonInclude(JsonInclude.Include.NON_NULL) String householdName) {}
-    public record HouseholdItem(UUID id, String name, BigDecimal quantity, String unit, Recipient recipient, String ownerName) {}
+    public record HouseholdItem(UUID id, String name, BigDecimal quantity, String unit, Recipient recipient, String ownerName, UUID membershipId) {}
     public record Position(UUID id, String name, String unit, BigDecimal quantity, List<HouseholdItem> shares) {}
     public record Choice(String placement, UUID positionId) {
         public static final Choice UNDECIDED = new Choice(null, null);
@@ -54,16 +54,19 @@ public class JdbcShoppingLists {
     private static final String SHARED = """
             SELECT * FROM (
                 SELECT p.id,COALESCE(p.position_id,p.id) AS position_id,p.name,p.quantity,p.unit,p.created_at,a.display_name AS owner_name,
+                       COALESCE(m.membership_id,m.user_id) AS membership_id,
                        CASE WHEN p.owner_id=? THEN 'SELF' ELSE 'MEMBER' END AS recipient
-                FROM private_list_item p JOIN user_account a ON a.id=p.owner_id WHERE p.household_id=?
+                FROM private_list_item p JOIN user_account a ON a.id=p.owner_id
+                JOIN household_member m ON m.user_id=p.owner_id AND m.household_id=p.household_id
+                WHERE p.household_id=?
                 UNION ALL
-                SELECT c.id,COALESCE(c.position_id,c.id),c.name,c.quantity,c.unit,c.created_at,NULL,'ALL'
+                SELECT c.id,COALESCE(c.position_id,c.id),c.name,c.quantity,c.unit,c.created_at,NULL,NULL,'ALL'
                 FROM household_common_item c WHERE c.household_id=?
             ) items
             """;
     private static final RowMapper<HouseholdItem> HOUSEHOLD_ITEM = (row, index) -> new HouseholdItem(
             row.getObject("id", UUID.class), row.getString("name"), row.getBigDecimal("quantity"), row.getString("unit"),
-            Recipient.valueOf(row.getString("recipient")), row.getString("owner_name"));
+            Recipient.valueOf(row.getString("recipient")), row.getString("owner_name"), row.getObject("membership_id", UUID.class));
     // Frühere Versionen speicherten den Schlüssel an der persönlichen Zeile.
     // Beim ersten Gebrauch und vor einer Übergabe übernehmen, auch bei parallelem Start mehrerer Instanzen.
     private static final String LEGACY_INTENT = """

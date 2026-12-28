@@ -18,18 +18,18 @@ test('F06 · gemischte Position schützt fremde Anteile und lässt Mitglieder de
     {...existing.shares[0],id:'all',recipient:'ALL',ownerName:null}]};
   const panel = admin => <ShoppingPositions model={model} admin={admin} homeId="h" positions={[row]} reload={vi.fn()} />;
   const view = render(panel(false));
-  fireEvent.click(view.container.querySelector('summary'));
-  expect(screen.queryByRole('button',{name:'Offene Menge für Alex ändern'})).toBeNull();
-  expect(screen.queryByRole('button',{name:'Position entfernen'})).toBeNull();
-  fireEvent.click(button('Offene Menge für alle ändern'));
+  expect(view.container.querySelector('details').open).toBe(true);
+  expect(screen.queryByRole('button',{name:'Glas für Alex · offene Menge ändern · 1 Stück'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Entfernen · Glas'})).toBeNull();
+  fireEvent.click(button('Glas für alle · offene Menge ändern · 1 Stück'));
   fireEvent.change(screen.getByLabelText('Neue offene Menge'),{target:{value:'0'}});
   fireEvent.click(button('Änderung speichern'));
   await vi.waitFor(() => expect(model.setOwnOpenQuantity).toHaveBeenCalledWith('h','all',0,undefined));
   await vi.waitFor(() => expect(screen.queryByRole('button',{name:'Änderung speichern'})).toBeNull());
   view.rerender(panel(true));
-  fireEvent.click(button('Offene Menge für Alex ändern'));
+  fireEvent.click(button('Glas für Alex · offene Menge ändern · 1 Stück'));
   fireEvent.click(button('Abbrechen'));
-  fireEvent.click(button('Position entfernen'));
+  fireEvent.click(button('Entfernen · Glas'));
   fireEvent.click(button('Entfernen bestätigen'));
   await vi.waitFor(() => expect(model.removeShoppingPosition).toHaveBeenCalledWith('h','p'));
 });
@@ -68,4 +68,112 @@ test('F07 · Rücknahme verwendet beim Wiederholen dieselbe Absicht', async () =
   await screen.findByText('Offener Anteil privat übernommen.');
   expect(model.withdrawal).toHaveBeenCalledTimes(1);
   expect(intent).toHaveBeenCalledTimes(2);
+});
+
+test('#95 · Filtern weist nichts zu, Auswahl und Reservierung gelten nur für den gewählten Anteil', async () => {
+  const olive = {name:'Marktoliven',unit:'Glas',quantity:1};
+  const lisa = {...olive,id:'l',recipient:'MEMBER',membershipId:'li',ownerName:'Lisa'};
+  const alex = {...olive,id:'a',recipient:'SELF',membershipId:'al',ownerName:'Alex'};
+  const positions = [
+    {...olive,id:'o',quantity:2,shares:[alex,lisa]},
+    {name:'Brot',id:'b',quantity:1,unit:'Stück',shares:[{...alex,name:'Brot',id:'b1',unit:'Stück'}]},
+    {name:'Milch',id:'m',quantity:1,unit:'Liter',shares:[{name:'Milch',id:'m1',quantity:1,unit:'Liter',recipient:'ALL',ownerName:null}]}
+  ];
+  const trip = {id:'t',mine:true,version:4,items:[]};
+
+  const model = {getHousehold:async () => home, getShoppingPositions:async () => positions,
+    getShoppingTrips:async () => [trip], setTripQuantity:vi.fn(async () => ({...trip,version:5,items:[{...lisa,itemId:lisa.id}]}))};
+  render(<ShoppingLists initialShared model={model} items={[]} setItems={vi.fn()} />);
+  const find = await screen.findByRole('searchbox');
+  fireEvent.change(find,{target:{value:' OLIV '}});
+  fireEvent.click(button('Für Lisa'));
+  expect(screen.getAllByRole('article')).toHaveLength(1);
+  expect(screen.getByText('2 Glas')).toBeTruthy();
+  expect(screen.getByText(/Alex · Offene Menge/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button('Abbrechen'));
+  expect(model.setTripQuantity).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox'));
+  const select = screen.getByRole('combobox');
+  expect(select.value).toBe('');
+  expect(Array.from(select.options,o=>o.value)).toEqual(['','a','l']);
+  fireEvent.change(select,{target:{value:'l'}});
+  fireEvent.click(button('Menge im Korb speichern'));
+  await screen.findByText('1 Glas');
+  expect(model.setTripQuantity).toHaveBeenCalledWith('h','t','l',1,4);
+  expect(screen.getByRole('checkbox').checked).toBe(true);
+  fireEvent.click(button('Für alle'));
+  expect(screen.getByText('Keine passenden Artikel.')).toBeTruthy();
+  fireEvent.change(find,{target:{value:''}});
+  expect(screen.getByRole('article',{name:'Milch'})).toBeTruthy();
+  fireEvent.click(button('Persönlich'));
+  fireEvent.click(button('Gemeinschaftsliste'));
+  expect((await screen.findByRole('searchbox')).value).toBe('');
+  expect(button('Alle (3)').getAttribute('aria-pressed')).toBe('true');
+});
+
+test('#95 · Plus trifft nur den persönlichen Anteil des gewählten Brots', async () => {
+  const positions = ['eins','zwei'].map(id => ({
+    id,name:'Brot',quantity:1,unit:'Stück',
+    shares:[{id:id+'-ich',name:'Brot',recipient:'SELF',membershipId:'me',ownerName:'Alex',quantity:1,unit:'Stück'}]
+  }));
+  const model = {setOwnOpenQuantity:vi.fn()};
+  const reload = vi.fn();
+  render(<ShoppingPositions positions={positions} model={model} homeId="h" reload={reload} />);
+  const cards = screen.getAllByRole('article',{name:'Brot'});
+  fireEvent.click(within(cards[0]).getByRole('button',{name:'Brot für Alex erhöhen'}));
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  expect(model.setOwnOpenQuantity.mock.calls).toEqual([['h','eins-ich',2,undefined]]);
+});
+
+test('#95 · gemeinsamer Dialog trennt Auswahl und Anlage und öffnet nach Abbruch ohne Vorbelegung', async () => {
+  const members = [{id:'m',displayName:'Alex'},{id:'l',displayName:'Lisa'}];
+  const create = vi.fn(async () => ({}));
+  const model = {getHousehold:async () => home, getShoppingPositions:async () => [], getShoppingTrips:async () => [],
+    getPrivateItems:async () => [], getHouseholdMembers:async () => ({...home,membershipId:'m',members}),
+    sharedItemCreation:vi.fn(() => create)};
+  render(<ShoppingLists initialShared model={model} items={[]} setItems={vi.fn()} />);
+  const add = await screen.findByRole('button',{name:'Gemeinsamen Artikel hinzufügen'});
+  const fill = (name,value) => fireEvent.change(screen.getByLabelText(name),{target:{value}});
+  fireEvent.click(add);
+  fill('Artikelname','Milch');
+  fill('Einheit','Liter');
+  fill('Bedarf','ALL');
+  fireEvent.click(button('Abbrechen'));
+  expect(model.sharedItemCreation).not.toHaveBeenCalled();
+  fireEvent.click(add);
+  expect(screen.getByLabelText('Artikelname').value).toBe('');
+  expect(screen.getByLabelText('Bedarf').value).toBe('SELF');
+  fill('Artikelname','  Marktoliven ');
+  fill('Einheit','Glas');
+  fill('Bedarf','MEMBER');
+  await screen.findByRole('option',{name:'Lisa'});
+  expect(screen.queryByRole('option',{name:'Alex'})).toBeNull();
+  fill(/Für welches Mitglied/,'l');
+  fireEvent.click(button('Hinzufügen'));
+  await screen.findByText('Artikel in der Gemeinschaftsliste gespeichert.');
+  expect(create).toHaveBeenCalledOnce();
+  expect(model.sharedItemCreation).toHaveBeenCalledWith('h',{
+    name:'Marktoliven',unit:'Glas',quantity:1,recipient:'MEMBER',membershipId:'l'
+  });
+});
+
+test('#95 · reservierter Eigenanteil kann erst nach Freigabe zurück auf die private Liste', async () => {
+  const own = {...existing.shares[0],id:'ich',recipient:'SELF',membershipId:'m'};
+  const withdraw = vi.fn();
+  const model = {renameShoppingPosition:vi.fn(),setOwnOpenQuantity:vi.fn().mockRejectedValue(new Error('Konflikt'))};
+  const panel = trips => <ShoppingPositions model={model} positions={[{...existing,shares:[own]}]} trips={trips}
+    onWithdraw={withdraw} homeId="h" reload={vi.fn()} />;
+  const view = render(panel([{mine:false,items:[{itemId:'ich',quantity:1}]}]));
+  expect(screen.queryByText('Auf private Liste')).toBeNull();
+  expect(button('Glas für Alex verringern').disabled).toBe(true);
+  view.rerender(panel([]));
+  fireEvent.click(button('Glas für Alex verringern'));
+  expect((await screen.findByRole('alert')).textContent).toBe('Konflikt');
+  fireEvent.click(button('Auf private Liste · Glas für Alex'));
+  expect(withdraw).toHaveBeenCalledWith(expect.objectContaining({id:'ich',quantity:1}));
+  fireEvent.click(button('Bezeichnung ändern · Glas'));
+  fireEvent.change(screen.getByLabelText('Gemeinsame Bezeichnung'),{target:{value:' Oliven '}});
+  fireEvent.click(button('Änderung speichern'));
+  await vi.waitFor(() => expect(model.renameShoppingPosition).toHaveBeenCalledWith('h','p','Oliven',undefined));
 });

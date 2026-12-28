@@ -25,7 +25,7 @@ export type PrivateItem = PrivateItemInput & { id: string; privateNote: string |
 export type Placement = { placement: 'SEPARATE' } | { placement: 'COMBINE'; positionId: string };
 export type SharedItemInput = { name: string; quantity: number; unit: string } &
   ({recipient: 'SELF' | 'ALL'; membershipId?: never} | {recipient: 'MEMBER'; membershipId: string});
-export type SharedItem = Omit<SharedItemInput, 'recipient'> & { id: string; recipient: 'SELF' | 'MEMBER' | 'ALL'; ownerName: string | null };
+export type SharedItem = Omit<SharedItemInput, 'recipient' | 'membershipId'> & { id: string; membershipId?: string | null; recipient: 'SELF' | 'MEMBER' | 'ALL'; ownerName: string | null };
 export type ShoppingEditContext = { membershipId: string; serverTime: string; receivedAt: number; versions: Record<string,number> };
 export type ShoppingPosition = { id: string; name: string; quantity: number; unit: string; shares: SharedItem[]; editContext?: ShoppingEditContext };
 export type ShoppingSyncState = { positions: ShoppingPosition[]; versions: Record<string,number>; serverTime: string; membershipId: string };
@@ -108,3 +108,10 @@ export function createAccount(options: {
   editProfile(field: ProfileField, value: string): void;
   edit(field: 'email' | 'password' | 'code' | 'displayName' | 'consent', value: string | boolean): void;
 };
+
+export type ShoppingCard = Omit<ShoppingPosition, 'shares'> & {
+  open: number; checked: boolean; shares: (SharedItem & {open: number})[];
+};
+export function shoppingCards(positions: ShoppingPosition[], trips: ShoppingTrip[], query: string, filter: string):
+  {cards: ShoppingCard[]; filters: [string,string][]};
+export function stepQuantity(open: number, delta: -1 | 1): number;

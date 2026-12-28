@@ -4,8 +4,10 @@ const amount = value => value.toLocaleString('de-DE', {maximumFractionDigits: 3}
 const recipient = item => item.ownerName ?? 'alle';
 const thousandths = value => Math.round(value * 1000);
 
-export function ShoppingTrips({ model, householdId, items, refreshLists }) {
+export function ShoppingTrips({ model, householdId, items, refreshLists, children }) {
   const [trips, setTrips] = useState(null);
+  const [scope, setScope] = useState(null);
+  const choices = scope ? items.filter(row => scope.shares.some(share => share.id === row.id)) : items;
   const [selected, setSelected] = useState('');
   const [review, setReview] = useState(null);
   const [excluded, setExcluded] = useState([]);
@@ -38,6 +40,7 @@ export function ShoppingTrips({ model, householdId, items, refreshLists }) {
     taken.reduce((sum, row) => sum + thousandths(row.quantity), 0)) / 1000 : 0;
 
   function clearDraft() {
+    setScope(null);
     setReview(null);
     setExcluded([]);
     finishIntent.current = null;
@@ -73,6 +76,7 @@ export function ShoppingTrips({ model, householdId, items, refreshLists }) {
   async function saveQuantity(quantity) {
     const updated = await model.setTripQuantity(householdId, mine.id, item.id, quantity, mine.version);
     setTrips(current => current.map(trip => trip.id === updated.id ? updated : trip));
+    if (scope) clearDraft();
     if (updated.notice === 'ALREADY_MARKED') {
       setNotice('Diese Menge ist bereits in deinem Korb.');
     } else {
@@ -96,8 +100,20 @@ export function ShoppingTrips({ model, householdId, items, refreshLists }) {
       await refreshLists();
     });
   }
-  return <section aria-label="Einkäufe">
+  return <>
+    {children?.(trips, position => {
+      clearDraft();
+      setScope(position);
+      setError('');
+      setNotice('');
+    }, busy || !!review || discard)}
+    <section aria-label="Einkäufe">
     <h3>Einkäufe</h3>
+    {trips?.length === 0 && <p>Noch keine Einkäufe.</p>}
+    {scope && <div className="profile-actions">
+      <strong>{scope.name} · Anteil auswählen</strong>
+      <button type="button" autoFocus disabled={busy} onClick={clearDraft}>Abbrechen</button>
+    </div>}
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {trips === null ? !error && <p role="status">Einkäufe werden geladen …</p> : <>
@@ -144,7 +160,7 @@ export function ShoppingTrips({ model, householdId, items, refreshLists }) {
           <select className="sp-input" id="trip-item" value={selected} disabled={busy}
             onChange={event => {setSelected(event.target.value); setError(''); setNotice('');}}>
             <option value="">Bitte auswählen</option>
-            {items.map(row => <option key={row.id} value={row.id}>
+            {choices.map(row => <option key={row.id} value={row.id}>
               {row.name} · für {recipient(row)} · {amount(row.quantity)} {row.unit}
             </option>)}
           </select>
@@ -175,5 +191,5 @@ export function ShoppingTrips({ model, householdId, items, refreshLists }) {
     <button type="button" disabled={busy} onClick={() => {
       clearDraft(); setTrips(null); setNotice(''); setError(''); setAttempt(n => n + 1);
     }}>Einkäufe aktualisieren</button>
-  </section>;
+  </section></>;
 }

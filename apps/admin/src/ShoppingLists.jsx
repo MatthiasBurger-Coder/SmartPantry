@@ -37,6 +37,7 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
     return () => { active = false; };
   }, [model, household, showShared]);
   function choose(sharedView) {
+    if (!sharedView) setShared(null);
     setShowShared(sharedView);
     setAdding(false);
     setAssigned(false);
@@ -130,19 +131,17 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
       <button type="button" aria-pressed={!showShared} disabled={busy} onClick={() => choose(false)}>Persönlich</button>
       <button type="button" aria-pressed={showShared} disabled={busy} onClick={() => choose(true)}>Gemeinschaftsliste</button>
     </div>}
-    {error && <p role="alert">{error}</p>}
+    {error && (!adding || match) && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    <h2>{showShared ? household?.name ?? 'Gemeinschaftsliste' : 'Persönliche Artikel'}</h2>
-    {!visible ? <p role="status">Liste wird geladen …</p> : visible.length === 0 ?
-      <p>{showShared ? 'Die Gemeinschaftsliste ist leer.' : 'Deine persönliche Einkaufsliste ist leer.'}</p> :
-      showShared ? <ShoppingPositions positions={shared} model={model} homeId={household.id} admin={household.role === 'ADMIN'}
-        onWithdraw={item => prepareMove(item,true)} reload={reload} /> : <ul>{visible.map(item => <li key={item.id}>
+    {!showShared && <h2>Persönliche Artikel</h2>}
+    {!visible ? <p role="status">Liste wird geladen …</p> : !showShared && (visible.length === 0 ?
+      <p>Deine persönliche Einkaufsliste ist leer.</p> : <ul>{visible.map(item => <li key={item.id}>
         <strong>{item.name}</strong> · {item.quantity.toLocaleString('de-DE')} {item.unit}
         <p>{item.householdName ?? 'Privat'}</p>
         {item.privateNote && <p>Private Notiz: {item.privateNote}</p>}
         {household && <button type="button" disabled={busy} onClick={() => prepareMove(item,Boolean(item.householdId))}>
           {item.householdId ? 'Zurück auf meine private Liste' : 'Auf die Gemeinschaftsliste verschieben'}</button>}
-      </li>)}</ul>}
+      </li>)}</ul>)}
     {match && <MatchChoice match={match} busy={busy} onChoose={choice => commit(match.input, match.source, choice)}
       onCancel={cancelMove} />}
     {!match && target && <section aria-label="Verschieben bestätigen"><h3>{target.name}</h3>
@@ -153,7 +152,15 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
         onClick={() => commit(target,target)}>Verschieben bestätigen</button>
         <button autoFocus disabled={busy} onClick={cancelMove}>Abbrechen</button></div>
     </section>}
-    {!match && (adding ? <form onSubmit={addShared} onChange={() => {intent.current = null; setError('');}}>
+    {!match && (adding ? <dialog className="shared-dialog" aria-label="Gemeinsamen Artikel hinzufügen"
+      ref={node => {
+        if (!node || node.open) return;
+        if (node.showModal) node.showModal();
+        else node.open = true;
+      }}
+      onCancel={event => {event.preventDefault(); if (!busy) cancelMove();}}>
+      {error && <p role="alert">{error}</p>}
+      <form onSubmit={addShared} onChange={() => {intent.current = null; setError('');}}>
       <fieldset disabled={busy}><legend>Gemeinsamen Artikel hinzufügen</legend>
         <label>Artikelname<input autoFocus className="sp-input" name="name" required /></label>
         <label>Menge<input className="sp-input" name="quantity" type="number" min=".001" max="999999999.999"
@@ -171,10 +178,16 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
         <div className="profile-actions"><button className="sp-button" type="submit" disabled={assigned && !recipients?.length}>Hinzufügen</button>
           <button type="button" onClick={cancelMove}>Abbrechen</button></div>
       </fieldset>
-    </form> : <button type="button" ref={addTrigger} className="sp-button" disabled={busy || (showShared && !household)}
-      onClick={showShared ? event => {moveTrigger.current = event.currentTarget; setAssigned(false); setAdding(true); setError(''); setNotice('');} : onCreate}>
-      {showShared ? 'Gemeinsamen Artikel hinzufügen' : 'Privaten Artikel hinzufügen'}</button>)}
-    {showShared && household && shared && <ShoppingTrips model={model} householdId={household.id}
-      items={shared.flatMap(position => position.shares)} refreshLists={reload} />}
+    </form></dialog> : !showShared && <button type="button" className="sp-button" disabled={busy} onClick={onCreate}>
+      Privaten Artikel hinzufügen</button>)}
+    {showShared && household && shared && <ShoppingTrips key={household.id} model={model} householdId={household.id}
+      items={shared.flatMap(position => position.shares)} refreshLists={reload}>
+      {(trips, pick, locked) => <ShoppingPositions positions={shared} model={model} homeId={household.id}
+        title={household.name} trips={trips} pick={pick} locked={locked || busy || adding || !!target || !!match}
+        admin={household.role === 'ADMIN'} onWithdraw={item => prepareMove(item,true)} reload={reload}
+        add={<button type="button" ref={addTrigger} className="sp-button" disabled={busy || adding || !!target || !!match}
+          onClick={event => {moveTrigger.current = event.currentTarget; setAssigned(false); setAdding(true); setError(''); setNotice('');}}>
+          <span aria-hidden="true">+ </span>Gemeinsamen Artikel hinzufügen</button>} />}
+    </ShoppingTrips>}
   </>;
 }

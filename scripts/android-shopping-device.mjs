@@ -3,7 +3,8 @@ import {execFileSync} from 'node:child_process';
 import {writeFileSync} from 'node:fs';
 import {setTimeout as pause} from 'node:timers/promises';
 
-const app = 'de.smartpantry.mobile';
+const app = process.env.SMARTPANTRY_ANDROID_PACKAGE ?? 'de.smartpantry.mobile';
+assert.match(app, /^de\.smartpantry\.mobile(?:\.[a-z][a-z0-9]*)?$/);
 const title = node => node['content-desc'] || node.text || '';
 const bounds = node => node.bounds.match(/\d+/g).map(Number);
 function visible(node) {
@@ -25,7 +26,8 @@ export function shoppingDevice(adb, serial, apiPort, webPort) {
   const size = run('shell','wm','size').toString().match(/(\d+)x(\d+)/g).at(-1).split('x').map(Number);
   function swipe(up) {
     const x = String(Math.round(size[0]/2));
-    const [top,bottom] = [.25,.78].map(n=>String(Math.floor(size[1]*n)));
+    // Innerhalb der ScrollView beginnen, oberhalb der festen Aktion und der Navigation.
+    const [top,bottom] = [.22,.64].map(n=>String(Math.floor(size[1]*n)));
     run('shell','input','swipe',x,up?bottom:top,x,up?top:bottom,'350');
   }
   async function find(name, predicate, scroll = true) {

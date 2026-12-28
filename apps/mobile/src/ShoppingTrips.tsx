@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
-import type { SharedItem, ShoppingTrip, TripQuantity } from '@smartpantry/api';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Modal, ScrollView, Text, View } from 'react-native';
+import type { SharedItem, ShoppingPosition, ShoppingTrip, TripQuantity } from '@smartpantry/api';
 import type { CommunityModel } from './CommunityScreen';
 import { Action, Entry, useCommunityColors } from './CommunityControls';
 import { useShoppingCache } from './ShoppingCache';
 
 type Props = {
+  initialTrips?: ShoppingTrip[];
+  children?: (trips: ShoppingTrip[], pick: (row: ShoppingPosition) => void, locked: boolean) => ReactNode;
   model: CommunityModel; home: string; items: SharedItem[]; refreshItems: () => Promise<void>;
 };
 type Review = { trip: ShoppingTrip; quantities: Record<string, string> };
@@ -19,15 +21,16 @@ function parseQuantity(value: string, maximum: number) {
   return parsed;
 }
 
-export function ShoppingTrips({ model, home, items: listItems, refreshItems }: Props) {
+export function ShoppingTrips({ model, home, items: listItems, refreshItems, initialTrips, children }: Props) {
   const c = useCommunityColors();
-  const [opened, setOpened] = useState(false);
-  const [onlineTrips, setTrips] = useState<ShoppingTrip[]>([]);
+  const [scope, setScope] = useState<ShoppingPosition>();
+  const [opened, setOpened] = useState(!!initialTrips);
+  const [onlineTrips, setTrips] = useState<ShoppingTrip[]>(initialTrips ?? []);
   const { cache, view } = useShoppingCache();
   const cart = view?.home === home ? view : null;
   const trips = cart?.trips ?? onlineTrips;
   const items = cart?.items ?? listItems;
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(!!initialTrips);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [selected, setSelected] = useState('');
@@ -50,6 +53,7 @@ export function ShoppingTrips({ model, home, items: listItems, refreshItems }: P
     return Math.max(0, Math.round(1000 * available(row)) - Math.round(1000 * marked)) / 1000;
   }
   function clearDraft() {
+    setScope(undefined);
     setSelected('');
     setReview(undefined);
     setDiscard(false);
@@ -57,6 +61,7 @@ export function ShoppingTrips({ model, home, items: listItems, refreshItems }: P
   async function reload() {
     if (cache) {
       await cache.open(home);
+      if (mounted.current && !cache.snapshot().offline) await refreshItems();
       if (mounted.current) setLoaded(true);
       return;
     }
@@ -116,8 +121,13 @@ export function ShoppingTrips({ model, home, items: listItems, refreshItems }: P
     await refreshItems();
   }
   if (!opened) return action('Einkäufe öffnen', () => { setOpened(true); void run(reload); });
-  return <View style={{ gap: 8 }}>
+  const controls = <View style={{ gap: 8 }}>
+    {scope && <>
+      {caption(scope.name + ' · Anteil auswählen')}
+      {action('Abbrechen', clearDraft)}
+    </>}
     <Text accessibilityRole="header" style={{ color: c.text, fontSize: 20 }}>Einkäufe</Text>
+    {loaded && !trips.length && caption('Noch keine Einkäufe.')}
     {!!message && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>{message}</Text>}
     {!!cart?.notice && <Text accessibilityLiveRegion="polite" style={cart.notice.startsWith('Abgleich abgeschlossen.') ?
       {color:c['success-text'],backgroundColor:c['success-bg']} : {color:c.text}}>{cart.notice}</Text>}
@@ -131,7 +141,7 @@ export function ShoppingTrips({ model, home, items: listItems, refreshItems }: P
         {action('Lokale Änderung verwerfen · ' + label, () => void run(() => cache!.discardConflict(change.itemId)))}</View>;
     })}
     {loaded && <>
-      {trips.filter(trip => !trip.mine).map(trip => <View key={trip.id}>
+      {!scope && trips.filter(trip => !trip.mine).map(trip => <View key={trip.id}>
         {caption('Einkauf von ' + trip.shopperName)}
         {trip.items.map(row => <Text key={row.itemId} style={{ color: c.text }}>
           {recipient(row)} · {amount(row.quantity)} {row.unit} im Korb von {trip.shopperName}
@@ -174,7 +184,7 @@ export function ShoppingTrips({ model, home, items: listItems, refreshItems }: P
           }), cart?.offline || !!cart?.changes.length)}
           {action('Abbrechen', clearDraft)}
         </> : <>
-          {items.map(row => <View key={row.id}>{action(recipient(row) + ' auswählen', () => {
+          {items.filter(row => !scope || scope.shares.some(share => share.id === row.id)).map(row => <View key={row.id}>{action(recipient(row) + ' auswählen', () => {
             setSelected(row.id);
             setQuantity(String(mine.items.find(line => line.itemId === row.id)?.quantity ?? Math.min(1, available(row))));
           })}</View>)}
@@ -183,11 +193,23 @@ export function ShoppingTrips({ model, home, items: listItems, refreshItems }: P
             <Entry label={'Menge im Korb · ' + recipient(item)} value={quantity} change={setQuantity} disabled={busy} decimal />
             {action('Menge speichern', () => void run(saveQuantity))}
           </>}
-          {action('Einkauf abschließen', () => beginReview(mine), !mine.items.length || cart?.offline || !!cart?.changes.length)}
-          {action('Einkauf verwerfen', () => { setSelected(''); setDiscard(true); }, cart?.offline || !!cart?.changes.length)}
+          {!scope && action('Einkauf abschließen', () => beginReview(mine), !mine.items.length || cart?.offline || !!cart?.changes.length)}
+          {!scope && action('Einkauf verwerfen', () => { setSelected(''); setDiscard(true); }, cart?.offline || !!cart?.changes.length)}
         </>}
       </>}
     </>}
-    {action('Einkäufe aktualisieren', () => { clearDraft(); void run(reload); })}
+    {!scope && action('Einkäufe aktualisieren', () => { clearDraft(); void run(reload); })}
   </View>;
+  return <>
+    {children?.(trips, position => {
+      clearDraft();
+      setMessage('');
+      setScope(position);
+    }, busy || !!review || discard || !loaded)}
+    {scope ? <Modal onRequestClose={() => { if (!busy) clearDraft(); }}>
+      <ScrollView style={{backgroundColor:c.surface}} keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:24}}>
+        {controls}
+      </ScrollView>
+    </Modal> : controls}
+  </>;
 }
