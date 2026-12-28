@@ -2,7 +2,7 @@
 
 Am 28. Dezember 2026 startete die Umsetzung auf Basis von `aca4a12`.
 Im [SmartPantry-Projekt](https://github.com/users/MatthiasBurger-Coder/projects/16)
-stehen alle 15 zugeordneten Items auf **In progress**. Der im
+standen zum Start alle 15 zugeordneten Items auf **In progress**. Der im
 [Epic #61](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/61)
 eingetragene Planzeitraum ist der 2. bis 15. April 2027.
 
@@ -101,3 +101,79 @@ folgenden Ergebnisse ergänzen den historischen Startbericht.
 
 Der native Online- und Offline-Durchlauf auf zwei Geräten gehört zur
 Gesamtabnahme #89.
+
+## Gruppierte Bedarfe auf Android
+
+Für #79 A1–A3 wurde der Dialog mit zwei synthetischen Glasbedarfen geprüft.
+Nach „Separat hinzufügen“ und anschließendem Abbruch blieb die Zahl der
+Schreibanfragen unverändert. Nach ausdrücklicher Auswahl der bestehenden
+Position sendete der Client ihre ID mit. Aufklappen zeigte Alex und Lisa mit
+je einem Glas. Eine Korrektur auf null adressierte ausschließlich Alex'
+freien Anteil. Die Rechte für fremde Mengen und den Fall „Für alle“ sind
+weiterhin für das Refinement vorgemerkt.
+
+`npm run test:android` bestand mit 52 Fällen, `npm run typecheck:android` und
+`npm run test:architecture` waren erfolgreich. Die zusätzlichen
+Clientvertragsprüfungen für Einladungen und Teilabschlüsse liefen unter Web-
+und Android-Sitzungen. `npm run test:shared` bestand mit 119 Fällen.
+Die [PC-Prüfung mit Chromium](sprint-8-pc.md) ergänzt die Komponententests.
+
+Der gemeinsame Regressionslauf mit Node 24.19 beinhaltete auch die
+Benachrichtigungsansicht und den wiederholten Teilrückzug. Bestanden haben
+26 Node-Tests, 119 Tests der gemeinsamen Pakete, 51 Webtests und 54
+Android-Komponententests. Die Android-Typprüfung und die Prüfung der
+Importgrenzen waren ebenfalls erfolgreich. Geprüft wurde der Stand von
+`37d20e8` mit ergänzten deutschen Meldungen für Mengengrenze und
+bereits aufgelösten Haushalt.
+
+## Integrierte Abnahme #89
+
+### PC und Android · Haushaltsgründung und Beitritt
+
+Am 28. Dezember 2026 arbeiteten Chromium und die installierte SmartPantry-App
+gegen dieselbe Spring-Boot-Instanz mit PostgreSQL 18. Mailpit bestätigte
+zwei synthetische Konten. Der Android-13-Emulator (API 33, x86_64,
+720 × 1280) verwendete den nativen Sitzungsweg. Die lokal signierte
+Release-APK wurde mit `assembleRelease --offline -PreactNativeArchitectures=x86_64`
+und der Loopback-Testkonfiguration aus der [Android-Anleitung](android.md)
+gebaut. Ihr SHA-256-Wert lautet
+`97de27846572763b889e6bdd133a461d817a418ec672d18448d6fc5f5a1a0371`.
+
+1. **#77 · Einladungslink und Anmeldung.** QA Alex gründete in Chromium
+   „QA Zuhause“ und erstellte die Einladung für das zweite Konto. Ein
+   Android-VIEW-Intent mit dem App-Schema öffnete vor der Anmeldung den
+   Einladungskontext. Nach Anmeldung sah QA Lisa den Namen der einladenden
+   Person und den Haushaltsnamen. Erst „Beitreten“ führte zur
+   [Bestätigung in der nativen App](../e2e/android/iteration-8-beitritt.png).
+2. **#72 · Gemeinsamer Stand nach Aktualisierung.** Android zeigte für
+   „QA Zuhause“ die Rolle „Mitglied“. Nach „Neu laden“ sah QA Alex am PC
+   als Admin das neue Mitglied und änderte den gemeinsamen Namen auf
+   „QA Am Markt“. Beim erneuten Öffnen der Haushaltsansicht zeigte Android
+   genau diesen Namen, QA Alex als Admin und QA Lisa als Mitglied.
+   [Geprüfte native Mitgliederansicht](../e2e/android/iteration-8-haushalt.png).
+
+ADB und UIAutomator bedienten die installierte App. Playwright bediente
+Chromium. Native Registrierung, TalkBack und Offlinebetrieb waren
+außerhalb dieses Login-Durchlaufs.
+
+| Kriterium | Soll | Nachweis und offene Prüfung |
+| --- | --- | --- |
+| A1 · Konto und Haushalt | Der Admin gründet, lädt ein und benennt den Haushalt. Nur das eingeladene Konto kann beitreten. | Chromium prüft zwei Links, Ersatz und verbrauchte Links. Die installierte Android-App bestätigt den Beitritt über den personalisierten Link und zeigt dieselben Mitglieder wie Chromium. PostgreSQL und MockMvc prüfen den Ablauf nach 24 Stunden, die fremde Adresse und zwei konkurrierende Beitritte sowie Gründung gegen Beitritt. |
+| A2 · Einkauf über Geräte | Ein offline abgehaktes Glas und parallel gekauftes Brot müssen nach Wiederverbindung getrennt im Archiv erscheinen. | Für den Onlinepfad sind Teilreservierung, parallele Körbe, Abschluss und Antwortverlust in #80/#81 belegt. Der Lauf mit PC und zwei Android-Instanzen einschließlich Flugmodus, Neustart, Abgleich und Vergleich beider Gerätearchive steht aus. Er benötigt den Abgleich aus #84 und die lokale Warteschlange aus #85. |
+| A3 · Ausscheiden | Bei Austritt, Entfernung und Auflösung bleiben die jeweils vorgesehenen privaten Anteile erhalten. Entzogene Rechte müssen auch nach Wiederverbindung gelten. | Die PostgreSQL-Fälle beginnen mit getrennten Testhaushalten. Sie prüfen bestehende Sitzungen, Wiederholung, neue Mitgliedschaft, private Notizen, Rollback und konkurrierende Auflösung. Der Chromium-Lauf prüft die Dialoge und Listen danach. Eine vor Entzug auf Android gespeicherte und später abgelehnte Offlineänderung bleibt offen. |
+| A4 · Abdeckung | Je Fachregel müssen Soll, beobachtete Plattform und verbleibende Lücke erkennbar sein. | Die folgende Zuordnung ergänzt die ticketbezogenen Prüfberichte. Für die Gesamtabnahme fehlen die native Zweigeräteprüfung, die Offlinebelege und die in den Tickets genannten Produktentscheidungen. |
+
+| Fachregeln | Erwartung | PC und Backend | Android |
+| --- | --- | --- | --- |
+| F01, F12, F16 | Personalisierte Links, nur ein erfolgreicher Beitritt je Konto | Zwei Links, Ersatz, Ablauf, falsche Adresse, Transaktionsrennen und Wiederholung geprüft. | App-Schema, Rückkehr zur Einladung nach Anmeldung und bestätigter Beitritt sind am Emulator geprüft. Der Transaktionsrenntest verwendet zwei unabhängige Sitzungen. |
+| F02–F04 | Haushalt ohne fachliche Größenbegrenzung, gemeinsame und eigene Namen, sichtbare Rollen | Offenes Mitgliedermodell. Tests mit mehreren Konten prüfen Namen, Rollen und die API-Projektion ohne Kontaktdaten. Ein Lasttest für große Haushalte steht aus. Das Profil enthält derzeit kein Bildfeld. | Nach Namensänderung am PC zeigte die native App den neuen gemeinsamen Namen und beide Rollen. |
+| F05–F07, F13, F20 | Beim Teilen, Zusammenfassen und Zurückholen bleiben persönliche Anteile und „Für alle“ unterscheidbar. | #78 deckt Sichtbarkeit, private Notizen und Zuordnung ab. In #79 werden persönlich zugeordnete Mengen nach bewusster Auswahl gruppiert und einzeln korrigiert. Rechte an fremden Anteilen und „Für alle“ bleiben im Refinement. | Komponenten prüfen Ansichten, Verschieben, Zurückholen und die drei Entscheidungen „Zusammenfassen“, „Separat“ und „Abbrechen“ mit zwei Gläsern. |
+| F08–F11, F24 | Mengen beim Ausscheiden erhalten, Auflösung bestätigen, betroffene Haken schützen | In `3ead5e1` prüfen echte Transaktionen die Rückübertragung, den Verlust einer Bestätigung, veraltete Vorschau und den Abbruch bei Datenbankfehlern. Ein Admin kann nicht regulär austreten. Die Zuständigkeit für fremde Körbe sowie der Anschluss der Kontolöschung aus #1 sind offen. | Bestätigungsdialoge sind komponentengeprüft. Die Gerätereaktion auf zwischenzeitlich entzogene Rechte im Offlinebetrieb steht aus. |
+| F17 | Eine kontogebundene Glocke zeigt Hinweise und berücksichtigt entzogene Rechte am Ziel. | Ergebnis und Plattformprüfung werden unter #86 geführt. | Für die native Zugänglichkeit zählt die gesonderte TalkBack-Prüfung. |
+| F18, F19, F21, F22 | Teilmengen je Person getrennt abhaken, korrigieren und nur den eigenen Einkauf abschließen. | Onlinepfad mit zwei Konten, Konflikt, Antwortverlust und Archiv gemäß #80/#81 geprüft. | Komponenten prüfen Mengenauswahl und Abschluss. Der Ablauf mit echtem Offlinekorb auf zwei Geräten steht aus. |
+| F14, F15, F23 | Unabhängige Änderungen erhalten, gleichzeitige Änderungen nach Änderungszeit prüfen und offline gespeicherte Änderungen abgleichen. | Zeitplausibilität und Gleichstand aus #84 sind als offene Entscheidungen dokumentiert. | Für Neustart mit offener Warteschlange, Wiederverbindung und Rechteverlust fehlt der integrierte Nachweis aus #85. |
+
+Backendnachweis für Haushalt und Auflösung auf `3ead5e1`: Gradle
+`checkPush` mit 89 bestandenen JUnit-Fällen sowie `postgresTest` und
+`testcontainersTest` mit je 58 bestandenen Fällen auf PostgreSQL 18.
+Die Abnahme von #89 bleibt offen.
