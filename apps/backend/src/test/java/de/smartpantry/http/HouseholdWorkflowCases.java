@@ -362,4 +362,28 @@ abstract class HouseholdWorkflowCases extends AccountPostgresCases {
             assertEquals("Anders",json(get(HOME),alex.session(),200,HOME).required("name").asString());
         }
     }
+
+    @Test void voluntaryDepartureNotifiesOnlyTheAdminOnceAndDissolutionRemovesTheTarget() throws Exception {
+        String inbox = "/api/v1/me/notifications";
+        Actor admin = account("Alex"), member = account("Lisa"), other = account("Bea");
+        String household = found(admin, "Zuhause");
+        String membership = join(admin, member);
+        assertTrue(json(get(inbox), admin.session(), 200, inbox).isEmpty());
+        var departure = HOME + "/membership/" + membership;
+        json(delete(departure), member.session(), 204, HOME + "/membership/{id}");
+        json(delete(departure), member.session(), 204, HOME + "/membership/{id}");
+        var notices = json(get(inbox), admin.session(), 200, inbox);
+        assertEquals(1, notices.size());
+        var first = notices.get(0);
+        assertEquals("REVIEW_OPEN_QUANTITIES", first.required("kind").asString());
+        assertEquals(household, first.required("householdId").asString());
+        assertTrue(json(get(inbox), member.session(), 200, inbox).isEmpty());
+        assertTrue(json(get(inbox), other.session(), 200, inbox).isEmpty());
+
+        JsonNode preview = json(get(DISSOLVE), admin.session(), 200, DISSOLVE);
+        json(confirm(preview,true), admin.session(), 204, DISSOLVE);
+        var stale = json(get(inbox), admin.session(), 200, inbox).get(0);
+        assertEquals(first.required("id"), stale.required("id"));
+        assertTrue(stale.required("householdId").isNull());
+    }
 }

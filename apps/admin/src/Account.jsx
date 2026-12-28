@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createAccount, invitationAppUrl, invitationTokenFromPath } from '@smartpantry/api';
 import { InvitationEntry } from './InvitationEntry';
+import { Notifications } from './Notifications';
 import { Profile } from './Profile';
 import { CommunityPanel } from './CommunityPanel';
 import { DashboardDemo, DemoNavigation, DemoSettings, DemoTools, DemoContent } from './DashboardDemo';
@@ -25,7 +26,8 @@ function Dashboard({ state, model, title, initialPanel }) {
   useEffect(() => { title.current?.focus(); }, [panel, title]);
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('');
   return <DashboardDemo page={panel ?? state.screen}
-    onHousehold={() => navigate('household')} onList={add => navigate(add ? 'list-add' : 'list')}>
+    onHousehold={() => navigate('household')} onList={add => navigate(add ? 'list-add' : 'list')}
+    onNotifications={() => navigate('notifications')}>
     <main className="dashboard">
       {!profile && !panel && <header className="dashboard-greeting">
         <h1 tabIndex={-1} ref={title}>Guten Morgen, {name}!</h1>
@@ -61,7 +63,8 @@ function Dashboard({ state, model, title, initialPanel }) {
           {message && !state.profileError && <div role="alert">{message}</div>}
           <Profile state={state} model={model} />
         </form>
-      </div> : panel ? <CommunityPanel key={panel} page={panel} model={model} title={title}
+      </div> : panel === 'notifications' ? <Notifications model={model} title={title} onSharedList={() => navigate('list-shared')} /> :
+        panel ? <CommunityPanel key={panel} page={panel} model={model} title={title}
         onSharedList={() => navigate('list-shared')} /> :
         <><DemoTools /><DemoContent /></>}
     </main>

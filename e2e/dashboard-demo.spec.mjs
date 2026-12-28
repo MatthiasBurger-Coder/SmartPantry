@@ -86,7 +86,7 @@ test('HOME-03/04 · Demoeinstiege zeigen Hinweise und die vier Auswahlen bleiben
     await box.uncheck();
   }
   await boxes.first().check();
-  for (const title of ['Bon hochladen', 'Benachrichtigungen']) await check(button(title), title);
+  await check(button('Bon hochladen'), 'Bon hochladen');
   for (const store of ['REWE', 'ALDI Süd', 'EDEKA', 'Lidl']) {
     await check(page.locator('.demo-receipt').filter({ hasText: store }), store);
   }
@@ -109,9 +109,15 @@ test('HOME-03/04 · Demoeinstiege zeigen Hinweise und die vier Auswahlen bleiben
 
 test('HH-01/04 · die Übersicht öffnet die Haushalts- und Privatlistenwege per Tastatur', async ({ page }) => {
   await page.route('**/api/v1/me/household', route => route.fulfill({ status: 204 }));
+  await page.route('**/api/v1/me/notifications', route => route.fulfill({ json: [] }));
   await page.route('**/api/v1/me/shopping-list/items', route => route.fulfill({ json: [] }));
   const button = name => page.getByRole('button', { name, exact: true });
   const card = name => page.locator('.demo-cards button').filter({ hasText: name });
+  await button('Benachrichtigungen').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Benachrichtigungen' })).toBeFocused();
+  await expect(page.getByText('Du hast keine Hinweise.')).toBeVisible();
+  await button('Übersicht').click();
   for (const trigger of [button('Gemeinschaften'), card('Gemeinschaften')]) {
     await trigger.focus();
     await page.keyboard.press('Enter');

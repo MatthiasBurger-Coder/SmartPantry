@@ -194,3 +194,12 @@ CREATE TABLE IF NOT EXISTS shopping_trip_item (
     PRIMARY KEY (trip_id, item_id)
 );
 CREATE INDEX IF NOT EXISTS shopping_trip_item_demand ON shopping_trip_item(item_id, trip_id);
+
+CREATE TABLE IF NOT EXISTS account_notification (
+    id UUID PRIMARY KEY,
+    recipient_id UUID NOT NULL REFERENCES user_account(id) ON DELETE CASCADE,
+    household_id UUID REFERENCES household(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL CHECK (kind = 'REVIEW_OPEN_QUANTITIES'),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS account_notifications_by_recipient ON account_notification(recipient_id, created_at);

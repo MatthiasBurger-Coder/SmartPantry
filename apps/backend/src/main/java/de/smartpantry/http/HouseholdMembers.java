@@ -121,6 +121,12 @@ class HouseholdMembers {
         if (lists.countReservedShares(household, member) > 0)
             return ResponseEntity.status(409).body(Map.of("code","ACTIVE_PURCHASES"));
         lists.transferDepartingShares(household, member, admin, removed);
+        if (!removed) {
+            db.update("""
+                    INSERT INTO account_notification(id, recipient_id, household_id, kind)
+                    VALUES (?, ?, ?, 'REVIEW_OPEN_QUANTITIES')
+                    """, UUID.randomUUID(), admin, household);
+        }
         db.update("DELETE FROM household_member WHERE household_id=? AND user_id=?", household, member);
         // Auch nach dem Beitritt neu erstellte offene Links dürfen beim Wiedereintritt nicht gelten.
         db.update("""

@@ -4,6 +4,7 @@ import { AccessibilityInfo, BackHandler, Pressable, ScrollView, StyleSheet, Text
 import Svg, { Path } from 'react-native-svg';
 import tokens from '@smartpantry/design-system/native';
 import { CommunityScreen, type CommunityModel } from './CommunityScreen';
+import { Notifications } from './Notifications';
 
 const cards = [
   { title: 'Einkaufsliste', icon: 'list', value: '14 Produkte', detail: '+3 neu heute', status: '7 erledigt · 14 offen' },
@@ -69,7 +70,8 @@ export function Dashboard({ displayName, busy, message, onProfile, onLogout, com
   const [checked, setChecked] = useState<boolean[]>(products.map(() => false));
   const [menu, setMenu] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const communityOpen = community && (notice === 'Gemeinschaften' || notice === 'Einkaufsliste' || notice === 'Artikel hinzufügen');
+  const communityOpen = community && (notice === 'Gemeinschaften' || notice === 'Einkaufsliste' ||
+    notice === 'Artikel hinzufügen' || notice === 'Gemeinschaftsliste' || notice === 'Benachrichtigungen');
   const targets = useRef(new Map<string, FocusTarget>());
   const trigger = useRef('');
   const nextFocus = useRef('');
@@ -138,7 +140,11 @@ export function Dashboard({ displayName, busy, message, onProfile, onLogout, com
   }
 
   if (community && communityOpen) {
+    if (notice === 'Benachrichtigungen') return <Notifications model={community} close={dismiss}
+      openSharedList={() => {nextFocus.current = 'notice'; setNotice('Gemeinschaftsliste');}}
+      headingRef={register('notice')} />;
     return <CommunityScreen key={notice} model={community} household={notice === 'Gemeinschaften'}
+      initialShared={notice === 'Gemeinschaftsliste'}
       close={dismiss} headingRef={register('notice')} />;
   }
 

@@ -40,7 +40,7 @@ function Icon({ name }) {
 const Demo = createContext(null);
 
 // Im Kontorahmen je Sitzung neu einhängen. Die Demo benötigt keine Kontodaten.
-export function DashboardDemo({ children, page, onHousehold, onList }) {
+export function DashboardDemo({ children, page, onHousehold, onList, onNotifications }) {
   const [notice, setNotice] = useState(null);
   const closeButton = useRef(null);
   useEffect(() => { setNotice(null); }, [page]);
@@ -61,6 +61,7 @@ export function DashboardDemo({ children, page, onHousehold, onList }) {
   }, [notice]);
 
   function show(title) {
+    if (onNotifications && title === 'Benachrichtigungen') return onNotifications;
     if (onHousehold && title === 'Gemeinschaften') return onHousehold;
     if (onList && title === 'Einkaufsliste') return () => onList(false);
     if (onList && title === 'Artikel hinzufügen') return () => onList(true);

@@ -73,6 +73,20 @@
       "get": {"summary":"Eigenes Profil abrufen","parameters":[{"name":"X-Client","in":"header","required":false,"schema":{"type":"string","enum":["web","android"]},"description":"Web-Mutationen mit vertrauenswürdigem Origin. Android ohne Origin und Cookies."}],"security":[{"cookieSession":[]},{"androidToken":[]}],"responses":{"200":{"headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},"description":"Eigenes Profil","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Profile"},"example":{"displayName":"Alex","email":"alex@example.invalid","firstName":null,"lastName":null,"phoneNumber":null,"address":{"street":"Testweg","houseNumber":"12a","postalCode":"01067","city":"Dresden","countryCode":"DE","addressAddition":null}}}}},"400":{"description":"INVALID","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["INVALID"]}}}}}},"401":{"description":"Keine gültige Sitzung"},"403":{"description":"Ursprung oder Transport nicht erlaubt"},"503":{"description":"UNAVAILABLE","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["UNAVAILABLE"]}}}}}}}},
       "patch": {"summary":"Eigenes Profil ändern","description":"Ausgelassene Felder bleiben erhalten. null löscht optionale Angaben. Anschrift immer vollständig ersetzen oder löschen. Web mit X-Client: web und zugelassenem Origin.","parameters":[{"name":"X-Client","in":"header","required":false,"schema":{"type":"string","enum":["web","android"]},"description":"Web-Mutationen mit vertrauenswürdigem Origin. Android ohne Origin und Cookies."}],"security":[{"cookieSession":[]},{"androidToken":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ProfilePatch"},"example":{"phoneNumber":null,"address":{"street":"Testweg","houseNumber":"12a","postalCode":"01067","city":"Dresden","countryCode":"DE","addressAddition":null}}}}},"responses":{"200":{"headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},"description":"Eigenes Profil","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Profile"},"example":{"displayName":"Alex","email":"alex@example.invalid","firstName":null,"lastName":null,"phoneNumber":null,"address":{"street":"Testweg","houseNumber":"12a","postalCode":"01067","city":"Dresden","countryCode":"DE","addressAddition":null}}}}},"400":{"description":"INVALID","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["INVALID"]},"fields":{"type":"array","items":{"type":"string"}}}}}}},"401":{"description":"Keine gültige Sitzung"},"403":{"description":"Ursprung oder Transport nicht erlaubt"},"413":{"description":"TOO_LARGE","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["TOO_LARGE"]}}},"example":{"code":"TOO_LARGE"}}}},"415":{"description":"UNSUPPORTED","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["UNSUPPORTED"]}}},"example":{"code":"UNSUPPORTED"}}}},"503":{"description":"UNAVAILABLE","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["UNAVAILABLE"]}}}}}}}}
     },
+    "/api/v1/me/notifications": {
+      "parameters": [{"$ref":"#/components/parameters/SessionClient"}],
+      "get": {
+        "summary": "Eigene Hinweise mit aktuell zugänglichem Haushaltsziel abrufen",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "responses": {
+          "200": {"description":"Hinweise des angemeldeten Kontos, neueste zuerst","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},"content":{"application/json":{"schema":{"type":"array","items":{"$ref":"#/components/schemas/AccountNotification"}}}}},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"$ref":"#/components/responses/ForbiddenTransport"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/me/household/invitations": {
       "parameters": [{"$ref":"#/components/parameters/SessionClient"}],
       "get": {
@@ -734,6 +748,14 @@
         "commonItemCount":{"type":"integer","minimum":0},
         "reservationCount":{"type":"integer","minimum":0},
         "version":{"type":"string","pattern":"^[a-f0-9]{64}$"}
+      }
+    },
+    "AccountNotification": {
+      "type":"object","additionalProperties":false,"required":["id","kind","createdAt","householdId"],
+      "properties":{
+        "id":{"$ref":"#/components/schemas/Id"},"kind":{"enum":["REVIEW_OPEN_QUANTITIES"]},
+        "createdAt":{"type":"string","format":"date-time"},
+        "householdId":{"oneOf":[{"$ref":"#/components/schemas/Id"},{"type":"null"}]}
       }
     },
     "Invitation": {

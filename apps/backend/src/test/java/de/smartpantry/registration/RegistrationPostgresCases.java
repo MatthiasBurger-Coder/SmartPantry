@@ -54,7 +54,7 @@ abstract class RegistrationPostgresCases {
     void reset() {
         assertEquals("registration_test", jdbc.queryForObject("SELECT current_database()", String.class));
         assertEquals(18, jdbc.queryForObject("SELECT current_setting('server_version_num')::int / 10000", Integer.class));
-        jdbc.execute("TRUNCATE account_household_receipt, shopping_trip_item, shopping_trip, shopping_item_intent, shopping_share_withdrawal, household_common_item, private_list_item, household_invitation, household_member, household, email_challenge, access_limit, account_session, registration_replay, user_credentials, user_account");
+        jdbc.execute("TRUNCATE account_notification, account_household_receipt, shopping_trip_item, shopping_trip, shopping_item_intent, shopping_share_withdrawal, household_common_item, private_list_item, household_invitation, household_member, household, email_challenge, access_limit, account_session, registration_replay, user_credentials, user_account");
     }
 
     private Request minimal(String email) {
