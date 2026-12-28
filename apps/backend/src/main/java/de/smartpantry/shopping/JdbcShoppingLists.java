@@ -15,7 +15,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
-@Transactional(propagation = Propagation.MANDATORY, noRollbackFor = {JdbcShoppingLists.NotFound.class, JdbcShoppingLists.KeyReused.class})
+@Transactional(propagation = Propagation.MANDATORY, noRollbackFor = {JdbcShoppingLists.NotFound.class,
+        JdbcShoppingLists.KeyReused.class, JdbcShoppingLists.ItemReserved.class})
 public class JdbcShoppingLists {
     public enum Recipient { SELF, ALL, MEMBER }
     public record PersonalItem(UUID id, String name, BigDecimal quantity, String unit, String privateNote,
@@ -25,6 +26,7 @@ public class JdbcShoppingLists {
     public record Created<T>(boolean replay, T item) {}
     public static final class KeyReused extends RuntimeException {}
     public static final class NotFound extends RuntimeException {}
+    public static final class ItemReserved extends RuntimeException {}
 
     private static final String PERSONAL = """
             SELECT p.id,p.name,p.quantity,p.unit,p.private_note,h.id AS household_id,
@@ -136,15 +138,48 @@ public class JdbcShoppingLists {
 
     public void share(UUID actor, UUID household, UUID item, boolean share) {
         requireMember(actor, household);
-        int updated = db.update("""
-                UPDATE private_list_item SET household_id=? WHERE id=? AND owner_id=?
-                AND (household_id IS NULL OR household_id=?)
-                """, share ? household : null, item, actor, household);
-        if (updated != 1) throw new NotFound();
+        var existing = db.queryForList("""
+                SELECT household_id FROM private_list_item WHERE id=? AND owner_id=?
+                AND (household_id IS NULL OR household_id=?) FOR UPDATE
+                """, UUID.class, item, actor, household);
+        if (existing.isEmpty()) throw new NotFound();
+        UUID target = share ? household : null;
+        if (Objects.equals(existing.getFirst(), target)) return;
+        if (!share && Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM shopping_trip t JOIN shopping_trip_item i ON i.trip_id=t.id
+                              WHERE t.household_id=? AND t.status='OPEN' AND i.item_id=?)
+                """, Boolean.class, household, item))) throw new ItemReserved();
+        db.update("UPDATE private_list_item SET household_id=? WHERE id=?", target, item);
+    }
+
+    public int countReservedShares(UUID household, UUID departing) {
+        return db.queryForObject("""
+                SELECT count(*) FROM shopping_trip t JOIN shopping_trip_item i ON i.trip_id=t.id
+                LEFT JOIN private_list_item p ON p.id=i.item_id
+                WHERE t.household_id=? AND t.status='OPEN' AND (t.shopper_id=? OR p.owner_id=?)
+                """, Integer.class, household, departing, departing);
+    }
+
+    public int countReservations(UUID household) {
+        return db.queryForObject("""
+                SELECT count(*) FROM shopping_trip t JOIN shopping_trip_item i ON i.trip_id=t.id
+                WHERE t.household_id=? AND t.status='OPEN'
+                """, Integer.class, household);
+    }
+
+    /** Der Auflösungsvorgang sperrt den Haushalt und prüft belegte Mengen vor dem Aufruf. */
+    public void dissolveHousehold(UUID household) {
+        if (countReservations(household) != 0) throw new ItemReserved();
+        db.update("UPDATE private_list_item SET household_id=NULL WHERE household_id=?", household);
+        db.update("DELETE FROM household_common_item WHERE household_id=?", household);
+        db.update("DELETE FROM shopping_trip WHERE household_id=?", household);
+        db.update("DELETE FROM shopping_item_intent WHERE household_id=?", household);
     }
 
     /** Der aufrufende Mitgliedschaftsvorgang hält die Zielmitgliedschaft bis zum Commit gesperrt. */
     public void transferDepartingShares(UUID household, UUID departing, UUID admin, boolean removed) {
+        if (countReservedShares(household, departing) != 0) throw new ItemReserved();
+        db.update("UPDATE shopping_trip SET status='CANCELLED',open_slot=NULL,version=version+1 WHERE household_id=? AND shopper_id=? AND status='OPEN'", household, departing);
         db.update(LEGACY_INTENT + " AND household_id=? ON CONFLICT DO NOTHING", departing, household);
         if (removed) {
             db.update("""

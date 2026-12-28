@@ -23,6 +23,7 @@ abstract class HouseholdWorkflowCases extends AccountPostgresCases {
     private static final String INVITES = HOME + "/invitations";
     private static final String PREVIEW = "/api/v1/invitations/preview";
     private static final String ACCEPT = "/api/v1/invitations/accept";
+    private static final String DISSOLVE = HOME + "/dissolution";
 
     record Actor(UUID id, String email, String session) {}
     record Link(String id, String token) {}
@@ -255,5 +256,110 @@ abstract class HouseholdWorkflowCases extends AccountPostgresCases {
         json(use(ACCEPT,target),lisa.session(),200,ACCEPT);
         json(delete(HOME+"/membership/"+membership),lisa.session(),204,operation);
         assertEquals("Nebenan",json(get(HOME),lisa.session(),200,HOME).required("name").asString());
+    }
+
+    private MockHttpServletRequestBuilder confirm(JsonNode preview, boolean consent) {
+        return post(DISSOLVE).content(JsonInput.JSON.createObjectNode()
+                .put("id",preview.required("id").asString()).put("version",preview.required("version").asString())
+                .put("confirm",consent).toString());
+    }
+
+    private UUID trip(UUID household, Actor shopper, UUID item, boolean open) {
+        UUID id=UUID.randomUUID();
+        db.update("INSERT INTO shopping_trip(id,household_id,shopper_id,status,open_slot) VALUES(?,?,?,?,?)",
+                id,household,shopper.id(),open ? "OPEN" : "COMPLETED",open ? Boolean.TRUE : null);
+        db.update("""
+                INSERT INTO shopping_trip_item(trip_id,item_id,quantity,name,unit) VALUES(?,?,1,'Milch','Stück')
+                """,id,item);
+        return id;
+    }
+
+    @Test void dissolutionRequiresAFreshPreviewAndReturnsEachOwnShareExactlyOnce() throws Exception {
+        Actor alex=account("Alex"), lisa=account("Lisa"), bea=account("Bea");
+        UUID createKey=UUID.randomUUID();
+        String founding="{\"name\":\"Zuhause\"}";
+        UUID household=UUID.fromString(json(post(HOME).header("Idempotency-Key",createKey).content(founding),
+                alex.session(),201,HOME).required("id").asString());
+        join(alex,lisa);
+        Link link=send(alex,bea);
+        UUID alexItem=sharedItem(household,alex,"Mehl"), lisaItem=sharedItem(household,lisa,"Milch");
+        sharedItem(null,lisa,"Privat");
+        UUID archive=trip(household,alex,UUID.randomUUID(),false);
+        db.update("INSERT INTO household_common_item VALUES(?,?,?,1,'Dose',CURRENT_TIMESTAMP)",
+                UUID.randomUUID(),household,"Für alle");
+        json(get(DISSOLVE),lisa.session(),403,DISSOLVE);
+        JsonNode preview=json(get(DISSOLVE),alex.session(),200,DISSOLVE);
+        assertEquals(2,preview.required("memberCount").asInt());
+        assertEquals(2,preview.required("personalItemCount").asInt());
+        assertEquals(1,preview.required("commonItemCount").asInt());
+        assertEquals(0,preview.required("reservationCount").asInt());
+        json(confirm(preview,true),lisa.session(),403,DISSOLVE);
+        json(confirm(preview,false),alex.session(),400,DISSOLVE);
+        db.update("UPDATE private_list_item SET quantity=3 WHERE id=?",lisaItem);
+        assertEquals("DISSOLUTION_CHANGED",json(confirm(preview,true),alex.session(),409,DISSOLVE).required("code").asString());
+        preview=json(get(DISSOLVE),alex.session(),200,DISSOLVE);
+        db.execute("ALTER TABLE account_household_receipt ADD CONSTRAINT test_confirm_failure CHECK (FALSE)");
+        try {
+            json(confirm(preview,true),alex.session(),503,DISSOLVE);
+        } finally {
+            db.execute("ALTER TABLE account_household_receipt DROP CONSTRAINT test_confirm_failure");
+        }
+        assertEquals(2,db.queryForObject("SELECT count(*) FROM private_list_item WHERE household_id=?",Integer.class,household));
+        json(use(PREVIEW,link),bea.session(),200,PREVIEW);
+        json(confirm(preview,true),alex.session(),204,DISSOLVE);
+        json(confirm(preview,true),alex.session(),204,DISSOLVE);
+        json(use(PREVIEW,link),bea.session(),410,PREVIEW);
+        json(get(HOME),alex.session(),204,HOME);
+        json(get(HOME),lisa.session(),204,HOME);
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM household_common_item WHERE household_id=?",Integer.class,household));
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM shopping_trip_item WHERE trip_id=?",Integer.class,archive));
+        assertEquals(0,db.queryForObject("SELECT count(*) FROM household_invitation WHERE household_id=?",Integer.class,household));
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM private_list_item WHERE id=? AND owner_id=? AND household_id IS NULL",
+                Integer.class,alexItem,alex.id()));
+        assertEquals(1,db.queryForObject("""
+                SELECT count(*) FROM private_list_item WHERE id=? AND owner_id=? AND household_id IS NULL
+                AND quantity=3 AND private_note='persönlich'
+                """,Integer.class,lisaItem,lisa.id()));
+        assertEquals(2,db.queryForObject("SELECT count(*) FROM private_list_item WHERE owner_id=?",Integer.class,lisa.id()));
+        assertEquals("HOUSEHOLD_CLOSED",json(post(HOME).header("Idempotency-Key",createKey).content(founding),
+                alex.session(),409,HOME).required("code").asString());
+        found(alex,"Neuer Haushalt");
+        json(confirm(preview,true),alex.session(),204,DISSOLVE);
+        assertEquals("Neuer Haushalt",json(get(HOME),alex.session(),200,HOME).required("name").asString());
+    }
+
+    @Test void reservedAmountsBlockDissolutionAndTheDepartureOfTheShopperOrRecipient() throws Exception {
+        Actor alex=account("Alex"), lisa=account("Lisa"), bea=account("Bea");
+        UUID household=UUID.fromString(found(alex,"Zuhause"));
+        String lisaMember=join(alex,lisa);
+        String beaMember=join(alex,bea);
+        UUID item=sharedItem(household,lisa,"Milch");
+        trip(household,bea,item,true);
+        JsonNode preview=json(get(DISSOLVE),alex.session(),200,DISSOLVE);
+        assertEquals(1,preview.required("reservationCount").asInt());
+        assertEquals("ACTIVE_PURCHASES",json(confirm(preview,true),alex.session(),409,DISSOLVE).required("code").asString());
+        for (String id : List.of(lisaMember,beaMember)) {
+            assertEquals("ACTIVE_PURCHASES",json(delete(HOME+"/members/"+id),alex.session(),409,HOME+"/members/{id}")
+                    .required("code").asString());
+        }
+        json(delete(HOME+"/membership/"+beaMember),bea.session(),409,HOME+"/membership/{id}");
+        assertEquals(1,db.queryForObject("SELECT count(*) FROM shopping_trip_item WHERE item_id=?",Integer.class,item));
+        assertEquals(3,json(get(DISSOLVE),alex.session(),200,DISSOLVE).required("memberCount").asInt());
+    }
+
+    @Test void concurrentRenameAndDissolutionPreserveTheWinningAction() throws Exception {
+        Actor alex=account("Alex");
+        found(alex,"Zuhause");
+        JsonNode preview=json(get(DISSOLVE),alex.session(),200,DISSOLVE);
+        var responses=race(confirm(preview,true).header("Authorization",alex.session()),
+                patch(HOME).header("Authorization",session(alex.email())).content("{\"name\":\"Anders\"}"));
+        if (responses.getFirst().getStatus()==204) {
+            assertEquals(403,responses.getLast().getStatus());
+            json(get(HOME),alex.session(),204,HOME);
+        } else {
+            assertEquals(409,responses.getFirst().getStatus());
+            assertEquals(200,responses.getLast().getStatus());
+            assertEquals("Anders",json(get(HOME),alex.session(),200,HOME).required("name").asString());
+        }
     }
 }

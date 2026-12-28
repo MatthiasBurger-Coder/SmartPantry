@@ -40,7 +40,7 @@ class Households {
             return switch (result.outcome()) {
                 case CREATED -> ResponseEntity.status(201).body(result.household().orElseThrow());
                 case REPLAY -> ResponseEntity.ok(result.household().orElseThrow());
-                case ALREADY_IN_HOUSEHOLD, KEY_REUSED ->
+                case ALREADY_IN_HOUSEHOLD, KEY_REUSED, HOUSEHOLD_CLOSED ->
                         ResponseEntity.status(409).body(Map.of("code", result.outcome().name()));
             };
         });

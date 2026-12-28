@@ -67,7 +67,7 @@ abstract class AccountPostgresCases {
         mvc = MockMvcBuilders.webAppContextSetup(context).build();
         assertEquals("registration_test", db.queryForObject("SELECT current_database()", String.class));
         assertEquals(18, db.queryForObject("SELECT current_setting('server_version_num')::int / 10000", Integer.class));
-        db.execute("TRUNCATE shopping_item_intent, household_common_item, private_list_item, household_invitation, household_member, household, email_challenge, access_limit, account_session, registration_replay, user_credentials, user_account");
+        db.execute("TRUNCATE account_household_receipt, shopping_trip_item, shopping_trip, shopping_item_intent, household_common_item, private_list_item, household_invitation, household_member, household, email_challenge, access_limit, account_session, registration_replay, user_credentials, user_account");
         clock.seconds = 0;
         user = registration.register(new Registration.Request("Test", EMAIL, PASS, true, null,null,null,null,null,null,null));
     }

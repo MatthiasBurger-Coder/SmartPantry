@@ -153,6 +153,35 @@
         }
       }
     },
+    "/api/v1/me/household/dissolution": {
+      "parameters": [{"$ref":"#/components/parameters/SessionClient"}],
+      "get": {
+        "summary": "Folgen der Haushaltsauflösung ansehen",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "responses": {
+          "200": {"description":"Aktuelle Folgen und bestätigbare Version","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/DissolutionPreview"}}}},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"description":"Keine Adminmitgliedschaft oder unzulässiger Sitzungstransport"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "summary": "Geprüfte Vorschau ohne belegte Mengen ausdrücklich bestätigen",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["id","version","confirm"],"properties":{"id":{"$ref":"#/components/schemas/Id"},"version":{"type":"string","pattern":"^[a-f0-9]{64}$"},"confirm":{"const":true}}}}}},
+        "responses": {
+          "204": {"description":"Haushalt aufgelöst oder identische Bestätigung bereits ausgeführt","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}}},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"description":"Keine Adminmitgliedschaft für diesen Haushalt oder unzulässiger Sitzungstransport"},
+          "409": {"description":"Vorschau veraltet oder Einkaufspositionen sind noch belegt","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["DISSOLUTION_CHANGED","ACTIVE_PURCHASES"]}}}}}},
+          "413": {"$ref":"#/components/responses/TooLarge"},
+          "415": {"$ref":"#/components/responses/UnsupportedFormat"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/me/household/members/{id}": {
       "parameters": [{"$ref":"#/components/parameters/SessionClient"},{"name":"id","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Id"}}],
       "delete": {
@@ -160,6 +189,7 @@
         "security": [{"cookieSession":[]},{"androidToken":[]}],
         "responses": {
           "204": {"description":"Mitgliedschaft beendet oder bereits entfernt","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}}},
+          "409": {"$ref":"#/components/responses/ActivePurchases"},
           "400": {"$ref":"#/components/responses/InvalidRequest"},
           "401": {"$ref":"#/components/responses/NoSession"},
           "403": {"description":"Unzulässiger Sitzungstransport oder fehlende Berechtigung"},
@@ -174,6 +204,7 @@
         "security": [{"cookieSession":[]},{"androidToken":[]}],
         "responses": {
           "204": {"description":"Ausgetreten oder bereits beendet","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}}},
+          "409": {"$ref":"#/components/responses/ActivePurchases"},
           "400": {"$ref":"#/components/responses/InvalidRequest"},
           "401": {"$ref":"#/components/responses/NoSession"},
           "403": {"description":"Unzulässiger Sitzungstransport oder fehlende Berechtigung"},
@@ -277,7 +308,7 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": ["code"],
-                  "properties": {"code":{"enum":["ALREADY_IN_HOUSEHOLD","KEY_REUSED"]}}
+                  "properties": {"code":{"enum":["ALREADY_IN_HOUSEHOLD","KEY_REUSED","HOUSEHOLD_CLOSED"]}}
                 },
                 "example": {"code":"ALREADY_IN_HOUSEHOLD"}
               }
@@ -406,6 +437,102 @@
         }
       }
     },
+    "/api/v1/households/{householdId}/shopping-trips": {
+      "parameters": [{"$ref":"#/components/parameters/SessionClient"},{"name":"householdId","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Id"}}],
+      "get": {
+        "summary": "Alle offenen Einkäufe dieses Haushalts mit Haken anzeigen",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "responses": {
+          "200": {"description":"Offene Einkäufe","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},"content":{"application/json":{"schema":{"type":"array","items":{"$ref":"#/components/schemas/ShoppingTrip"}}}}},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"$ref":"#/components/responses/ForbiddenTransport"},
+          "404": {"description":"Einkauf, Haushalt oder Bedarf nicht zugänglich"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "summary": "Eigenen Einkauf beginnen",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "parameters": [{"$ref":"#/components/parameters/HouseholdKey"}],
+        "responses": {
+          "200": {"$ref":"#/components/responses/ShoppingTripState"},
+          "201": {"$ref":"#/components/responses/ShoppingTripState"},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"$ref":"#/components/responses/ForbiddenTransport"},
+          "404": {"description":"Einkauf, Haushalt oder Bedarf nicht zugänglich"},
+          "409": {"$ref":"#/components/responses/ShoppingTripConflict"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/households/{householdId}/shopping-trips/{tripId}": {
+      "parameters": [{"$ref":"#/components/parameters/SessionClient"},{"name":"householdId","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Id"}},{"name":"tripId","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Id"}}],
+      "get": {
+        "summary": "Offenen Einkauf oder eigenen Abschluss laden",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "responses": {
+          "200": {"$ref":"#/components/responses/ShoppingTripState"},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"$ref":"#/components/responses/ForbiddenTransport"},
+          "404": {"description":"Einkauf, Haushalt oder Bedarf nicht zugänglich"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "Eigenen Einkauf verwerfen und seine Mengen freigeben",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "responses": {
+          "204": {"description":"Einkauf verworfen","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}}},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"$ref":"#/components/responses/ForbiddenTransport"},
+          "404": {"description":"Einkauf, Haushalt oder Bedarf nicht zugänglich"},
+          "409": {"$ref":"#/components/responses/ShoppingTripConflict"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/households/{householdId}/shopping-trips/{tripId}/items/{itemId}": {
+      "parameters": [{"$ref":"#/components/parameters/SessionClient"},{"name":"householdId","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Id"}},{"name":"tripId","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Id"}},{"name":"itemId","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Id"}}],
+      "put": {
+        "summary": "Absolute Menge im eigenen Korb setzen, bei null Stück den Haken aufheben",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TripQuantity"}}}},
+        "responses": {
+          "200": {"$ref":"#/components/responses/ShoppingTripState"},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"$ref":"#/components/responses/ForbiddenTransport"},
+          "404": {"description":"Einkauf, Haushalt oder Bedarf nicht zugänglich"},
+          "409": {"$ref":"#/components/responses/ShoppingTripConflict"},
+          "413": {"$ref":"#/components/responses/TooLarge"},
+          "415": {"$ref":"#/components/responses/UnsupportedFormat"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/households/{householdId}/shopping-trips/{tripId}/complete": {
+      "parameters": [{"$ref":"#/components/parameters/SessionClient"},{"name":"householdId","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Id"}},{"name":"tripId","in":"path","required":true,"schema":{"$ref":"#/components/schemas/Id"}}],
+      "post": {
+        "summary": "Ausgewählte Mengen des geprüften Einkaufs bestätigen, übrige Haken freigeben",
+        "security": [{"cookieSession":[]},{"androidToken":[]}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TripConfirmation"}}}},
+        "responses": {
+          "200": {"$ref":"#/components/responses/ShoppingTripState"},
+          "400": {"$ref":"#/components/responses/InvalidRequest"},
+          "401": {"$ref":"#/components/responses/NoSession"},
+          "403": {"$ref":"#/components/responses/ForbiddenTransport"},
+          "404": {"description":"Einkauf, Haushalt oder Bedarf nicht zugänglich"},
+          "409": {"$ref":"#/components/responses/ShoppingTripConflict"},
+          "413": {"$ref":"#/components/responses/TooLarge"},
+          "415": {"$ref":"#/components/responses/UnsupportedFormat"},
+          "503": {"$ref":"#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/telemetry/logs": {
       "post": {
         "summary": "Anonyme Client-Ereignisse",
@@ -446,6 +573,15 @@
     "HouseholdKey": {"name":"Idempotency-Key","in":"header","required":true,"schema":{"$ref":"#/components/schemas/Id"}}
   },
   "responses": {
+    "ShoppingTripState": {
+      "description": "Stand des Einkaufs",
+      "headers": {"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},
+      "content": {"application/json":{"schema":{"$ref":"#/components/schemas/ShoppingTrip"}}}
+    },
+    "ShoppingTripConflict": {
+      "description": "Einkaufsstand hat sich geändert. Aktuelle Einkäufe und belegte Mengen erneut laden.",
+      "content": {"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"enum":["ACTIVE_TRIP","TRIP_CHANGED","TRIP_CLOSED","QUANTITY_UNAVAILABLE","ITEM_RESERVED"]}}}}}
+    },
     "InvalidRequest": {
       "description": "Ungültige Eingabe",
       "content": {
@@ -484,6 +620,10 @@
         }
       }
     },
+    "ActivePurchases": {
+      "description":"Offene Einkäufe enthalten betroffene belegte Mengen",
+      "content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"const":"ACTIVE_PURCHASES"}}}}}
+    },
     "HouseholdState": {
       "description": "Eigene Mitgliedschaft",
       "headers": {"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}},
@@ -496,7 +636,44 @@
     }
   },
   "schemas":{
+    "TripQuantity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quantity"],
+      "properties": {"quantity":{"type":"number","minimum":0,"maximum":999999999.999,"multipleOf":0.001},"version":{"type":"integer","minimum":0,"maximum":9007199254740991}}
+    },
+    "TripConfirmation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version","items"],
+      "properties": {"version":{"type":"integer","minimum":0,"maximum":9007199254740991},"items":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,"required":["itemId","quantity"],"properties":{"itemId":{"$ref":"#/components/schemas/Id"},"quantity":{"$ref":"#/components/schemas/ItemQuantity"}}}}}
+    },
+    "TripLine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["itemId","name","unit","quantity","ownerName"],
+      "properties": {"itemId":{"$ref":"#/components/schemas/Id"},"name":{"$ref":"#/components/schemas/ItemName"},"unit":{"$ref":"#/components/schemas/ItemUnit"},"quantity":{"$ref":"#/components/schemas/ItemQuantity"},"ownerName":{"type":["string","null"]}}
+    },
+    "ShoppingTrip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id","shopperName","mine","status","version","items"],
+      "properties": {"id":{"$ref":"#/components/schemas/Id"},"shopperName":{"type":"string"},"mine":{"type":"boolean"},"status":{"enum":["OPEN","CANCELLED","COMPLETED"]},"version":{"type":"integer","minimum":0,"maximum":9007199254740991},"items":{"type":"array","items":{"$ref":"#/components/schemas/TripLine"}}}
+    },
     "HouseholdDetails": {"type":"object","additionalProperties":false,"required":["id","name","personalName","role","membershipId","members"],"properties":{"id":{"$ref":"#/components/schemas/Id"},"name":{"$ref":"#/components/schemas/HouseholdName"},"personalName":{"anyOf":[{"$ref":"#/components/schemas/HouseholdName"},{"type":"null"}]},"role":{"enum":["ADMIN","MEMBER"]},"membershipId":{"$ref":"#/components/schemas/Id"},"members":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","displayName","role"],"properties":{"id":{"$ref":"#/components/schemas/Id"},"displayName":{"type":"string"},"role":{"enum":["ADMIN","MEMBER"]}}}}}},
+    "DissolutionPreview": {
+      "type":"object","additionalProperties":false,
+      "required":["id","name","memberCount","personalItemCount","commonItemCount","reservationCount","version"],
+      "properties":{
+        "id":{"$ref":"#/components/schemas/Id"},
+        "name":{"$ref":"#/components/schemas/HouseholdName"},
+        "memberCount":{"type":"integer","minimum":1},
+        "personalItemCount":{"type":"integer","minimum":0},
+        "commonItemCount":{"type":"integer","minimum":0},
+        "reservationCount":{"type":"integer","minimum":0},
+        "version":{"type":"string","pattern":"^[a-f0-9]{64}$"}
+      }
+    },
     "Invitation": {
       "type":"object","additionalProperties":false,"required":["id","email","createdAt","expiresAt"],
       "properties":{"id":{"$ref":"#/components/schemas/Id"},"email":{"type":"string","format":"email"},"createdAt":{"type":"string","format":"date-time"},"expiresAt":{"type":"string","format":"date-time"}}

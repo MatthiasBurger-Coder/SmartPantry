@@ -5,6 +5,7 @@ import de.smartpantry.shopping.JdbcShoppingLists;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -96,8 +97,7 @@ class HouseholdMembers {
             if ("ADMIN".equals(access.role())) return ResponseEntity.status(403).build();
             UUID admin = db.queryForObject("SELECT user_id FROM household_member WHERE household_id=? AND role='ADMIN'",
                     UUID.class, access.household());
-            depart(access.household(), owner, admin, false);
-            return ResponseEntity.noContent().build();
+            return depart(access.household(), owner, admin, false);
         });
     }
 
@@ -113,12 +113,13 @@ class HouseholdMembers {
             if (members.isEmpty()) return ResponseEntity.noContent().build();
             var member = members.getFirst();
             if ("ADMIN".equals(member.get("role"))) return ResponseEntity.status(403).build();
-            depart(access.household(), (UUID) member.get("user_id"), owner, true);
-            return ResponseEntity.noContent().build();
+            return depart(access.household(), (UUID) member.get("user_id"), owner, true);
         });
     }
 
-    private void depart(UUID household, UUID member, UUID admin, boolean removed) {
+    private ResponseEntity<?> depart(UUID household, UUID member, UUID admin, boolean removed) {
+        if (lists.countReservedShares(household, member) > 0)
+            return ResponseEntity.status(409).body(Map.of("code","ACTIVE_PURCHASES"));
         lists.transferDepartingShares(household, member, admin, removed);
         db.update("DELETE FROM household_member WHERE household_id=? AND user_id=?", household, member);
         // Auch nach dem Beitritt neu erstellte offene Links dürfen beim Wiedereintritt nicht gelten.
@@ -126,5 +127,6 @@ class HouseholdMembers {
                 UPDATE household_invitation SET token_digest=NULL WHERE household_id=?
                 AND recipient=(SELECT email FROM user_account WHERE id=?)
                 """, household, member);
+        return ResponseEntity.noContent().build();
     }
 }

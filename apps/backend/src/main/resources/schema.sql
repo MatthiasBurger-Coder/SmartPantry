@@ -98,6 +98,15 @@ ALTER TABLE household_member ADD COLUMN IF NOT EXISTS membership_id UUID;
 ALTER TABLE household_member ADD COLUMN IF NOT EXISTS accepted_digest TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS household_membership_id ON household_member(membership_id);
 
+-- Kontobezogener Wiederholungsschutz ohne Haushaltsnamen, Mitgliederdaten oder Listeninhalte.
+CREATE TABLE IF NOT EXISTS account_household_receipt (
+    owner_id UUID NOT NULL REFERENCES user_account(id) ON DELETE CASCADE,
+    confirmed_request TEXT NOT NULL,
+    creation_key UUID NOT NULL,
+    PRIMARY KEY (owner_id,confirmed_request),
+    UNIQUE (owner_id,creation_key)
+);
+
 CREATE TABLE IF NOT EXISTS household_invitation (
     id UUID PRIMARY KEY,
     household_id UUID NOT NULL REFERENCES household(id) ON DELETE CASCADE,
@@ -147,3 +156,24 @@ CREATE TABLE IF NOT EXISTS shopping_item_intent (
     recipient TEXT NOT NULL CHECK (recipient IN ('SELF', 'ALL')),
     PRIMARY KEY (actor_id, creation_key)
 );
+
+CREATE TABLE IF NOT EXISTS shopping_trip (
+    id UUID PRIMARY KEY,
+    household_id UUID NOT NULL REFERENCES household(id) ON DELETE CASCADE,
+    shopper_id UUID NOT NULL REFERENCES user_account(id),
+    version BIGINT NOT NULL DEFAULT 0,
+    status TEXT NOT NULL CHECK (status IN ('OPEN','COMPLETED','CANCELLED')),
+    open_slot BOOLEAN,
+    CHECK ((status = 'OPEN' AND open_slot IS TRUE) OR (status <> 'OPEN' AND open_slot IS NULL)),
+    UNIQUE (household_id, shopper_id, open_slot)
+);
+CREATE TABLE IF NOT EXISTS shopping_trip_item (
+    trip_id UUID NOT NULL REFERENCES shopping_trip(id) ON DELETE CASCADE,
+    item_id UUID NOT NULL,
+    quantity NUMERIC(12,3) NOT NULL CHECK (quantity > 0),
+    name TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    owner_name TEXT,
+    PRIMARY KEY (trip_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS shopping_trip_item_demand ON shopping_trip_item(item_id, trip_id);

@@ -8,7 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class JdbcHouseholds {
-    public enum Outcome { CREATED, REPLAY, ALREADY_IN_HOUSEHOLD, KEY_REUSED }
+    public enum Outcome { CREATED, REPLAY, ALREADY_IN_HOUSEHOLD, KEY_REUSED, HOUSEHOLD_CLOSED }
     public record Creation(Outcome outcome, Optional<Household> household) {}
 
     private record Membership(Household household, UUID founder, UUID key, String originalName) {}
@@ -33,6 +33,9 @@ public class JdbcHouseholds {
     public Creation create(UUID owner, UUID key, String name) {
         // Auch zwei Sitzungen desselben Kontos können gleichzeitig gründen.
         db.queryForObject("SELECT id FROM user_account WHERE id=? FOR NO KEY UPDATE", UUID.class, owner);
+        if (Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM account_household_receipt WHERE owner_id=? AND creation_key=?)
+                """, Boolean.class, owner, key))) return new Creation(Outcome.HOUSEHOLD_CLOSED, Optional.empty());
         var existing = membership(owner);
         if (existing.isPresent()) {
             var membership = existing.get();
