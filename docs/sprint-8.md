@@ -12,6 +12,15 @@ sind unten chronologisch aufgeführt. Das anschließende Refinement klärte
 die Rechte, offene Einkäufe, die Privatkopie beim freiwilligen Austritt
 und die Regeln für abweichende Gerätezeiten in #79, #82, #83 und #84.
 
+**Fachliche Abnahme.** Der gemeinsame Lauf mit zwei Android-13-Emulatoren,
+Chromium und PostgreSQL 18 ist bestanden. Nach Flugmodus, Prozessstopp und
+Wiederverbindung zeigte jeder Client ein verbleibendes Glas Marktoliven.
+Die gekaufte Teilmenge und das parallel gekaufte Brot erschienen in den
+jeweiligen persönlichen Einkaufsarchiven. Für die einzelnen Regeln und
+ihre Prüfebenen siehe [F01–F24](iteration-8-fachregeln.md),
+[Bearbeitungsrechte](sprint-8-anteilsrechte.md) und
+[Austritt und Auflösung](sprint-8-austritt-aufloesung.md).
+
 Die bestätigten Regeln für Austritt, Entfernung und Auflösung sind mit
 PostgreSQL, Chromium und der installierten Android-App geprüft.
 [Abnahme für #82 und #83](sprint-8-austritt-aufloesung.md).
