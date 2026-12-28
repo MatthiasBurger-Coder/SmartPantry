@@ -1,7 +1,7 @@
 # KI-gestützte Entwicklung von SmartPantry
 
 Verwende für jede Entwicklungsaufgabe den Workflow `ac.lifecycle` aus
-[ai-capabilities](https://github.com/MatthiasBurger-Coder/ai-capabilities/tree/4742ad5e3859aefe2bb1cc22a3daad898be93584).
+[ai-capabilities](https://github.com/MatthiasBurger-Coder/ai-capabilities/tree/c46cf6db26d802087a38c2897616ab489961369f).
 Diese Datei legt fest, wie SmartPantry die gemeinsamen Methoden anwendet.
 
 ## Einstieg
@@ -11,7 +11,7 @@ und den Lifecycle. Führe die folgenden Befehle im SmartPantry-Projektordner aus
 
 ```bash
 AC=../ai-capabilities
-REV=4742ad5e3859aefe2bb1cc22a3daad898be93584
+REV=c46cf6db26d802087a38c2897616ab489961369f
 git -C "$AC" show "$REV:workflows/ai-assisted-software-lifecycle/WORKFLOW.md"
 ```
 
@@ -30,12 +30,22 @@ Referenzen. Der Lifecycle bestimmt den Umfang der Prüfung.
 
 | Anlass | Workflow | Ergebnis für SmartPantry |
 | --- | --- | --- |
+| Fehleranalyse bis zum geprüften Pull Request | `rca-to-pull-request` | Getrennte Ursachen- und Lösungsprüfung je Fehler, Regressionstest und PR-Nachweise |
 | Produktidee oder Verhaltensänderung | `requirements-to-evidence` | Nutzerbedarf, Akzeptanzbeispiele und zugehörige Tests |
 | Epic oder Ticket planen | `agile-work-management` | Abgrenzung, Abhängigkeiten und nächster prüfbarer Schritt |
 | Änderung an Architektur, Daten oder Schnittstellen | `architecture-design` | Begründete Entscheidung mit Auswirkungen auf die betroffenen Komponenten |
 | Wesentliche offene Fragen mit mehreren Perspektiven | `five-amigos-round-table` | Abweichende Einschätzungen und offene Entscheidungen |
 | Dokumentation in jeder Phase | `documentation-as-code` | Quellen, Projektstand und Nachweise konsistent halten |
 | Git-Auslieferung oder Wiederherstellung | `git-delivery` | Ausgangsstand, erlaubte Aktion und verifiziertes Ergebnis |
+
+Für Aufträge von der RCA bis zum PR, etwa #98 und #99 unter #97, verwende
+`ac.rca-to-pull-request` aus `workflows/rca-to-pull-request/WORKFLOW.md`
+und die zugehörige `handoff.md`. Für die Lösungsprüfung gilt das im
+[Review-Profil](https://github.com/MatthiasBurger-Coder/ai-capabilities/blob/c46cf6db26d802087a38c2897616ab489961369f/workflows/ai-assisted-software-lifecycle/references/review-profiles.md)
+referenzierte [CG-Verfahren](https://github.com/MatthiasBurger-Coder/Cognitive-Gateway/blob/2bbe67e1e4bba4d99b78a78b9bcf6db5ae6317ec/.agents/skills/rca-three-amigos-resolution/SKILL.md)
+mit den SmartPantry-Prüfungen. Prüfe je Ticket den letzten RCA-Bericht
+und das Stop-Gate vor jeder Reparatur. Eine reine Diagnose bleibt lesend.
+Die Übergabe endet vor dem Merge.
 
 ## Projektregeln
 
