@@ -6,10 +6,15 @@ standen zum Start alle 15 zugeordneten Items auf **In progress**. Der im
 [Epic #61](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/61)
 eingetragene Planzeitraum ist der 2. bis 15. April 2027.
 
-Beim Abgleich am 28. Dezember standen #72, #76, #77, #78, #80, #81,
-#86 und #87 auf **Done**. Die Umsetzung liegt auf dem lokalen Zweig
-`iteration-8`. Für #79, #82, #83 und #84 stehen Produktentscheidungen aus.
-Der nachfolgende Gerätebericht ergänzt die Onlineabnahme von #85, #88 und #89 um Flugmodus, Kaltstart und Wiederverbindung.
+Beim Abgleich am 28. Dezember standen die neun Tickets #72, #76, #77,
+#78, #80, #81, #86, #87 und #88 auf **Done**. Die Umsetzung liegt
+auf dem lokalen Zweig `iteration-8`. Für #79, #82, #83 und #84 stehen
+Produktentscheidungen aus. #85 unterstützt den bereits eröffneten Einkauf
+in einer bestätigten Sitzung. Für Änderungen an der Liste ohne Netz und
+für die automatische Auflösung abweichender Mengenstände fehlt die
+vollständige Umsetzung. #89 dokumentiert den Onlinevergleich mit zwei
+Android-Instanzen und den separaten Flugmoduslauf mit Android und PC.
+Die Gesamtabnahme einschließlich der offenen Fachregeln steht aus.
 
 Das Sprintziel ist ein gemeinsamer Einkauf von Alex und Lisa. Beide teilen
 ausgewählte Bedarfe, kaufen getrennt ein und sehen nach einem Offline-Einkauf
