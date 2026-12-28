@@ -4,11 +4,13 @@ import { invitationAppUrl, invitationTokenFromPath, type createAccount, type Dis
   type Invitation, type InvitationResult } from '@smartpantry/api';
 import { Action, Entry, useCommunityColors } from './CommunityControls';
 import { purchaseDecision, type PurchaseDecision, type ShoppingTrip } from '@smartpantry/api';
+import { HouseholdBadge, HouseholdButton, HouseholdCard } from './HouseholdControls';
+import { Icon } from './Icon';
 import { PurchaseReview } from './PurchaseReview';
 
 type Model = ReturnType<typeof createAccount>;
 type Props = { model: Model; refresh: () => void };
-type Confirmation = { label: string; submit: () => Promise<unknown> };
+type Confirmation = { kind: 'member' | 'invitation'; label: string; submit: () => Promise<unknown> };
 
 export function HouseholdManagement({ model, refresh }: Props) {
   const c = useCommunityColors();
@@ -18,6 +20,8 @@ export function HouseholdManagement({ model, refresh }: Props) {
   const [alias, setAlias] = useState('');
   const [email, setEmail] = useState('');
   const [editing, setEditing] = useState('');
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [nameEditor, setNameEditor] = useState<'common' | 'alias'>();
   const [link, setLink] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,6 +70,7 @@ export function HouseholdManagement({ model, refresh }: Props) {
   function resetEditor() {
     intent.current = null;
     setEditing('');
+    setInviteOpen(false);
     setEmail('');
   }
   async function invite() {
@@ -89,45 +94,98 @@ export function HouseholdManagement({ model, refresh }: Props) {
     <Action label={label} press={press} disabled={busy || disabled} />;
   const caption = (value: string) => <Text style={{ color: c.text }}>{value}</Text>;
 
-  return <View style={{ gap: 8 }}>
+  function newInvitation() {
+    resetEditor(); setLink(''); setInviteOpen(true);
+  }
+  function nameRow(kind: 'common' | 'alias', label: string, value: string | null, editable: boolean) {
+    const common = kind === 'common';
+    if (nameEditor === kind) return <View style={{ gap: 6 }}>
+      <Entry autoFocus label={label} value={common ? name : alias} change={common ? setName : setAlias} disabled={busy} />
+      {action(common ? 'Gemeinsamen Namen speichern' : 'Persönlichen Namen speichern', () => void run(async () => {
+        if (common) await model.updateHouseholdName(name.trim()); else await model.updateHouseholdAlias(alias.trim() || null);
+        setNameEditor(undefined); refresh();
+      }, false), common && !name.trim())}
+      {action('Abbrechen', () => setNameEditor(undefined))}
+    </View>;
+    return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, borderTopColor: c.border, borderTopWidth: 1, paddingTop: 6 }}>
+      <View style={{ flex: 1 }}>{caption(label)}<Text style={{ color: c.text, fontWeight: '600' }}>{value || 'Nicht festgelegt'}</Text></View>
+      {editable && <HouseholdButton icon="pencil" label={common ? 'Gemeinsamen Namen ändern' : 'Persönlichen Namen ändern'} shortLabel="Ändern"
+        disabled={busy || !!nameEditor} press={() => { (common ? setName : setAlias)(value ?? ''); setNameEditor(kind); }} />}
+    </View>;
+  }
+  const confirmation = confirm && <View style={{ backgroundColor: c['error-bg'], padding: 10, borderRadius: 8 }}>
+    {caption(confirm.label)}{action('Bestätigen', () => void run(confirm.submit))}{action('Abbrechen', () => setConfirm(undefined))}
+  </View>;
+  return <View style={{ gap: 12 }}>
     {!!message && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>{message}</Text>}
     {details && <>
-      {caption('Gemeinsamer Haushaltsname: ' + details.name)}
-      {details.role === 'ADMIN' && <>
-        <Entry label="Gemeinsamer Name" value={name} change={setName} disabled={busy} />
-        {action('Gemeinsamen Namen speichern', () => void run(async () => { await model.updateHouseholdName(name.trim()); refresh(); }, false), !name.trim())}
-      </>}
-      <Entry label="Mein Name für diesen Haushalt" value={alias} change={setAlias} disabled={busy} />
-      {action('Persönlichen Namen speichern', () => void run(async () => { await model.updateHouseholdAlias(alias.trim() || null); refresh(); }, false))}
-      <Text accessibilityRole="header" style={{ color: c.text }}>Mitglieder ({details.members.length})</Text>
-      {details.members.map(member => <View key={member.id}>
-        {caption(member.displayName + ' · ' + (member.role === 'ADMIN' ? 'Admin' : 'Mitglied'))}
-        {details.role === 'ADMIN' && member.role !== 'ADMIN' && action(member.displayName + ' entfernen', () =>
-          setConfirm({ label: member.displayName + ' aus dem Haushalt entfernen? Eigene offene Anteile werden einmal privat übernommen. Abgehakte Mengen bleiben im Korb zur Prüfung.', submit: () => {setDeparted(undefined); return model.removeHouseholdMember(member.id);} }))}
-      </View>)}
-      {details.role === 'MEMBER' && action('Haushalt verlassen', () => setConfirm({
-        label: 'Haushalt verlassen? Eigene offene Anteile werden einmal privat kopiert und bleiben beim Admin. Abgehakte Mengen bleiben im jeweiligen Korb.',
+      <HouseholdCard title={'Mitglieder (' + details.members.length + ')'} action={details.role === 'ADMIN' &&
+        <HouseholdButton label="Mitglied einladen" shortLabel="Einladen" icon="plus" disabled={busy} press={newInvitation} />}>
+        {details.members.map(member => <View key={member.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
+          borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 8, gap: 7 }}>
+          <View accessible={false} importantForAccessibility="no-hide-descendants" style={{ width: 34, height: 34,
+            alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: c.background }}>
+            <Text style={{ color: c.text }}>{Array.from(member.displayName.trim())[0]}</Text></View>
+          <View style={{ flexGrow: 1, flexShrink: 1 }}><Text style={{ color: c.text, fontWeight: '600' }}>{member.displayName}</Text>
+            {member.id === details.membershipId && caption('Du')}</View>
+          <HouseholdBadge label={member.role === 'ADMIN' ? 'Admin' : 'Mitglied'} />
+          {details.role === 'ADMIN' && member.role !== 'ADMIN' &&
+            <HouseholdButton icon="trash" label={member.displayName + ' entfernen'} shortLabel="Entfernen" disabled={busy}
+              press={() => setConfirm({ kind: 'member', label: member.displayName + ' aus dem Haushalt entfernen? Eigene offene Anteile werden einmal privat übernommen. Abgehakte Mengen bleiben im Korb zur Prüfung.',
+                submit: () => {setDeparted(undefined); return model.removeHouseholdMember(member.id);} })} />}
+        </View>)}
+        {details.role === 'MEMBER' && action('Haushalt verlassen', () => setConfirm({
+        kind: 'member', label: 'Haushalt verlassen? Eigene offene Anteile werden einmal privat kopiert und bleiben beim Admin. Abgehakte Mengen bleiben im jeweiligen Korb.',
         submit: async () => { await model.leaveHousehold(details.membershipId); refresh(); }
       }))}
-      {details.role === 'ADMIN' && <>
-        <Text accessibilityRole="header" style={{ color: c.text }}>Mitglieder einladen</Text>
-        <Entry email label="E-Mail-Adresse der eingeladenen Person" value={email} change={value => {
+        {confirm?.kind === 'member' && confirmation}
+      </HouseholdCard>
+      {details.role === 'ADMIN' && <HouseholdCard title="Offene Einladungen">
+        {invitations.length === 0 && !inviteOpen && <View style={{ backgroundColor: c.background, padding: 14, gap: 8, borderRadius: 8 }}>
+          <Icon name="people" color={c.action} /><Text style={{ color: c.text, fontWeight: '600' }}>Keine offenen Einladungen</Text>
+          {caption('Lade neue Mitglieder ein, um gemeinsam einzukaufen.')}
+          <HouseholdButton label="Einladung anlegen" icon="plus" disabled={busy} press={newInvitation} />
+        </View>}
+        {inviteOpen && <>
+        <Entry email autoFocus label="E-Mail-Adresse der eingeladenen Person" value={email} change={value => {
           setEmail(value); intent.current = null; setLink('');
         }} disabled={busy} />
         {action(editing ? 'Einladung ersetzen' : 'Einladung erstellen', () => void run(invite), !email.trim())}
-        {!!editing && action('Bearbeiten abbrechen', resetEditor)}
+        {action('Bearbeiten abbrechen', resetEditor)}</>}
         {!!link && action('Link teilen', () => void run(() => Share.share({ message: link }), false))}
         {invitations.map(inv => <View key={inv.id}>
           {caption(inv.email + ' · gültig bis ' + new Date(inv.expiresAt).toLocaleString('de-DE'))}
           {action('Einladung für ' + inv.email + ' bearbeiten', () => {
-            setLink(''); setEditing(inv.id); setEmail(inv.email); intent.current = null;
+            setLink(''); setInviteOpen(true); setEditing(inv.id); setEmail(inv.email); intent.current = null;
           })}
           {action('Einladung für ' + inv.email + ' widerrufen', () => setConfirm({
-            label: 'Einladung für ' + inv.email + ' widerrufen?', submit: async () => {
+            kind: 'invitation', label: 'Einladung für ' + inv.email + ' widerrufen?', submit: async () => {
               await model.revokeInvitation(inv.id); setLink(''); resetEditor();
             }
           }))}
         </View>)}
+        {confirm?.kind === 'invitation' && confirmation}
+      </HouseholdCard>}
+      <HouseholdCard title="Haushaltsnamen">
+        {nameRow('common', 'Gemeinsamer Name', details.name, details.role === 'ADMIN')}
+        {nameRow('alias', 'Mein Name für diesen Haushalt', details.personalName, true)}
+      </HouseholdCard>
+      {details.role === 'ADMIN' && <>
+        {!dissolution && <HouseholdCard title="Verwaltung">
+          {action('Einkäufe ausgeschiedener Mitglieder prüfen', () => void run(async () => {
+            setAmounts({}); setDeparted(await model.getPurchaseReviews());
+          },false))}
+          {departed && <View>{caption(departed.length ? 'Gib die tatsächlich gekaufte Menge an. Die übrigen Mengen bleiben offen.' : 'Keine ausstehenden Einkäufe.')}
+            {departed.map(trip => <View key={trip.id}>{form(trip)}
+              {action('Einkauf bestätigen', () => void run(async () => {
+                const decision = purchaseDecision(trip,amounts);
+                if (!decision) return;
+                await model.resolvePurchase(decision);
+                setDeparted(rows => rows?.filter(row => row.id !== trip.id)); setMessage('Einkauf geprüft.');
+              },false), !purchaseDecision(trip,amounts))}
+            </View>)}{action('Prüfung schließen', () => setDeparted(undefined))}</View>}
+        </HouseholdCard>}
+        <HouseholdCard title="Gefahrenzone" danger>
         {dissolution ? <View>
           {caption('„' + dissolution.name + '“ auflösen? Betroffene Mitglieder: ' + dissolution.memberCount +
             '. Eigene offene Anteile werden privat übernommen: ' + dissolution.personalItemCount +
@@ -143,27 +201,13 @@ export function HouseholdManagement({ model, refresh }: Props) {
             }, false), decisions.includes(null) || (dissolution.reservationCount > 0 && !marked.length))}
           {action('Auflösung abbrechen', () => setDissolution(undefined))}
         </View> : <>
-          {action('Einkäufe ausgeschiedener Mitglieder prüfen', () => void run(async () => {
-            setAmounts({}); setDeparted(await model.getPurchaseReviews());
-          },false))}
-          {departed && <View>{caption(departed.length ? 'Gib die tatsächlich gekaufte Menge an. Die übrigen Mengen bleiben offen.' : 'Keine ausstehenden Einkäufe.')}
-            {departed.map(trip => <View key={trip.id}>{form(trip)}
-              {action('Einkauf bestätigen', () => void run(async () => {
-                const decision = purchaseDecision(trip,amounts);
-                if (!decision) return;
-                await model.resolvePurchase(decision);
-                setDeparted(rows => rows?.filter(row => row.id !== trip.id)); setMessage('Einkauf geprüft.');
-              },false), !purchaseDecision(trip,amounts))}
-            </View>)}{action('Prüfung schließen', () => setDeparted(undefined))}</View>}
-          {action('Haushalt auflösen', () => void run(async () => {
+          {caption('Die gemeinsame Liste, das Haushaltsarchiv und offene Einladungen werden dauerhaft gelöscht.')}
+          <HouseholdButton label="Haushalt auflösen" icon="warning" tone="danger" disabled={busy} press={() => void run(async () => {
           const value = await model.dissolutionPreview();
           if (active.current) {setAmounts({}); setDeparted(undefined); setDissolution(value);}
-        }, false))}</>}
+        }, false)} /></>}
+        </HouseholdCard>
       </>}
-      {confirm && <View>{caption(confirm.label)}
-        {action('Bestätigen', () => void run(confirm.submit))}
-        {action('Abbrechen', () => setConfirm(undefined))}
-      </View>}
     </>}
   </View>;
 }

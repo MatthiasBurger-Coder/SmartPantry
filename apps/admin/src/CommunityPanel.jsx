@@ -68,17 +68,21 @@ export function CommunityPanel({ page, model, title, onSharedList }) {
     title.current.focus();
   }
 
+  if (household && data) return <section className="account profile community-panel household-page">
+    <header className="household-crumb"><span>Haushalt</span><span aria-hidden="true">/</span>
+      <span aria-current="page">{data.name}</span></header>
+    <HouseholdDetails key={data.id} household={data} model={model} title={title} onChanged={setData}
+      onLeft={() => setData(null)} onSharedList={onSharedList}
+      onReload={() => setAttempt(n => n + 1)} />
+  </section>;
+
   return <section className="account profile community-panel">
     <div className="sp-card">
       <h1 tabIndex={-1} ref={title}>{household ? 'Haushalt' : 'Meine Einkaufsliste'}</h1>
       {error && <p role="alert">{error}</p>}
       {data === undefined && !error && <p role="status">Wird geladen …</p>}
       {data !== undefined && (household ? (
-        data ? <><div><h2>{data.name}</h2><p>Deine Rolle: {data.role === 'ADMIN' ? 'Admin' : 'Mitglied'}</p></div>
-          <button className="sp-button" type="button" onClick={onSharedList}>Zur Gemeinschaftsliste</button>
-          <HouseholdDetails key={data.id} household={data} model={model} onChanged={setData}
-            onLeft={() => setData(null)} onSharedList={onSharedList} /></> :
-          <p>Du gehörst noch keinem Haushalt an.</p>
+        <p>Du gehörst noch keinem Haushalt an.</p>
       ) : !creating && <ShoppingLists model={model} items={data} setItems={setData}
         initialShared={page === 'list-shared'} onCreate={() => setCreating(true)} />)}
       {data !== undefined && (!household || data === null) && (creating ?

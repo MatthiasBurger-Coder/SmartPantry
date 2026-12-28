@@ -196,6 +196,16 @@ test('Admin kann die personalisierte Einladung teilen, ersetzen und widerrufen',
   request.mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json(details)).mockResolvedValueOnce(json([]));
   await press('Gemeinschaften');
   await screen.findByText('Mitglieder (1)');
+  expect(screen.getByRole('button', { name: 'Gemeinschaften', selected: true })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Zur Gemeinschaftsliste' })).toBeVisible();
+  expect(screen.queryByLabelText('E-Mail-Adresse der eingeladenen Person')).toBeNull();
+  await press('Gemeinsamen Namen ändern');
+  await fill('Gemeinsamer Name', 'Entwurf');
+  await press('Abbrechen');
+  await press('Gemeinsamen Namen ändern');
+  expect(screen.getByLabelText('Gemeinsamer Name')).toHaveDisplayValue('Zuhause');
+  await press('Abbrechen');
+  await press('Mitglied einladen');
   await fill('E-Mail-Adresse der eingeladenen Person', inv.email);
   request.mockResolvedValueOnce(json({ invitation: inv, linkPath: '/invite#' + token }, 201))
     .mockResolvedValueOnce(json(details)).mockResolvedValueOnce(json([inv]));

@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Icon } from './DashboardDemo';
 import { HouseholdDissolution } from './HouseholdDissolution';
 
-function InviteManagement({ model }) {
+function InviteManagement({ model, inviteSlot }) {
   const [items, setItems] = useState(null);
   const [target, setTarget] = useState(null);
   const [error, setError] = useState('');
@@ -63,22 +65,27 @@ function InviteManagement({ model }) {
       setNotice('Einladungslink kopiert.');
     } catch { setNotice('Bitte kopiere den Link aus dem Textfeld.'); }
   }
-  return <section aria-label="Einladungen verwalten">
-    <h3>Einladungen</h3>
+  return <section className="household-card" aria-label="Einladungen verwalten">
+    <h2>Offene Einladungen</h2>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {items === null ? error ?
       <button type="button" className="sp-button" onClick={() => {setError(''); setAttempt(n => n + 1);}}>Erneut laden</button> :
       <p role="status">Einladungen werden geladen …</p> : <>
-      {items.length === 0 ? <p>Keine offenen Einladungen.</p> : <ul>{items.map(item => <li key={item.id}>
+      {inviteSlot && !target && createPortal(<button type="button" onClick={() => edit({})}>
+        <Icon name="plus" />Mitglied einladen</button>, inviteSlot)}
+      {items.length === 0 ? !target && <div className="household-empty">
+        <Icon name="people" /><strong>Keine offenen Einladungen.</strong>
+        <p>Lade neue Mitglieder ein, um gemeinsam einzukaufen.</p>
+        <button type="button" onClick={() => edit({})}><Icon name="plus" />Einladung anlegen</button>
+      </div> : <ul className="invitation-list">{items.map(item => <li key={item.id}>
         <strong>{item.email}</strong> · Gültig bis {new Date(item.expiresAt).toLocaleString('de-DE')}
         <div className="profile-actions">
           <button type="button" disabled={busy} onClick={() => edit(item)}>Einladung bearbeiten</button>
           <button type="button" disabled={busy} onClick={() => revoke(item.id)}>Widerrufen</button>
         </div>
       </li>)}</ul>}
-      {target === null ? <button type="button" className="sp-button" onClick={() => edit({})}>Mitglied einladen</button> :
-        <form key={target.id ?? 'new'} onSubmit={save} onChange={() => {intent.current = null; setError('');}}>
+      {target && <form key={target.id ?? 'new'} onSubmit={save} onChange={() => {intent.current = null; setError('');}}>
           <fieldset disabled={busy}>
             <legend>{target.id ? 'Einladung bearbeiten' : 'Mitglied einladen'}</legend>
             {target.id && <p>Beim Speichern wird der bisherige Link ungültig.</p>}
@@ -99,7 +106,7 @@ function InviteManagement({ model }) {
   </section>;
 }
 
-export function HouseholdDetails({ household, model, onChanged, onLeft, onSharedList }) {
+export function HouseholdDetails({ household, model, title, onChanged, onLeft, onSharedList, onReload }) {
   const [details, setDetails] = useState(null);
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState('');
@@ -107,6 +114,9 @@ export function HouseholdDetails({ household, model, onChanged, onLeft, onShared
   const [notice, setNotice] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [confirmation, setConfirmation] = useState(null);
+  const [inviteSlot, setInviteSlot] = useState(null);
+  const editButtons = useRef({});
+  useEffect(() => { title.current?.focus(); }, [title]);
   useEffect(() => {
     let active = true;
     model.getHouseholdMembers().then(value => { if (active) setDetails(value); })
@@ -128,7 +138,7 @@ export function HouseholdDetails({ household, model, onChanged, onLeft, onShared
         await model.updateHouseholdAlias(name || null);
       setDetails(updated);
       onChanged({...household, name: updated.personalName ?? updated.name});
-      setEditing(null);
+      closeEditor();
       setNotice('Name gespeichert.');
     } catch (reason) { setError(reason.message || 'Der Name konnte nicht gespeichert werden.'); }
     finally { setBusy(false); }
@@ -149,35 +159,50 @@ export function HouseholdDetails({ household, model, onChanged, onLeft, onShared
     } catch (reason) { setError(reason.message || 'Die Mitgliedschaft konnte nicht geändert werden.'); }
     finally { setBusy(false); }
   }
-  const admin = details?.role === 'ADMIN';
+  const admin = household.role === 'ADMIN';
+  const role = admin ? 'Admin' : 'Mitglied';
+  function closeEditor() {
+    setEditing(null);
+    requestAnimationFrame(() => editButtons.current[editing]?.focus());
+  }
+  function nameRow(kind, label, value, action, editable) {
+    return <div className="household-name-row">
+      {editing === kind ? <form onSubmit={saveName}><fieldset disabled={busy}>
+        <legend>{action}</legend>
+        <label>{kind === 'common' ? 'Gemeinsamer Haushaltsname' : 'Mein Haushaltsname (optional)'}
+          <input autoFocus className="sp-input" name="name" required={kind === 'common'} defaultValue={value ?? ''} />
+        </label>
+        <div className="profile-actions"><button type="submit" className="sp-button">Namen speichern</button>
+          <button type="button" onClick={closeEditor}>Abbrechen</button></div>
+      </fieldset></form> : <>
+        <div><span className="household-label">{label}</span><strong>{value || 'Nicht festgelegt'}</strong></div>
+        {editable && <button type="button" aria-label={action} disabled={Boolean(editing)}
+          ref={node => { editButtons.current[kind] = node; }} onClick={() => { setError(''); setEditing(kind); }}>
+          <Icon name="pencil" />Ändern</button>}
+      </>}
+    </div>;
+  }
   return <>
+    <header className="household-hero"><div>
+      <div className="household-title"><h1 tabIndex={-1} ref={title}>{household.name}</h1>
+        <span className="household-badge">Deine Rolle: {role}</span></div>
+      {details && <span className="household-status">Aktiv · {details.members.length} {details.members.length === 1 ? 'Mitglied' : 'Mitglieder'}</span>}
+    </div><button type="button" className="sp-button household-primary" onClick={onSharedList}>
+      <Icon name="list" />Zur Gemeinschaftsliste</button></header>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {!details ? error ? <button className="sp-button" onClick={() => {setError(''); setAttempt(n => n + 1);}}>Erneut laden</button> :
       <p role="status">Mitglieder werden geladen …</p> : <>
-      <section aria-label="Haushaltsnamen">
-        <h3>Haushaltsnamen</h3>
-        <p>Gemeinsamer Name: {details.name}</p>
-        {details.personalName && <p>Mein Name für diesen Haushalt: {details.personalName}</p>}
-        {editing ? <form onSubmit={saveName}><fieldset disabled={busy}>
-          <legend>{editing === 'common' ? 'Gemeinsamen Namen ändern' : 'Persönlichen Namen ändern'}</legend>
-          <label>{editing === 'common' ? 'Gemeinsamer Haushaltsname' : 'Mein Haushaltsname (optional)'}
-            <input autoFocus className="sp-input" name="name" required={editing === 'common'}
-              defaultValue={editing === 'common' ? details.name : details.personalName ?? ''} />
-          </label>
-          <div className="profile-actions"><button type="submit" className="sp-button">Namen speichern</button>
-            <button type="button" onClick={() => setEditing(null)}>Abbrechen</button></div>
-        </fieldset></form> : <div className="profile-actions">
-          {admin && <button type="button" onClick={() => setEditing('common')}>Gemeinsamen Namen ändern</button>}
-          <button type="button" onClick={() => setEditing('personal')}>Persönlichen Namen ändern</button>
-        </div>}
-      </section>
-      <section aria-label="Haushaltsmitglieder">
-        <h3>Mitglieder</h3>
-        <ul>{details.members.map(member => <li key={member.id}>
-          <strong>{member.displayName}</strong> · {member.role === 'ADMIN' ? 'Admin' : 'Mitglied'}
+      <div className="household-columns"><div className="household-column">
+      <section className="household-card" aria-label="Haushaltsmitglieder">
+        <div className="household-card-head"><h2>Mitglieder ({details.members.length})</h2><div ref={setInviteSlot} /></div>
+        <ul className="household-members">{details.members.map(member => <li key={member.id}>
+          <span className="household-avatar" aria-hidden="true">{Array.from(member.displayName.trim())[0]}</span>
+          <div className="household-member-name"><strong>{member.displayName}</strong>
+            {member.id === details.membershipId && <span className="household-label">Du</span>}</div>
+          <span className="household-badge">{member.role === 'ADMIN' ? 'Admin' : 'Mitglied'}</span>
           {admin && member.role !== 'ADMIN' && <button type="button" disabled={busy}
-            onClick={() => setConfirmation(member)}>{member.displayName} entfernen</button>}
+            aria-label={member.displayName + ' entfernen'} onClick={() => setConfirmation(member)}><Icon name="trash" />Entfernen</button>}
         </li>)}</ul>
         {!admin && <button type="button" disabled={busy} onClick={() => setConfirmation('leave')}>Haushalt verlassen</button>}
         {confirmation && <section aria-label="Mitgliedschaft beenden">
@@ -191,8 +216,15 @@ export function HouseholdDetails({ household, model, onChanged, onLeft, onShared
           </div>
         </section>}
       </section>
-      {admin && <InviteManagement model={model} />}
-      {admin && <HouseholdDissolution model={model} onDissolve={onLeft} onSharedList={onSharedList} />}
+      {admin && <InviteManagement model={model} inviteSlot={inviteSlot} />}
+      </div><div className="household-column">
+        <section className="household-card" aria-label="Haushaltsnamen"><h2>Haushaltsnamen</h2>
+          {nameRow('common', 'Gemeinsamer Name', details.name, 'Gemeinsamen Namen ändern', admin)}
+          {nameRow('personal', 'Mein Name für diesen Haushalt', details.personalName, 'Persönlichen Namen ändern', true)}
+        </section>
+        {admin && <HouseholdDissolution model={model} onDissolve={onLeft} />}
+      </div></div>
     </>}
+    <button className="household-reload" type="button" onClick={onReload}>Neu laden</button>
   </>;
 }

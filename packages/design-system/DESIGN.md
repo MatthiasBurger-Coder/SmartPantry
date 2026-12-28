@@ -23,6 +23,23 @@ Die [Android-Ansicht](../../apps/mobile/src/Connection.tsx) importiert `@smartpa
 - `.sp-badge` ist neutral. Die Zusatzklassen `.sp-badge--pending`, `.sp-badge--success` und `.sp-badge--error` unterscheiden Prüfbedarf, Erfolg und Fehler. Immer einen verständlichen Text ergänzen.
 - Seitenaufbau, Navigation, Daten, Ereignisse und Formularlogik liegen in den Anwendungen. Beide Statusseiten zeigen Wortmarke, Karte, Status und Button. Eingaben und Kennzahlen sind für spätere Ansichten vorbereitet.
 
+## Haushalt am PC und auf dem Smartphone
+
+Die beiden freigegebenen Vorlagen stehen im Ideenwiki unter **Gui → GUI-Style → Style - Guide**. „Zur Gemeinschaftsliste“ ist die Hauptaktion. Die Ansicht zeigt den tatsächlichen Haushaltsnamen, die Rolle und die aktiven Mitglieder. Ein persönlicher Haushaltsname ist ein optionaler Alias des Haushalts.
+
+| Bereich | PC | Smartphone |
+| --- | --- | --- |
+| Orientierung | Feste Seitennavigation, Pfad „Haushalt / …“, Rolle am Titel. | Zurück im Kopf, aktive untere Navigation, Hauptaktion über die volle Breite. |
+| Anordnung | Mitglieder und offene Einladungen links, Namen und Verwaltung rechts. Bei knappem Platz folgen die Spalten aufeinander. | Eine scrollbare Spalte. Mitglieder, Einladungen, Namen, Verwaltung und Gefahrenzone folgen in dieser Reihenfolge. |
+| Bedienung | Benannte Schaltflächen mit sichtbarem Tastaturfokus und mindestens 44 px Zielfläche. | Benannte Aktionen mit mindestens 48 dp Höhe und Breite. Text darf mit der Systemschrift wachsen. |
+| Zustände | Initialen, Namen und Rollen kennzeichnen Mitglieder. Die leere Einladungskarte bietet einen direkten Einstieg. | Der Namenseditor öffnet sich in der zugehörigen Zeile. Die Einladungskarte bietet eine Aktion für den ersten Eintrag. |
+
+Vor der Auflösung erscheinen die betroffenen Daten und die Bestätigung in einem eigenen Warnbereich. Die Darstellung verwendet in beiden Farbschemata Text und Farbe für diesen Bereich.
+
+Die Aufnahmen zeigen denselben synthetischen Haushalt mit zwei Mitgliedern. [PC in Edge](../../docs/gui/haushalt-pc.png) · [Android 13 im Emulator](../../docs/gui/haushalt-android.png).
+
+Am 28. Dezember 2026 wurden Namensbearbeitung und Einladung per Tastatur am PC geprüft. Bei 390, 900 und 1440 Pixeln meldete axe keine Verstöße. Der Chromium-Haushaltslauf prüfte Einladung, Einkauf und Austritt bis zur Auflösung. Auf Android wurde die Gemeinschaftsliste aus dem Haushalt geöffnet, per System-Zurück wieder verlassen und die Auflösung in der Vorschau abgebrochen.
+
 ## Prüfen
 
 Die [Teststrategie](../../docs/android.md#teststrategie-für-die-migration) trennt Playwright und axe für die Administration von Jest und den Gerätetests für Android.
