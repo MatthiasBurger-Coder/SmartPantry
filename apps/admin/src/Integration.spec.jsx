@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { http, HttpResponse, delay } from 'msw';
 import { setupServer } from 'msw/node';
 import { Administration } from './Administration';
+import { Account } from './Account';
 import { LoggerProvider } from './LoggerProvider';
 
 const server = setupServer();
@@ -19,6 +20,27 @@ afterEach(() => {
   expect(unexpected.splice(0)).toEqual([]);
 });
 afterAll(() => server.close());
+
+test('HH-04 · fehlgeschlagene Privatliste lässt sich ohne Beispieldaten neu laden', async () => {
+  let lists = 0;
+  server.use(
+    http.get('*/api/v1/session', () => HttpResponse.json({
+      id:'550e8400-e29b-41d4-a716-446655440000',displayName:'Alex'
+    })),
+    http.get('*/api/v1/me/shopping-list/items', () => ++lists === 1 ?
+      new HttpResponse(null,{status:503}) : HttpResponse.json([])),
+    http.get('*/api/v1/me/household', () => new HttpResponse(null,{status:204}))
+  );
+  render(<Account />);
+  await screen.findByText('Die Kacheln und Vorschauen zeigen Beispieldaten.');
+  fireEvent.click(screen.getByRole('button',{name:'Einkaufsliste',exact:true}));
+  expect((await screen.findByRole('alert')).textContent).toBe('Die Daten konnten nicht geladen werden.');
+  expect(screen.queryByText('14 Produkte')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Neu laden'}));
+  await screen.findByText('Deine persönliche Einkaufsliste ist leer.');
+  expect(lists).toBe(2);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
 
 test.each(['502', 'ungültig', 'Timeout'])('QA-24 · %s und gültige Wiederholung', async failure => {
   let calls = 0;

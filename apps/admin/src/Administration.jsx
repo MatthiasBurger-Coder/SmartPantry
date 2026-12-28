@@ -1,6 +1,6 @@
 import { useLogger } from './LoggerProvider';
 import { statusText } from './status.js';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isBackendReady, businessFetch } from '@smartpantry/api';
 import './style.css';
 
@@ -17,7 +17,7 @@ export function Administration() {
   }
 
   useEffect(() => { check(); }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (ready === null || !restoreFocus.current) return;
     // Beim Sperren verliert die Schaltfläche den Fokus. Ein neues Ziel hat Vorrang.
     if (document.activeElement === document.body) retry.current.focus();

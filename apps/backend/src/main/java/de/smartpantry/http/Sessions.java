@@ -4,10 +4,10 @@ import de.smartpantry.registration.AccountPolicy;
 
 import de.smartpantry.registration.Registration;
 import jakarta.servlet.http.*;
-import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
+import java.util.function.BiFunction;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,7 +21,6 @@ class Sessions {
     private static final String COOKIE = "sp_session";
     private static final String REMAINING = "X-Session-Remaining-Ms";
     private final Argon2PasswordEncoder passwords = new Argon2PasswordEncoder(16, 32, 1, 19456, 2);
-    private final SecureRandom random = new SecureRandom();
     private final String dummy = passwords.encode(UUID.randomUUID().toString());
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
@@ -54,22 +53,28 @@ class Sessions {
 
     @RequestMapping(path = "/session", method = {RequestMethod.POST, RequestMethod.GET, RequestMethod.DELETE})
     ResponseEntity<?> handle(HttpServletRequest request, HttpServletResponse response) {
-        return handle(request, response, false);
+        return handle(request, response, null);
     }
 
     @RequestMapping(path = "/me/profile", method = {RequestMethod.GET, RequestMethod.PATCH})
     ResponseEntity<?> profile(HttpServletRequest request, HttpServletResponse response) {
-        return handle(request, response, true);
+        return authenticated(request, response, (owner, now) -> profiles.handle(owner, request, now));
     }
 
-    private ResponseEntity<?> handle(HttpServletRequest request, HttpServletResponse response, boolean profile) {
+    ResponseEntity<?> authenticated(HttpServletRequest request, HttpServletResponse response,
+                                    BiFunction<UUID, Instant, ResponseEntity<?>> action) {
+        return handle(request, response, Objects.requireNonNull(action));
+    }
+
+    private ResponseEntity<?> handle(HttpServletRequest request, HttpServletResponse response,
+                                     BiFunction<UUID, Instant, ResponseEntity<?>> action) {
         response.setHeader("Cache-Control", "no-store");
         String origin = request.getHeader("Origin");
         String client = request.getHeader("X-Client");
         String auth = request.getHeader("Authorization");
         boolean cookies = request.getHeader("Cookie") != null;
-        boolean login = request.getMethod().equals("POST");
-        boolean logout = request.getMethod().equals("DELETE");
+        boolean login = action == null && request.getMethod().equals("POST");
+        boolean logout = action == null && request.getMethod().equals("DELETE");
         if (!local && !request.isSecure()) return ResponseEntity.status(403).build();
         if (origin != null && (!origins.contains(origin) || origin.isBlank() || origin.equals("null")))
             return ResponseEntity.status(403).build();
@@ -79,7 +84,7 @@ class Sessions {
         boolean android = "android".equals(client) || auth != null;
         if (android && (origin != null || cookies || "web".equals(client))) return ResponseEntity.status(403).build();
         if (login && auth != null) return JsonInput.error(400);
-        if (!android && (login || logout || request.getMethod().equals("PATCH")) && (origin == null || !"web".equals(client)))
+        if (!android && !Set.of("GET", "HEAD").contains(request.getMethod()) && (origin == null || !"web".equals(client)))
             return ResponseEntity.status(403).build();
         try {
             if (login) {
@@ -98,7 +103,7 @@ class Sessions {
                     token = cookie.getValue();
                 }
             String key = AccessLimits.hash(token == null ? "" : token);
-            return tx.execute(status -> use(key, android, logout, profile ? request : null));
+            return tx.execute(status -> use(key, android, logout, action));
         } catch (Registration.InvalidInput invalid) { return denied(); }
         catch (JsonInput.Invalid e) { return JsonInput.error(e.status); }
         catch (RuntimeException failure) { return JsonInput.error(503); }
@@ -128,9 +133,7 @@ class Sessions {
             db.update("UPDATE user_credentials SET failed_login_attempts=failed_login_attempts+1 WHERE user_id=?", id);
             return denied();
         }
-        byte[] bytes = new byte[32];
-        random.nextBytes(bytes);
-        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        String token = OpaqueTokens.issue();
         Timestamp now = Timestamp.from(clock.instant());
         db.update("UPDATE user_credentials SET failed_login_attempts=0 WHERE user_id=?", id);
         db.update("UPDATE user_account SET last_login_at=? WHERE id=?", now, id);
@@ -145,7 +148,8 @@ class Sessions {
         return result.body(body);
     }
 
-    private ResponseEntity<?> use(String key, boolean android, boolean logout, HttpServletRequest profileRequest) {
+    private ResponseEntity<?> use(String key, boolean android, boolean logout,
+                                  BiFunction<UUID, Instant, ResponseEntity<?>> action) {
         String transport = android ? "android" : "web";
         if (logout) {
             db.update("DELETE FROM account_session WHERE digest=? AND transport=?", key, transport);
@@ -166,14 +170,15 @@ class Sessions {
             db.update("DELETE FROM account_session WHERE digest=?", key);
             return denied();
         }
-        ResponseEntity<?> result = profileRequest == null
+        ResponseEntity<?> result = action == null
                 ? ResponseEntity.ok(Map.of("id", row.get("id"), "displayName", row.get("display_name")))
-                : profiles.handle((UUID) row.get("id"), profileRequest, now);
+                : action.apply((UUID) row.get("id"), now);
         if (result.getStatusCode().is2xxSuccessful()) {
             db.update("UPDATE account_session SET touched=? WHERE digest=?", Timestamp.from(now), key);
             Instant end = ((Timestamp) row.get("created")).toInstant().plusSeconds(policy.absolute());
             long remaining = Math.min(policy.idle() * 1000L, Duration.between(now, end).toMillis());
-            return ResponseEntity.ok().header(REMAINING, Long.toString(remaining)).body(result.getBody());
+            return ResponseEntity.status(result.getStatusCode()).headers(result.getHeaders())
+                    .header(REMAINING, Long.toString(remaining)).body(result.getBody());
         }
         return result;
     }

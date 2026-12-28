@@ -67,14 +67,21 @@ abstract class AccountPostgresCases {
         mvc = MockMvcBuilders.webAppContextSetup(context).build();
         assertEquals("registration_test", db.queryForObject("SELECT current_database()", String.class));
         assertEquals(18, db.queryForObject("SELECT current_setting('server_version_num')::int / 10000", Integer.class));
-        db.execute("TRUNCATE email_challenge, access_limit, account_session, registration_replay, user_credentials, user_account");
+        db.execute("TRUNCATE shopping_trip_change, shopping_field_event, shopping_quantity_barrier, account_notification, account_household_receipt, shopping_trip_item, shopping_trip, shopping_item_intent, shopping_share_withdrawal, household_common_item, private_list_item, household_invitation, household_member, household, email_challenge, access_limit, account_session, registration_replay, user_credentials, user_account");
         clock.seconds = 0;
         user = registration.register(new Registration.Request("Test", EMAIL, PASS, true, null,null,null,null,null,null,null));
     }
 
     MockHttpServletResponse call(MockHttpServletRequestBuilder request, int expected) throws Exception {
-        var result = mvc.perform(request.secure(true).contentType("application/json")).andReturn().getResponse();
+        var exchange = mvc.perform(request.secure(true).contentType("application/json")).andReturn();
+        var result = exchange.getResponse();
         assertEquals(expected, result.getStatus());
+        if (HOUSEHOLD.equals(exchange.getRequest().getRequestURI()))
+            OpenApiResponse.assertMatches(HOUSEHOLD, exchange.getRequest().getMethod().toLowerCase(Locale.ROOT), result);
+        if (exchange.getRequest().getRequestURI().startsWith(INVITATIONS)) {
+            String path = exchange.getRequest().getRequestURI().equals(INVITATIONS) ? INVITATIONS : INVITATIONS + "/{invitationId}";
+            OpenApiResponse.assertMatches(path, exchange.getRequest().getMethod().toLowerCase(Locale.ROOT), result);
+        }
         return result;
     }
 
@@ -343,6 +350,163 @@ abstract class AccountPostgresCases {
     }
 
     private static final String PROFILE = "/api/v1/me/profile";
+    private static final String HOUSEHOLD = "/api/v1/me/household";
+    private static final String INVITATIONS = HOUSEHOLD + "/invitations";
+
+    private MockHttpServletRequestBuilder invite(String session, UUID key, String email) {
+        return post(INVITATIONS).header("Authorization", session).header("Idempotency-Key", key.toString())
+                .content(JsonInput.JSON.createObjectNode().put("email", email).toString());
+    }
+
+    @Test void invitationReplayRevocationAndExpiryAffectOnlyOneLink() throws Exception {
+        deliver();
+        call(verify(code), 204);
+        String alex = login();
+        call(createHousehold(UUID.randomUUID(), "Zuhause").header("Authorization", alex), 201);
+        String recipient = "lisa@example.invalid";
+        UUID key = UUID.randomUUID(), secondKey = UUID.randomUUID();
+        call(invite(alex, key, "ungueltig"), 400);
+        var first = JsonInput.JSON.readTree(call(invite(alex, key, "Lisa@example.invalid"), 201).getContentAsByteArray());
+        var metadata = first.required("invitation");
+        assertEquals(recipient, metadata.required("email").asString());
+        assertEquals(metadata, JsonInput.JSON.readTree(call(invite(alex, key, recipient), 200).getContentAsByteArray()));
+        call(invite(alex, key, "anders@example.invalid"), 409);
+        var second = JsonInput.JSON.readTree(call(invite(alex, secondKey, recipient), 201).getContentAsByteArray());
+        assertFalse(first.required("linkPath").asString().equals(second.required("linkPath").asString()));
+        var open = JsonInput.JSON.readTree(call(get(INVITATIONS).header("Authorization", alex), 200).getContentAsByteArray());
+        assertEquals(2, open.size());
+        var id = UUID.fromString(metadata.required("id").asString());
+        String token = first.required("linkPath").asString().split("#")[1];
+        String digest = db.queryForObject("SELECT token_digest FROM household_invitation WHERE id=?", String.class, id);
+        assertTrue(AccessLimits.hash(token).equals(digest));
+        call(delete(INVITATIONS + "/" + id).header("Authorization", alex), 204);
+        call(delete(INVITATIONS + "/" + id).header("Authorization", alex), 204);
+        assertNull(db.queryForObject("SELECT token_digest FROM household_invitation WHERE id=?", String.class, id));
+        call(invite(alex, key, recipient), 409);
+        clock.seconds = 86399;
+        alex = login();
+        open = JsonInput.JSON.readTree(call(get(INVITATIONS).header("Authorization", alex), 200).getContentAsByteArray());
+        assertEquals(1, open.size());
+        assertEquals(second.required("invitation"), open.get(0));
+        clock.seconds++;
+        open = JsonInput.JSON.readTree(call(get(INVITATIONS).header("Authorization", alex), 200).getContentAsByteArray());
+        assertEquals(0, open.size());
+        call(invite(alex, secondKey, recipient), 409);
+        assertEquals(2, db.queryForObject("SELECT count(*) FROM household_invitation", Integer.class));
+    }
+
+    @Test void invitationManagementRequiresAdminOfTheSameHousehold() throws Exception {
+        deliver();
+        call(verify(code), 204);
+        String admin = login();
+        var household = JsonInput.JSON.readTree(call(createHousehold(UUID.randomUUID(), "Zuhause")
+                .header("Authorization", admin), 201).getContentAsByteArray()).required("id").asString();
+        var created = JsonInput.JSON.readTree(call(invite(admin, UUID.randomUUID(), "lisa@example.invalid"), 201)
+                .getContentAsByteArray());
+        String target = INVITATIONS + "/" + created.requiredAt("/invitation/id").asString();
+        UUID lisa = registration.register(new Registration.Request("Lisa","lisa@example.invalid",PASS,true,
+                null,null,null,null,null,null,null));
+        db.update("UPDATE user_account SET email_verified=TRUE WHERE id=?", lisa);
+        db.update("UPDATE user_credentials SET status='ACTIVE' WHERE user_id=?", lisa);
+        String other = "Bearer " + JsonInput.JSON.readTree(call(nativeLogin().content(LOGIN.replace(EMAIL,"lisa@example.invalid")),
+                200).getContentAsByteArray()).required("token").asString();
+        call(get(INVITATIONS), 401);
+        for (boolean member : List.of(false, true)) {
+            if (member) db.update("INSERT INTO household_member(user_id,household_id,role) VALUES(?,?,'MEMBER')",
+                    lisa, UUID.fromString(household));
+            call(get(INVITATIONS).header("Authorization", other), 403);
+            call(invite(other, UUID.randomUUID(), "test@example.invalid"), 403);
+            call(delete(target).header("Authorization", other), 403);
+        }
+        db.update("DELETE FROM household_member WHERE user_id=?", lisa);
+        call(createHousehold(UUID.randomUUID(), "Nebenan").header("Authorization", other), 201);
+        call(delete(target).header("Authorization", other), 404);
+        assertEquals(1, JsonInput.JSON.readTree(call(get(INVITATIONS).header("Authorization", admin), 200)
+                .getContentAsByteArray()).size());
+    }
+
+    private MockHttpServletRequestBuilder createHousehold(UUID key, String name) {
+        return post(HOUSEHOLD).header("Idempotency-Key", key.toString())
+                .content(JsonInput.JSON.createObjectNode().put("name", name).toString());
+    }
+
+    @Test void householdIsOptionalAndBoundToTheAuthenticatedAccount() throws Exception {
+        deliver();
+        call(verify(code), 204);
+        String alex = login();
+        call(get(HOUSEHOLD), 401);
+        call(get(HOUSEHOLD).header("Authorization", alex), 204);
+        var cookie = call(post(SESSION).content(LOGIN).header("Origin", ORIGIN).header("X-Client", "web"), 200)
+                .getCookie("sp_session");
+        UUID key = UUID.randomUUID();
+        call(createHousehold(key, "Zuhause").cookie(cookie), 403);
+        call(createHousehold(key, " ").header("Authorization", alex), 400);
+        call(post(HOUSEHOLD).header("Authorization", alex).content("{\"name\":\"Zuhause\"}"), 400);
+        call(get(HOUSEHOLD).cookie(cookie), 204);
+        var created = call(createHousehold(key, " Zuhause ").cookie(cookie)
+                .header("Origin", ORIGIN).header("X-Client", "web"), 201);
+        assertEquals("1800000", created.getHeader("X-Session-Remaining-Ms"));
+        var actual = JsonInput.JSON.readTree(created.getContentAsByteArray());
+        assertEquals(Set.of("id","name","role"), actual.propertyNames());
+        assertEquals("ADMIN", actual.get("role").asString());
+        assertEquals("Zuhause", actual.get("name").asString());
+        assertEquals(actual, JsonInput.JSON.readTree(call(get(HOUSEHOLD)
+                .header("Authorization", alex), 200).getContentAsByteArray()));
+        assertEquals(actual, JsonInput.JSON.readTree(call(createHousehold(key, "Zuhause")
+                .header("Authorization", alex), 200).getContentAsByteArray()));
+        for (var entry : Map.of(key, "KEY_REUSED", UUID.randomUUID(), "ALREADY_IN_HOUSEHOLD").entrySet()) {
+            var conflict = call(createHousehold(entry.getKey(), "Anders").header("Authorization", alex), 409);
+            assertEquals(entry.getValue(), JsonInput.JSON.readTree(conflict.getContentAsByteArray()).get("code").asString());
+        }
+        UUID other = registration.register(new Registration.Request("Lisa","lisa@example.invalid",PASS,true,
+                null,null,null,null,null,null,null));
+        db.update("UPDATE user_account SET email_verified=TRUE WHERE id=?", other);
+        db.update("UPDATE user_credentials SET status='ACTIVE' WHERE user_id=?", other);
+        String lisa = "Bearer " + JsonInput.JSON.readTree(call(nativeLogin().content(LOGIN.replace(EMAIL,"lisa@example.invalid")),
+                200).getContentAsByteArray()).get("token").asString();
+        call(get(HOUSEHOLD).header("Authorization", lisa), 204);
+        call(post(HOUSEHOLD).header("Authorization", lisa).header("Idempotency-Key", key.toString())
+                .content("{\"name\":\"Fremd\",\"userId\":\"" + user + "\"}"), 400);
+        var independent = call(createHousehold(key, "Lisas Haushalt").header("Authorization", lisa), 201);
+        assertNotEquals(actual.get("id"), JsonInput.JSON.readTree(independent.getContentAsByteArray()).get("id"));
+    }
+
+    @Test void householdCreationSerializesAcrossSessions() throws Exception {
+        deliver();
+        call(verify(code), 204);
+        var sessions = List.of(login(), login());
+        UUID key = UUID.randomUUID();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var start = new CyclicBarrier(2);
+            var responses = sessions.stream().map(token -> pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return mvc.perform(createHousehold(key, "Zuhause").header("Authorization", token)
+                        .secure(true).contentType("application/json")).andReturn().getResponse();
+            })).toList();
+            var first = responses.getFirst().get(15, TimeUnit.SECONDS);
+            var second = responses.getLast().get(15, TimeUnit.SECONDS);
+            assertEquals(List.of(200,201), java.util.stream.Stream.of(first.getStatus(), second.getStatus()).sorted().toList());
+            assertEquals(first.getContentAsString(), second.getContentAsString());
+        }
+        assertEquals(1, db.queryForObject("SELECT count(*) FROM household", Integer.class));
+        assertEquals(1, db.queryForObject("SELECT count(*) FROM household_member", Integer.class));
+    }
+
+    @Test void householdAndAdminMembershipRollBackTogether() throws Exception {
+        deliver();
+        call(verify(code), 204);
+        String alex = login();
+        UUID key = UUID.randomUUID();
+        db.execute("ALTER TABLE household_member ADD CONSTRAINT test_member_failure CHECK (role != 'ADMIN')");
+        try {
+            call(createHousehold(key, "Zuhause").header("Authorization", alex), 503);
+        } finally {
+            db.execute("ALTER TABLE household_member DROP CONSTRAINT test_member_failure");
+        }
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM household", Integer.class));
+        call(get(HOUSEHOLD).header("Authorization", alex), 204);
+        call(createHousehold(key, "Zuhause").header("Authorization", alex), 201);
+    }
     private static final String CONTACT = """
             {"displayName":"Alex","firstName":"A","lastName":"B","phoneNumber":"+493511234",
              "address":{"street":"Testweg","houseNumber":"12a","postalCode":"01067","city":"Dresden",

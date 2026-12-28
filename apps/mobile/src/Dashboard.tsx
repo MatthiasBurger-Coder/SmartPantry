@@ -3,6 +3,8 @@ import { AccessibilityInfo, BackHandler, Pressable, ScrollView, StyleSheet, Text
   useColorScheme, useWindowDimensions, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import tokens from '@smartpantry/design-system/native';
+import { CommunityScreen, type CommunityModel } from './CommunityScreen';
+import { Notifications } from './Notifications';
 
 const cards = [
   { title: 'Einkaufsliste', icon: 'list', value: '14 Produkte', detail: '+3 neu heute', status: '7 erledigt · 14 offen' },
@@ -47,6 +49,7 @@ type Props = {
   message?: string;
   onProfile: () => void;
   onLogout: () => void;
+  community?: CommunityModel;
 };
 
 const navigation = [{ title: 'Übersicht', icon: 'home' } as const, ...cards.slice(0, 3)];
@@ -59,7 +62,7 @@ function covered(hidden: boolean) {
   };
 }
 
-export function Dashboard({ displayName, busy, message, onProfile, onLogout }: Props) {
+export function Dashboard({ displayName, busy, message, onProfile, onLogout, community }: Props) {
   const c = tokens[useColorScheme() === 'dark' ? 'dark' : 'light'];
   const { width, fontScale } = useWindowDimensions();
   const compact = width < 360 * fontScale;
@@ -67,6 +70,8 @@ export function Dashboard({ displayName, busy, message, onProfile, onLogout }: P
   const [checked, setChecked] = useState<boolean[]>(products.map(() => false));
   const [menu, setMenu] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const communityOpen = community && (notice === 'Gemeinschaften' || notice === 'Einkaufsliste' ||
+    notice === 'Artikel hinzufügen' || notice === 'Gemeinschaftsliste' || notice === 'Benachrichtigungen');
   const targets = useRef(new Map<string, FocusTarget>());
   const trigger = useRef('');
   const nextFocus = useRef('');
@@ -99,12 +104,12 @@ export function Dashboard({ displayName, busy, message, onProfile, onLogout }: P
       const node = targets.current.get(nextFocus.current);
       if (node) AccessibilityInfo.sendAccessibilityEvent(node, 'focus');
     });
-    const back = (menu || notice) ? BackHandler.addEventListener('hardwareBackPress', dismiss) : null;
+    const back = (menu || notice) && !communityOpen ? BackHandler.addEventListener('hardwareBackPress', dismiss) : null;
     return () => {
       cancelAnimationFrame(frame);
       back?.remove();
     };
-  }, [menu, notice]);
+  }, [menu, notice, communityOpen]);
 
   const text = { color: c.text, fontSize: 15 };
   const accent = { color: c.action, fontWeight: '700' as const };
@@ -134,6 +139,15 @@ export function Dashboard({ displayName, busy, message, onProfile, onLogout }: P
     </Pressable>;
   }
 
+  if (community && communityOpen) {
+    if (notice === 'Benachrichtigungen') return <Notifications model={community} close={dismiss}
+      openSharedList={() => {nextFocus.current = 'notice'; setNotice('Gemeinschaftsliste');}}
+      headingRef={register('notice')} />;
+    return <CommunityScreen key={notice} model={community} household={notice === 'Gemeinschaften'}
+      initialShared={notice === 'Gemeinschaftsliste'}
+      close={dismiss} headingRef={register('notice')} />;
+  }
+
   return <>
     <View style={{ flex: 1 }} {...covered(menu || !!notice)}>
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 12 }}>
@@ -153,7 +167,7 @@ export function Dashboard({ displayName, busy, message, onProfile, onLogout }: P
         <Text style={{ alignSelf: 'flex-start', color: c['on-pending'], backgroundColor: c.pending,
           paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, fontWeight: '600' }}>Premium</Text>
         <Text accessibilityRole="header" style={[accent, { fontSize: 25 }]}>Guten Morgen, {displayName}!</Text>
-        <Text style={text}>Das ist deine Übersicht für heute.</Text>
+        <Text style={text}>{community ? 'Die Vorschauen zeigen Beispieldaten.' : 'Das ist deine Übersicht für heute.'}</Text>
         {!!message && <Text accessibilityLiveRegion="polite" style={text}>{message}</Text>}
         <View style={[row, { backgroundColor: c.surface, borderRadius: 12, paddingHorizontal: 12 }]}>
           <Icon name="search" color={c.action} />

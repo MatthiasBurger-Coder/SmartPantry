@@ -44,6 +44,35 @@ main {
 }
 .profile section .profile-grid { margin-block: var(--sp-space-md); }
 .profile-actions { display: flex; flex-wrap: wrap; gap: var(--sp-space-sm); }
+.community-panel .sp-card { align-content: start; max-width: 46rem; }
+.community-panel fieldset { display: grid; min-width: 0; gap: var(--sp-space-md); margin: 0; padding: 0; border: 0; }
+.community-panel legend { margin-bottom: var(--sp-space-md); font-weight: 700; }
+.community-panel ul { margin: 0; padding-inline-start: 1.5rem; overflow-wrap: anywhere; }
+.community-panel li { margin-block: .5rem; }
+.community-panel li p { margin: .25rem 0; }
+.community-panel section, .community-panel li { overflow-wrap: anywhere; }
+.community-panel summary { cursor: pointer; padding: .5rem 0; }
+.community-panel section > .profile-actions { margin-block: .6rem; }
+.community-panel button:not(.sp-button) {
+  border: 1px solid var(--sp-outline);
+  border-radius: var(--sp-radius-input);
+  color: var(--sp-action-hover);
+  background: var(--sp-surface);
+  padding: .4rem .8rem;
+  min-height: 2.5rem;
+  font: inherit;
+  cursor: pointer;
+}
+.community-panel button:disabled { opacity: .65; cursor: default; }
+.community-panel button[aria-pressed=true] {
+  border-color: var(--sp-action);
+  background: var(--sp-active);
+  color: var(--sp-action-hover);
+  font-weight: 700;
+}
+.community-panel .trip-review-item { display: grid; gap: .5rem; }
+.community-panel details > div + button { margin-top: .5rem; }
+.community-panel time { display: block; margin-block: .4rem; }
 .profile input:read-only { background: var(--sp-background); }
 .profile input[aria-invalid=true] { border-color: var(--sp-error-text); }
 .profile [role=alert] { color: var(--sp-error-text); background: var(--sp-error-bg); }

@@ -41,16 +41,14 @@ public class Users {
 
     @PostMapping("/api/v1/users")
     public ResponseEntity<?> create(HttpServletRequest request) {
-        var keys = Collections.list(request.getHeaders("Idempotency-Key"));
-        if (keys.size() != 1 || !keys.getFirst().matches("(?i)[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}"))
-            return JsonInput.error(400);
         try {
+            UUID key = JsonInput.idempotencyKey(request);
             var body = JsonInput.read(request);
             var versions = Collections.list(request.getHeaders("Terms-Version"));
             if (versions.size() > 1) return JsonInput.error(400);
             JsonNode intent = versions.isEmpty() ? body : JsonInput.JSON.createObjectNode()
                     .put("termsVersion", versions.getFirst()).set("request", body);
-            UUID id = replay.execute("POST/v1/users/anonymous", UUID.fromString(keys.getFirst()), intent, () -> {
+            UUID id = replay.execute("POST/v1/users/anonymous", key, intent, () -> {
                 if (!versions.isEmpty()) {
                     if (version.isBlank() || text.isBlank()) throw new Registration.TermsUnavailable();
                     if (!versions.getFirst().equals(version)) throw new TermsChanged();

@@ -13,6 +13,18 @@ const logs = api.paths['/api/telemetry/logs'].post;
 const media = logs.requestBody.content['application/json'];
 const validate = validator.compile(media.schema);
 
+test('F06 · eine stellvertretende Erfassung benötigt ausschließlich beim Ziel Mitglied dessen Mitgliedschaft', () => {
+  const create = api.paths['/api/v1/households/{householdId}/shopping-list/items'].post.requestBody.content['application/json'].schema;
+  const base = {name:'Glas',quantity:1,unit:'Stück'};
+  const membershipId = 'c0d83652-8adf-44db-8f02-d08055d78203';
+  for (const recipient of ['SELF','ALL']) {
+    expect(validator.validate(create,{...base,recipient})).toBe(true);
+    expect(validator.validate(create,{...base,recipient,membershipId})).toBe(false);
+  }
+  expect(validator.validate(create,{...base,recipient:'MEMBER',membershipId})).toBe(true);
+  expect(validator.validate(create,{...base,recipient:'MEMBER'})).toBe(false);
+});
+
 test('PRO-1 bis PRO-3 · beide Clients verwenden denselben Profilvertrag', async () => {
   const { get, patch } = api.paths['/api/v1/me/profile'];
   const input = patch.requestBody.content['application/json'];
@@ -96,6 +108,129 @@ test('der Erzeuger übernimmt keinen Fehlertext und ändert beim Bündeln keine 
 
 import { registrationIntent, businessFetch, isBackendReady } from './index.js';
 import { vi } from 'vitest';
+import { createAccount } from './account.js';
+
+test.each([false, true])('Haushalt und private Liste verwenden denselben Vertrag · Android %s', async android => {
+  const me = { id: crypto.randomUUID(), displayName: 'Alex' };
+  const household = api.paths['/api/v1/me/household'];
+  const items = api.paths['/api/v1/me/shopping-list/items'];
+  const item = { name: 'Kaffee', quantity: 0.5, unit: 'kg', privateNote: null };
+  const membership = { name: 'Zuhause', role: 'ADMIN', id: crypto.randomUUID() };
+  const saved = { ...item, id: crypto.randomUUID() };
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json(me))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockRejectedValueOnce(new Error('Verbindung unterbrochen'))
+    .mockResolvedValueOnce(Response.json(membership))
+    .mockResolvedValueOnce(Response.json(saved, { status: 201 }))
+    .mockResolvedValueOnce(Response.json(saved))
+    .mockResolvedValueOnce(Response.json([saved]));
+  const model = createAccount({ request, android, uuid: () => crypto.randomUUID(), storage: {
+    get: async key => key === 'sp-token' ? 'test' : null, remove: vi.fn(), set: vi.fn()
+  } });
+  try {
+    await model.act('start');
+    expect(await model.getHousehold()).toBeNull();
+    const create = model.householdCreation('Zuhause');
+    await expect(create()).rejects.toThrow();
+    const actual = await create();
+    expect(validator.validate(household.get.responses[200].content['application/json'].schema, actual)).toBe(true);
+    const add = model.privateItemCreation(item);
+    expect(await add()).toEqual(saved);
+    expect(await add()).toEqual(saved);
+    const list = await model.getPrivateItems();
+    expect(validator.validate(items.get.responses[200].content['application/json'].schema, list)).toBe(true);
+    const calls = request.mock.calls.slice(1);
+    expect(calls.map(([url]) => url)).toEqual([
+      ...Array(3).fill('/api/v1/me/household'), ...Array(3).fill('/api/v1/me/shopping-list/items')
+    ]);
+    expect(calls.map(([, options]) => options.method)).toEqual(['GET', 'POST', 'POST', 'POST', 'POST', 'GET']);
+    for (const [, options] of calls) {
+      expect(options.headers['X-Client']).toBe(android ? 'android' : 'web');
+      expect(options.headers.Authorization).toBe(android ? 'Bearer test' : undefined);
+      expect(options.credentials).toBe(android ? 'omit' : 'same-origin');
+    }
+    const keys = calls.map(([, options]) => options.headers['Idempotency-Key']);
+    expect(keys[1]).toBe(keys[2]);
+    expect(keys[3]).toBe(keys[4]);
+    expect(keys[1]).not.toBe(keys[3]);
+    for (const [index, operation] of [[1, household.post], [3, items.post]] as const) {
+      expect(validator.validate(operation.parameters[0].schema, keys[index])).toBe(true);
+      expect(validator.validate(operation.requestBody.content['application/json'].schema,
+        JSON.parse(calls[index][1].body))).toBe(true);
+    }
+    await model.act('invalidate');
+    await expect(create()).rejects.toThrow();
+    await expect(add()).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(7);
+  } finally { model.dispose(); }
+});
+
+test.each([false, true])('Einladungen, Reservierung und Teilabschluss entsprechen OpenAPI · Android %s', async android => {
+  const home = crypto.randomUUID(), trip = crypto.randomUUID(), item = crypto.randomUUID();
+  const request = vi.fn().mockResolvedValueOnce(Response.json({id: crypto.randomUUID(), displayName: 'Alex'}));
+  const model = createAccount({ request, android, uuid: () => crypto.randomUUID(), storage: {
+    get: async key => key === 'sp-token' ? 'test' : null, remove: vi.fn(), set: vi.fn()
+  } });
+  const trips = '/api/v1/households/{householdId}/shopping-trips';
+  const invite = '/api/v1/invitations/preview';
+  const line = {itemId: item, name: 'Milch', quantity: 0.5, unit: 'Liter', ownerName: 'Alex'};
+  const opened = {id: trip, shopperName: 'Alex', mine: true, status: 'OPEN', version: 1, items: [line]};
+  const operations = [
+    { path: invite, method: 'post', run: () => model.previewInvitation('x'.repeat(43)),
+      response: {householdName: 'Zuhause', inviterDisplayName: 'Alex'} },
+    { path: trips, method: 'post', run: () => model.shoppingTripCreation(home)(), response: opened },
+    { path: trips + '/{tripId}/items/{itemId}', method: 'put', run: () => model.setTripQuantity(home, trip, item, 0.5, 0), response: opened },
+    { path: trips + '/{tripId}/complete', method: 'post',
+      run: () => model.completeTrip(home, trip, 1, [{itemId: item, quantity: 0.5}]), response: {...opened, status: 'COMPLETED', version: 2} }
+  ];
+  try {
+    await model.act('start');
+    for (const {path, method, run, response} of operations) {
+      request.mockResolvedValueOnce(Response.json(response));
+      const actual = await run();
+      const [url, options] = request.mock.lastCall!;
+      expect(url).toBe(path.replace('{householdId}', home).replace('{tripId}', trip).replace('{itemId}', item));
+      expect(options.method).toBe(method.toUpperCase());
+      const op = api.paths[path][method];
+      if (op.requestBody) expect(validator.validate(op.requestBody.content['application/json'].schema,
+        JSON.parse(options.body))).toBe(true);
+      else expect(options.body).toBeUndefined();
+      expect(validator.validate(op.responses[200].content['application/json'].schema, actual)).toBe(true);
+    }
+    request.mockResolvedValueOnce(Response.json({code: 'QUANTITY_UNAVAILABLE'}, {status: 409}));
+    await expect(model.setTripQuantity(home, trip, item, 1, 0)).rejects.toMatchObject({status: 409, code: 'QUANTITY_UNAVAILABLE'});
+  } finally { model.dispose(); }
+});
+
+test.each([false,true])('Ein bearbeitetes Feld verwendet die Version der geöffneten Liste · Android %s', async android => {
+  const home=crypto.randomUUID(), position=crypto.randomUUID(), membershipId=crypto.randomUUID();
+  const serverTime='2026-12-28T10:00:00.000Z';
+  const editContext={membershipId,serverTime,versions:{['NAME:'+position]:8}};
+  const request=vi.fn().mockResolvedValueOnce(Response.json({id:crypto.randomUUID(),displayName:'Alex'}))
+    .mockResolvedValueOnce(Response.json([{id:position,name:'Glas',unit:'Stück',quantity:1,shares:[],editContext}]))
+    .mockRejectedValueOnce(new Error('Antwort unterbrochen'))
+    .mockResolvedValueOnce(Response.json({status:'CONFLICT',version:12}));
+  const model=createAccount({request,android,uuid:() => crypto.randomUUID(),storage:{
+    get:async key => key==='sp-token'?'test':null, set:vi.fn(), remove:vi.fn()
+  }});
+  try {
+    await model.act('start');
+    const [row]=await model.getShoppingPositions(home);
+    await expect(model.renameShoppingPosition(home,position,'Vorratsglas',row.editContext)).rejects.toMatchObject({code:'CONNECTION_UNCONFIRMED'});
+    const lost=request.mock.lastCall![1].body;
+    await expect(model.renameShoppingPosition(home,position,'Vorratsglas',row.editContext)).rejects.toThrow('Vorratsglas');
+    const [url,options]=request.mock.lastCall!;
+    expect(url).toBe('/api/v1/households/'+home+'/shopping-list/sync');
+    const payload=JSON.parse(options.body);
+    expect(options.body).toBe(lost);
+    expect(payload).toMatchObject({baseVersion:8,membershipId,anchorTime:serverTime,field:'NAME',targetId:position,value:'Vorratsglas'});
+    const schema=api.paths['/api/v1/households/{householdId}/shopping-list/sync'].post.requestBody.content['application/json'].schema;
+    expect(validator.validate(schema,payload)).toBe(true);
+    expect(validator.validate(schema,{...payload,value:1})).toBe(false);
+    expect(validator.validate(schema,{...payload,field:'OPEN_QUANTITY',value:1})).toBe(true);
+  } finally { model.dispose(); }
+});
 
 test('IDEM-01 · Wiederholung einer Absicht behält den Schlüssel, neue Absicht wechselt ihn', async () => {
   const operation = api.paths['/api/v1/users'].post;
