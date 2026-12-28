@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-test.use({ viewport: { width: 1347, height: 756 } });
+test.use({ viewport: { width: 1347, height: 756 }, deviceScaleFactor: 1, colorScheme: 'light' });
 test.describe.configure({ timeout: 30000 });
 
 test.beforeEach(async ({ page }) => {
@@ -26,6 +26,13 @@ test('HOME-02 · vier Kacheln über zwei gleich breiten Vorschauen', async ({ pa
   expect(cards.every(card => card.top === cards[0].top && card.bottom < previews[0].top)).toBe(true);
   expect(previews[0].top).toBe(previews[1].top);
   expect(previews[0].width).toBeCloseTo(previews[1].width, 1);
+  await expect(page.locator('.demo-cards strong')).toHaveText(['14 Produkte', '12 Belege', '1 Aktiv', 'System bereit']);
+  await expect(page.locator('.demo-previews h2')).toHaveText(['Einkaufsliste (Vorschau)', 'Kassenbons (Letzte Belege)']);
+  for (const name of ['Mein Profil', 'Einstellungen', 'Abmelden']) {
+    const control = page.getByRole('button', { name, exact: true });
+    await expect(control).toBeInViewport({ ratio: 1 });
+    await control.click({ trial: true });
+  }
   for (const link of await page.locator('.demo-link').all()) await expect(link).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]))
     .toEqual([1347, 756]);

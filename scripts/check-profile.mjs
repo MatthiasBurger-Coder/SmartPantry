@@ -60,17 +60,30 @@ try {
   await page.getByLabel('Passwort').fill(password);
   await button('Anmelden');
   await account('Alex');
+  const milk = page.getByRole('checkbox', { name: /Milch/ });
+  await milk.check();
+  const responseFor = (client, method, path) => client.waitForResponse(response =>
+    response.request().method() === method && response.url() === admin + '/api/v1/' + path);
   let patches = 0;
   page.on('request', request => {
     if (request.method() === 'PATCH') patches++;
   });
   await button('Mein Profil');
   await input('displayName').fill('Sam');
+  const saved = responseFor(page, 'PATCH', 'me/profile');
   await button('Speichern');
+  assert.equal((await saved).status(), 200);
   await account('Sam');
   await page.reload();
   await account('Sam');
+  await expect(milk).not.toBeChecked();
+  await expect(page.getByText('14 Produkte')).toBeVisible();
+  const fresh = responseFor(page, 'GET', 'me/profile');
   await button('Mein Profil');
+  const profile = await fresh;
+  assert.equal(profile.status(), 200);
+  assert.equal((await profile.json()).displayName, 'Sam');
+  await expect(input('displayName')).toHaveValue('Sam');
   await input('displayName').fill('Pat');
   await button('Abbrechen');
   await account('Sam');
@@ -145,13 +158,17 @@ try {
   await page.goto(admin + '/diagnose');
   const second = await context.newPage();
   await second.goto(admin);
+  const deleted = responseFor(second, 'DELETE', 'session');
   await second.getByRole('button', { name: 'Abmelden' }).click();
+  assert.equal((await deleted).status(), 204);
   await expect(second.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
   await expect(input('firstName')).toHaveCount(0);
+  await expect(page.getByRole('navigation')).toHaveCount(0);
   await page.goto(admin);
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
+  await expect(input('firstName')).toHaveCount(0);
   await expect(page.getByRole('navigation')).toHaveCount(0);
   console.log('Übersicht, Profil, Abbruch, HTTP 400, Antwortverlust, Kontoschutz und Austausch mit Android-Sitzungsadapter geprüft.');
 } finally {

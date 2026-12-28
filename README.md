@@ -4,7 +4,7 @@
 
 SmartPantry soll diese Fragen für einen gemeinsamen Haushalt beantworten. Die App verbindet eine Einkaufsliste auf zwei Handys mit bestätigten Kassenbons, dem aktuellen Vorrat und regionalen Wochenangeboten. Sie soll erklären, wann sich ein Vorratskauf lohnt, wann eine kleine Menge genügt und wann der Haushalt besser wartet.
 
-**Projektstand** — PC-Webclient und Android-App bieten Registrierung, E-Mail-Bestätigung, Anmeldung, Profilpflege und Abmeldung an. Die Verbindungsprüfung ist über „Verbindung prüfen“ erreichbar. Die Android-App hat zusätzlich einen Demo-Modus. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md) · [Sprint 4 und Abnahme](docs/sprint-4.md) · [Sprint 5 und Prüfnachweise](docs/sprint-5.md) · [Sprint 6 und Profilprüfung](docs/sprint-6.md)
+**Projektstand** — PC-Webclient und Android-App bieten Registrierung, E-Mail-Bestätigung, Anmeldung, Profilpflege und Abmeldung an. Nach der Anmeldung zeigt die [Übersicht aus Sprint 7](docs/sprint-7.md) feste Beispieldaten. „Mein Profil“ und „Abmelden“ verwenden das echte Konto. Die Verbindungsprüfung ist über „Verbindung prüfen“ erreichbar. Die Android-App hat zusätzlich einen Demo-Modus. Die Haushaltsfunktionen sind geplant. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md) · [Sprint 4 und Abnahme](docs/sprint-4.md) · [Sprint 5 und Prüfnachweise](docs/sprint-5.md) · [Sprint 6 und Profilprüfung](docs/sprint-6.md)
 
 ## Lokal entwickeln
 

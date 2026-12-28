@@ -46,6 +46,39 @@ test.each([null, 'Testhaushalt'])('HOME-01 · Übersicht unabhängig vom Haushal
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+test('ACC-3 · nur die bestätigte Profiländerung übersteht einen Neustart', async () => {
+  const saved = { ...empty, displayName: 'Sam' };
+  const request = vi.fn().mockResolvedValueOnce(Response.json(alex))
+    .mockResolvedValueOnce(Response.json(empty))
+    .mockResolvedValueOnce(Response.json(saved))
+    .mockResolvedValueOnce(Response.json({ ...alex, displayName: 'Sam' }))
+    .mockResolvedValueOnce(Response.json(saved))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', request);
+  const first = render(<Account />);
+  await overview('Alex');
+  fireEvent.click(screen.getByRole('checkbox', { name: /Milch/ }));
+  click('Mein Profil');
+  await screen.findByLabelText('Anzeigename');
+  change('Anzeigename', 'Sam');
+  click('Speichern');
+  await overview('Sam');
+  first.unmount();
+  render(<Account />);
+  await overview('Sam');
+  expect(screen.getByRole('checkbox', { name: /Milch/ }).checked).toBe(false);
+  click('Mein Profil');
+  expect((await screen.findByLabelText('Anzeigename')).value).toBe('Sam');
+  change('Anzeigename', 'Kim');
+  click('Abbrechen');
+  await overview('Sam');
+  click('Abmelden');
+  await screen.findByRole('heading', { name: 'Anmelden' });
+  expect(screen.queryByRole('navigation')).toBeNull();
+  expect(request.mock.calls.map(([, options]) => options.method))
+    .toEqual(['GET', 'GET', 'PATCH', 'GET', 'GET', 'DELETE']);
+});
+
 test('HOME-05a · abgelehnter Anzeigename bleibt im Editor und ändert die Übersicht nicht', async () => {
   const request = await open();
   change('Anzeigename', 'Pat');
