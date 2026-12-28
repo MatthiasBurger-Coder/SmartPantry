@@ -399,6 +399,13 @@ und die Clientintegration sind in `4c8c745`, die lokale Einkaufslogik in
    „Abgleich abgeschlossen“ und der blaue verworfene Name gemeinsam.
    [Grüner Abschluss und blauer Konflikt](../e2e/android/iteration-8-abgleich-farben.png)
 
+Auf demselben Farbstand wurde die zuvor bestätigte Hakenmenge von 1
+im Flugmodus auf 0,5 geändert und anschließend die Abmeldung ausgelöst.
+Nach Wiederverbindung meldete sich ein neues synthetisches Konto an.
+Es sah keinen Haushalt. Der ursprüngliche Serverkorb enthielt weiterhin
+ein Glas. Die Zwischenanzeige „Abmeldung ausstehend“ konnte in diesem
+Durchgang nicht bestätigt werden.
+
 Der wiederholbare [Gerätelauf](../scripts/check-shopping-offline.mjs) nutzt
 zwei für den Test reservierte und abgemeldete Emulatoren. Die App erwartet
 die lokalen Testports 48380 und 48373. Der Aufruf richtet die USB-Weiterleitungen
@@ -421,6 +428,8 @@ die Geräteprüfung. Sie prüfen unter anderem die einmalige Privatkopie beim
 freiwilligen Austritt und den vollständigen Rollback bei Löschfehler.
 Für A4 führt die [aktuelle Matrix F01–F24](iteration-8-fachregeln.md) Soll,
 PC-/Backend- und Android-Beobachtung je Regel auf. Die Abnahme verwendet
-Emulatoren und synthetische Daten. Bei F04 bleibt das fehlende Profilbildfeld
-sichtbar, bei F11 die spätere vollständige Kontolöschung aus #1. Die
+Emulatoren und synthetische Daten. Das Profilmodell für F04 enthält kein
+Bildfeld. Für F11 ist die Sperre vor der Löschung eines Admin-Kontos auf
+PostgreSQL geprüft. Die Kontoverwaltung aus #1 hat bislang keinen
+Kontolöschdialog. Die
 separaten TalkBack-Nachweise sind im Gerätebericht von #86/#88 dokumentiert.
