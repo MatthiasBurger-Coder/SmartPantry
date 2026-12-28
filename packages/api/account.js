@@ -121,6 +121,8 @@ export function createAccount({ request, storage, uuid, android = false }) {
       const conflicts = {
         MATCH_FOUND: 'Diesen Artikel gibt es bereits. Wähle eine Position oder füge ihn separat hinzu.',
         POSITION_CHANGED: 'Die gewählte Position wurde geändert. Prüfe die verfügbaren Positionen erneut.',
+        QUANTITY_LIMIT: 'Die offenen und bereits abgehakten Mengen überschreiten zusammen die zulässige Gesamtmenge.',
+        HOUSEHOLD_CLOSED: 'Dieser Haushalt wurde inzwischen aufgelöst.',
         ACTIVE_TRIP: 'Du hast bereits einen offenen Einkauf. Bitte lade ihn erneut.',
         QUANTITY_UNAVAILABLE: 'Diese Menge ist bereits in einem anderen Einkauf belegt.',
         TRIP_CHANGED: 'Der Einkauf wurde inzwischen geändert. Bitte prüfe die aktuelle Auswahl.',
