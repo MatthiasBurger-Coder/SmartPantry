@@ -38,6 +38,8 @@ final class ShoppingLists {
                 return ResponseEntity.notFound().build();
             } catch (JdbcShoppingLists.KeyReused conflict) {
                 return ResponseEntity.status(409).body(Map.of("code", "KEY_REUSED"));
+            } catch (JdbcShoppingLists.ItemReserved reserved) {
+                return ResponseEntity.status(409).body(Map.of("code", "ITEM_RESERVED"));
             }
         });
     }

@@ -429,6 +429,7 @@
         "security": [{"cookieSession":[]},{"androidToken":[]}],
         "responses": {
           "204": {"description":"Zielzustand erreicht","headers":{"X-Session-Remaining-Ms":{"$ref":"#/components/headers/SessionRemaining"}}},
+          "409": {"$ref":"#/components/responses/ShoppingTripConflict"},
           "400": {"$ref":"#/components/responses/InvalidRequest"},
           "401": {"$ref":"#/components/responses/NoSession"},
           "403": {"$ref":"#/components/responses/ForbiddenTransport"},

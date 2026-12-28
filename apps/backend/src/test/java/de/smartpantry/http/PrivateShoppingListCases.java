@@ -2,6 +2,9 @@ package de.smartpantry.http;
 
 import de.smartpantry.registration.Registration;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,6 +26,9 @@ abstract class PrivateShoppingListCases {
     private static final String ITEMS = "/api/v1/me/shopping-list/items";
     private static final String SHARED = "/api/v1/households/{householdId}/shopping-list/items";
     private static final String SHARING = SHARED + "/{itemId}/sharing";
+    private static final String TRIPS = "/api/v1/households/{householdId}/shopping-trips";
+    private static final String MARK = TRIPS + "/{tripId}/items/{itemId}";
+    private static final String FINISH = TRIPS + "/{tripId}/complete";
     private static final String COFFEE = """
             {"name":" Kaffee ","quantity":0.5,"unit":"kg","privateNote":"Nur für Alex"}
             """;
@@ -52,6 +58,134 @@ abstract class PrivateShoppingListCases {
 
     private static String id(MockHttpServletResponse response) {
         return JsonInput.JSON.readTree(response.getContentAsByteArray()).required("id").asString();
+    }
+
+    record Shoppers(MockMvc mvc, String house, String alex, String lisa) {}
+
+    private Shoppers shoppers() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        String alex = login(mvc, "Alex"), lisa = login(mvc, "Lisa");
+        String house = id(call(mvc, alex, post("/api/v1/me/household").header("Idempotency-Key", UUID.randomUUID())
+                .content("{\"name\":\"Einkauf\"}"), 201));
+        String member = id(call(mvc, lisa, get("/api/v1/session"), 200));
+        db.update("INSERT INTO household_member(user_id,household_id,role) VALUES (?,?,'MEMBER')",
+                UUID.fromString(member), UUID.fromString(house));
+        return new Shoppers(mvc, house, alex, lisa);
+    }
+
+    private String item(Shoppers s, String actor, String name, int quantity) throws Exception {
+        return id(call(s.mvc, actor, post(SHARED, s.house).header("Idempotency-Key", UUID.randomUUID()).content(
+                JsonInput.JSON.writeValueAsString(java.util.Map.of("name", name, "quantity", quantity, "unit", "Stück", "recipient", "SELF"))), 201));
+    }
+
+    private String trip(Shoppers s, String actor) throws Exception {
+        UUID key = UUID.randomUUID();
+        var opened = call(s.mvc, actor, post(TRIPS, s.house).header("Idempotency-Key", key), 201);
+        OpenApiResponse.assertMatches(TRIPS, "post", opened);
+        assertEquals(id(opened), id(call(s.mvc, actor, post(TRIPS, s.house).header("Idempotency-Key", key), 200)));
+        return id(opened);
+    }
+
+    private MockHttpServletRequestBuilder mark(Shoppers s, String trip, String item, String quantity) {
+        return put(MARK, s.house, trip, item).content("{\"quantity\":" + quantity + "}");
+    }
+
+    private String confirm(long version, String item, String quantity) {
+        return """
+                {"version":%d,"items":[{"itemId":"%s","quantity":%s}]}
+                """.formatted(version, item, quantity);
+    }
+
+    @Test void competingTripsCannotClaimTheSameQuantityButCanSplitOneDemand() throws Exception {
+        var s = shoppers();
+        String demand = item(s, s.lisa, "Gläser", 2);
+        String a = trip(s, s.alex), b = trip(s, s.lisa);
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> {
+                start.await();
+                return s.mvc.perform(mark(s,a,demand,"2").secure(true).header("Authorization",s.alex)
+                        .contentType("application/json")).andReturn().getResponse().getStatus();
+            });
+            var second = pool.submit(() -> {
+                start.await();
+                return s.mvc.perform(mark(s,b,demand,"2").secure(true).header("Authorization",s.lisa)
+                        .contentType("application/json")).andReturn().getResponse().getStatus();
+            });
+            start.countDown();
+            int alexStatus = first.get(10, TimeUnit.SECONDS), lisaStatus = second.get(10, TimeUnit.SECONDS);
+            assertEquals(java.util.Set.of(200,409), java.util.Set.of(alexStatus,lisaStatus));
+            call(s.mvc, alexStatus == 200 ? s.alex : s.lisa, mark(s,alexStatus == 200 ? a : b,demand,"1"), 200);
+            call(s.mvc, alexStatus == 200 ? s.lisa : s.alex, mark(s,alexStatus == 200 ? b : a,demand,"1"), 200);
+        }
+        var open = call(s.mvc, s.alex, get(TRIPS,s.house), 200);
+        OpenApiResponse.assertMatches(TRIPS, "get", open);
+        var trips = JsonInput.JSON.readTree(open.getContentAsByteArray());
+        assertEquals(2, trips.size());
+        for (var t : trips) {
+            assertEquals(1, t.required("items").size());
+            assertEquals(1, t.at("/items/0/quantity").asInt());
+        }
+        call(s.mvc, s.alex, mark(s,b,demand,"0"), 404);
+        call(s.mvc, s.lisa, delete(SHARING,s.house,demand), 409);
+        var cancelled = call(s.mvc, s.alex, delete(TRIPS + "/{tripId}",s.house,a), 204);
+        OpenApiResponse.assertMatches(TRIPS + "/{tripId}", "delete", cancelled);
+        call(s.mvc, s.alex, delete(TRIPS + "/{tripId}",s.house,a), 204);
+        call(s.mvc, s.lisa, mark(s,b,demand,"0"), 200);
+        call(s.mvc, s.lisa, delete(SHARING,s.house,demand), 204);
+    }
+
+    @Test void reviewedPartialCompletionPreservesOtherCartsAndArchivesOnlyOnce() throws Exception {
+        var s = shoppers();
+        String milk = item(s,s.lisa,"Milch",2), bread = item(s,s.alex,"Brot",1), tea = item(s,s.alex,"Tee",1);
+        String a = trip(s,s.alex), b = trip(s,s.lisa);
+        call(s.mvc,s.alex,mark(s,a,milk,"1"),200);
+        var selection = call(s.mvc,s.alex,mark(s,a,tea,"1"),200);
+        OpenApiResponse.assertMatches(MARK,"put",selection);
+        call(s.mvc,s.lisa,mark(s,b,bread,"1"),200);
+        call(s.mvc,s.lisa,mark(s,b,milk,"1"),200);
+        call(s.mvc,s.alex,post(FINISH,s.house,a).content(confirm(1,milk,"0.5")),409);
+        call(s.mvc,s.alex,post(FINISH,s.house,a).content(confirm(2,milk,"1.5")),409);
+        var receipt = call(s.mvc,s.alex,post(FINISH,s.house,a).content(confirm(2,milk,"0.5")),200);
+        OpenApiResponse.assertMatches(FINISH,"post",receipt);
+        assertEquals("COMPLETED", JsonInput.JSON.readTree(receipt.getContentAsByteArray()).required("status").asString());
+        assertEquals(1, JsonInput.JSON.readTree(receipt.getContentAsByteArray()).required("items").size());
+        assertEquals(receipt.getContentAsString(),
+                call(s.mvc,s.alex,post(FINISH,s.house,a).content(confirm(2,milk,"0.50")),200).getContentAsString());
+        call(s.mvc,s.lisa,get(TRIPS + "/{tripId}",s.house,a),404);
+        var other = JsonInput.JSON.readTree(call(s.mvc,s.lisa,get(TRIPS,s.house),200).getContentAsByteArray());
+        assertEquals(1, other.size());
+        assertEquals(b, other.at("/0/id").asString());
+        assertEquals(2, other.at("/0/items").size());
+        var lisaPersonal = JsonInput.JSON.readTree(call(s.mvc,s.lisa,get(ITEMS),200).getContentAsByteArray());
+        assertEquals(1.5, lisaPersonal.at("/0/quantity").asDouble());
+        assertEquals(3, JsonInput.JSON.readTree(call(s.mvc,s.alex,get(SHARED,s.house),200).getContentAsByteArray()).size());
+        call(s.mvc,s.alex,mark(s,a,tea,"1"),409);
+        call(s.mvc,s.lisa,delete(SHARING,s.house,milk),204);
+        var split = JsonInput.JSON.readTree(call(s.mvc,s.lisa,get(ITEMS),200).getContentAsByteArray());
+        assertEquals(2, split.size());
+        for (var row : split) {
+            if (row.has("householdId")) {
+                assertEquals(milk, row.required("id").asString());
+                assertEquals(1.0, row.required("quantity").asDouble());
+            } else assertEquals(0.5, row.required("quantity").asDouble());
+        }
+        call(s.mvc,s.lisa,delete(SHARING,s.house,milk),409);
+    }
+
+    @Test void failedCompletionRollsBackListAndCartBeforeRetry() throws Exception {
+        var s = shoppers();
+        String item = item(s,s.alex,"Brot",1), trip = trip(s,s.alex);
+        call(s.mvc,s.alex,mark(s,trip,item,"1"),200);
+        db.execute("ALTER TABLE shopping_trip ADD CONSTRAINT test_cart_commit CHECK (id <> '" + UUID.fromString(trip) + "' OR status <> 'COMPLETED')");
+        try {
+            call(s.mvc,s.alex,post(FINISH,s.house,trip).content(confirm(1,item,"1")),503);
+        } finally { db.execute("ALTER TABLE shopping_trip DROP CONSTRAINT test_cart_commit"); }
+        assertEquals(1, JsonInput.JSON.readTree(call(s.mvc,s.alex,get(ITEMS),200).getContentAsByteArray()).size());
+        var current = call(s.mvc,s.alex,get(TRIPS + "/{tripId}",s.house,trip),200);
+        assertEquals(1, JsonInput.JSON.readTree(current.getContentAsByteArray()).required("items").size());
+        call(s.mvc,s.alex,post(FINISH,s.house,trip).content(confirm(1,item,"1")),200);
+        assertEquals(0, JsonInput.JSON.readTree(call(s.mvc,s.alex,get(ITEMS),200).getContentAsByteArray()).size());
     }
 
     @Test void personalAndHouseholdProjectionsKeepOwnershipAndNotesSeparate() throws Exception {

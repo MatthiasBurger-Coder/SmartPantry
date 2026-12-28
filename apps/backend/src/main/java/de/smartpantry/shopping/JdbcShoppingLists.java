@@ -73,11 +73,19 @@ public class JdbcShoppingLists {
         return db.query(SHARED + " ORDER BY created_at,id", HOUSEHOLD_ITEM, actor, household, household);
     }
 
-    private void requireMember(UUID actor, UUID household) {
-        var members = db.queryForList("""
+    // FOR SHARE lässt unabhängige Einkäufe zu und wartet auf Austritt oder Auflösung (FOR NO KEY UPDATE).
+    static boolean lockMember(JdbcTemplate db, UUID actor, UUID household) {
+        var homes = db.queryForList("""
+                SELECT h.id FROM household h JOIN household_member m ON m.household_id=h.id
+                WHERE h.id=? AND m.user_id=? FOR SHARE OF h
+                """, UUID.class, household, actor);
+        return !homes.isEmpty() && !db.queryForList("""
                 SELECT user_id FROM household_member WHERE user_id=? AND household_id=? FOR UPDATE
-                """, UUID.class, actor, household);
-        if (members.isEmpty()) throw new NotFound();
+                """, UUID.class, actor, household).isEmpty();
+    }
+
+    private void requireMember(UUID actor, UUID household) {
+        if (!lockMember(db, actor, household)) throw new NotFound();
     }
 
     public Created<PersonalItem> addPrivate(UUID actor, UUID key, PrivateListItem input, Instant now) {
@@ -139,16 +147,29 @@ public class JdbcShoppingLists {
     public void share(UUID actor, UUID household, UUID item, boolean share) {
         requireMember(actor, household);
         var existing = db.queryForList("""
-                SELECT household_id FROM private_list_item WHERE id=? AND owner_id=?
+                SELECT household_id,quantity FROM private_list_item WHERE id=? AND owner_id=?
                 AND (household_id IS NULL OR household_id=?) FOR UPDATE
-                """, UUID.class, item, actor, household);
+                """, item, actor, household);
         if (existing.isEmpty()) throw new NotFound();
         UUID target = share ? household : null;
-        if (Objects.equals(existing.getFirst(), target)) return;
-        if (!share && Boolean.TRUE.equals(db.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM shopping_trip t JOIN shopping_trip_item i ON i.trip_id=t.id
-                              WHERE t.household_id=? AND t.status='OPEN' AND i.item_id=?)
-                """, Boolean.class, household, item))) throw new ItemReserved();
+        if (Objects.equals(existing.getFirst().get("household_id"), target)) return;
+        if (!share) {
+            BigDecimal reserved = db.queryForObject("""
+                    SELECT COALESCE(SUM(i.quantity),0) FROM shopping_trip t JOIN shopping_trip_item i ON i.trip_id=t.id
+                    WHERE t.household_id=? AND t.status='OPEN' AND i.item_id=?
+                    """, BigDecimal.class, household, item);
+            if (reserved.signum() > 0) {
+                var open = ((BigDecimal) existing.getFirst().get("quantity")).subtract(reserved);
+                if (open.signum() <= 0) throw new ItemReserved();
+                // Die laufenden Körbe behalten ihre Bedarfs-ID; nur die freie Menge erhält einen privaten Eintrag.
+                db.update("""
+                        INSERT INTO private_list_item(id,owner_id,name,quantity,unit,private_note,created_at)
+                        SELECT ?,owner_id,name,?,unit,private_note,created_at FROM private_list_item WHERE id=?
+                        """, UUID.randomUUID(), open, item);
+                db.update("UPDATE private_list_item SET quantity=? WHERE id=?", reserved, item);
+                return;
+            }
+        }
         db.update("UPDATE private_list_item SET household_id=? WHERE id=?", target, item);
     }
 

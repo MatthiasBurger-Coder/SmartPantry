@@ -167,6 +167,8 @@ CREATE TABLE IF NOT EXISTS shopping_trip (
     CHECK ((status = 'OPEN' AND open_slot IS TRUE) OR (status <> 'OPEN' AND open_slot IS NULL)),
     UNIQUE (household_id, shopper_id, open_slot)
 );
+ALTER TABLE shopping_trip ADD COLUMN IF NOT EXISTS creation_key UUID;
+CREATE UNIQUE INDEX IF NOT EXISTS shopping_trip_creation ON shopping_trip(household_id, shopper_id, creation_key);
 CREATE TABLE IF NOT EXISTS shopping_trip_item (
     trip_id UUID NOT NULL REFERENCES shopping_trip(id) ON DELETE CASCADE,
     item_id UUID NOT NULL,

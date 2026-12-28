@@ -10,10 +10,14 @@ public record PrivateListItem(UUID id, String name, BigDecimal quantity, String 
         name = text(name, 120, true);
         unit = text(unit, 32, true);
         privateNote = text(privateNote, 1000, false);
-        if (quantity == null || quantity.signum() <= 0 || quantity.compareTo(MAX_QUANTITY) > 0
-                || quantity.stripTrailingZeros().scale() > 3) {
+        if (!validQuantity(quantity)) {
             throw new IllegalArgumentException("quantity");
         }
+    }
+
+    public static boolean validQuantity(BigDecimal value) {
+        return value != null && value.signum() > 0 && value.compareTo(MAX_QUANTITY) <= 0
+                && value.stripTrailingZeros().scale() <= 3;
     }
 
     private static String text(String value, int maxLength, boolean required) {
