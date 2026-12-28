@@ -44,10 +44,13 @@ try {
   page.setDefaultTimeout(10000);
   const button = name => page.getByRole('button', { name, exact: true }).click();
   const input = key => page.getByLabel(profileLabels[key], { exact: true });
-  const account = () => expect(page.getByRole('heading', { name: 'Mein Konto' })).toBeVisible();
+  async function account(name) {
+    await expect(page.getByRole('heading', { name: `Guten Morgen, ${name}!` })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Benutzerkonto' }).getByText(name, { exact: true })).toBeVisible();
+  }
   await page.goto(admin);
   await button('Konto erstellen');
-  await input('displayName').fill('Testperson');
+  await input('displayName').fill('Alex');
   await page.getByLabel('E-Mail-Adresse').fill(email);
   await page.getByLabel('Passwort').fill(password);
   await page.getByRole('checkbox').check();
@@ -56,7 +59,53 @@ try {
   await button('E-Mail bestätigen');
   await page.getByLabel('Passwort').fill(password);
   await button('Anmelden');
-  await account();
+  await account('Alex');
+  let patches = 0;
+  page.on('request', request => {
+    if (request.method() === 'PATCH') patches++;
+  });
+  await button('Mein Profil');
+  await input('displayName').fill('Sam');
+  await button('Speichern');
+  await account('Sam');
+  await page.reload();
+  await account('Sam');
+  await button('Mein Profil');
+  await input('displayName').fill('Pat');
+  await button('Abbrechen');
+  await account('Sam');
+  await page.reload();
+  await account('Sam');
+  assert.equal(patches, 1);
+
+  // ZZ passiert die Formatprüfung, ist aber kein gültiges ISO-Länderkürzel.
+  await button('Mein Profil');
+  await input('displayName').fill('Pat');
+  for (const [key, value] of Object.entries({ ...address, countryCode: 'ZZ' })) await input(key).fill(value);
+  const rejected = page.waitForResponse(response => response.request().method() === 'PATCH');
+  await button('Speichern');
+  assert.equal((await rejected).status(), 400);
+  await expect(input('countryCode')).toBeFocused();
+  await expect(page.getByRole('alert')).toContainText('Ländercode');
+  await button('Abbrechen');
+  await account('Sam');
+
+  // Erst nach dem echten Commit die Antwort zum Browser unterbrechen.
+  await button('Mein Profil');
+  await expect(input('displayName')).toHaveValue('Sam');
+  await input('displayName').fill('Kim');
+  await page.route('**/api/v1/me/profile', async route => {
+    assert.equal(route.request().method(), 'PATCH');
+    assert.equal((await route.fetch()).status(), 200);
+    await route.abort();
+  }, { times: 1 });
+  await button('Speichern');
+  await expect(page.getByRole('button', { name: 'Speichern' })).toHaveCount(0);
+  await button('Profil neu laden');
+  await expect(input('displayName')).toHaveValue('Kim');
+  await button('Abbrechen');
+  await account('Kim');
+  assert.equal(patches, 3);
   await mobile.act('start');
   mobile.edit('email', email);
   mobile.edit('password', password);
@@ -72,7 +121,7 @@ try {
           for (const [key, value] of Object.entries(changes)) await input(key).fill(value);
         } else await button('Anschrift entfernen');
         await button('Speichern');
-        await account();
+        await account('Kim');
         await mobile.act('profile');
         for (const [key, value] of Object.entries(expected)) assert.equal(mobile.snapshot().profile?.[key], value);
         await mobile.act('cancelProfile');
@@ -101,7 +150,10 @@ try {
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
   await expect(input('firstName')).toHaveCount(0);
-  console.log('Chromium und Android-Sitzungsadapter – Anschrift und Telefon in beiden Richtungen geprüft.');
+  await page.goto(admin);
+  await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  console.log('Übersicht, Profil, Abbruch, HTTP 400, Antwortverlust, Kontoschutz und Austausch mit Android-Sitzungsadapter geprüft.');
 } finally {
   await browser.close();
 }

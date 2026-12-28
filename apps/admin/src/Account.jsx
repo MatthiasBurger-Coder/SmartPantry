@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createAccount } from '@smartpantry/api';
 import { Profile } from './Profile';
+import { DashboardDemo, DemoNavigation, DemoSettings, DemoTools, DemoContent } from './DashboardDemo';
 import './style.css';
 
 const storage = {
@@ -9,7 +10,40 @@ const storage = {
   remove: async key => localStorage.removeItem(key)
 };
 const titles = { login: 'Anmelden', register: 'Konto erstellen', verify: 'E-Mail bestätigen',
-  account: 'Mein Konto', profile: 'Mein Profil', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
+  profile: 'Mein Profil', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
+
+function Dashboard({ name, message, title, busy, onProfile, onLogout }) {
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('');
+  return <DashboardDemo>
+    <main className="dashboard">
+      <header className="dashboard-greeting">
+        <h1 tabIndex={-1} ref={title}>Guten Morgen, {name}!</h1>
+        <p>Das ist deine Übersicht für heute.</p>
+        {message && <div role="alert">{message}</div>}
+      </header>
+      <aside className="dashboard-sidebar">
+        <div className="sp-brand">SmartPantry</div>
+        <DemoNavigation />
+        <section aria-label="Benutzerkonto">
+          <div className="dashboard-identity">
+            <span aria-hidden="true">{initials}</span>
+            <div><strong>{name}</strong><small>Benutzerkonto</small></div>
+          </div>
+          <button type="button" disabled={busy} onClick={onProfile}>Mein Profil</button>
+          <DemoSettings />
+          <button type="button" disabled={busy} onClick={onLogout}>
+            <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M10 3H4v18h6 M9 12h12m-5-5 5 5-5 5" />
+            </svg>Abmelden
+          </button>
+        </section>
+      </aside>
+      <DemoTools />
+      <DemoContent />
+    </main>
+  </DashboardDemo>;
+}
 
 export function Account() {
   const [model] = useState(() => createAccount({ request: fetch, uuid: () => crypto.randomUUID(), storage }));
@@ -67,6 +101,10 @@ export function Account() {
   const verify = s.screen === 'verify';
   const login = s.screen === 'login';
   const profile = s.screen === 'profile';
+  if (s.screen === 'account') {
+    return <Dashboard name={s.name} message={s.message} title={title} busy={s.busy}
+      onProfile={() => model.act('profile')} onLogout={() => model.act('logout')} />;
+  }
   return <main className={profile ? 'account profile' : 'account'}>
     <header className="sp-brand">SmartPantry</header>
     <form className="sp-card" noValidate onSubmit={async event => {
@@ -101,8 +139,6 @@ export function Account() {
       {login && button('Konto erstellen', 'register')}
       {login && button('E-Mail bestätigen', 'verify')}
       {(verify || register) && button('Zur Anmeldung', 'login')}
-      {s.screen === 'account' && <><strong>{s.name}</strong>
-        {button('Mein Profil', 'profile', 0, true)}{button('Abmelden', 'logout')}</>}
       {profile && <Profile state={s} model={model} />}
       {s.screen === 'pending' && button('Abmeldung wiederholen', 'logout', 0, true)}
     </form>
