@@ -36,6 +36,10 @@ test('Empfänger getrennt wählen, fremden Korb anzeigen und die eigene Teilmeng
   await screen.findByText('Oliven für Alex · 2 Glas in meinem Korb');
   expect(model.setTripQuantity).toHaveBeenCalledWith('home', mine.id, item.id, 2, 1);
   await press('Oliven für Alex auswählen');
+  model.setTripQuantity.mockResolvedValueOnce({ ...updated, notice: 'ALREADY_MARKED' });
+  await press('Menge speichern');
+  await screen.findByText('Diese Menge ist bereits in deinem Korb.');
+  await press('Oliven für Alex auswählen');
   await fireEvent.changeText(screen.getByLabelText('Menge im Korb · Oliven für Alex'), '0');
   model.setTripQuantity.mockResolvedValueOnce({ ...mine, version: 3 });
   await press('Menge speichern');

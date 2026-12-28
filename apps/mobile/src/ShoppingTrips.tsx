@@ -74,7 +74,8 @@ export function ShoppingTrips({ model, home, items, refreshItems }: Props) {
     const updated = await model.setTripQuantity(home, mine.id, item.id, value, mine.version);
     if (!mounted.current) return;
     setTrips(previous => previous.map(trip => trip.id === updated.id ? updated : trip));
-    setMessage(value ? 'Menge im eigenen Korb gespeichert.' : 'Haken zurückgenommen.');
+    setMessage(updated.notice === 'ALREADY_MARKED' ? 'Diese Menge ist bereits in deinem Korb.' :
+      value ? 'Menge im eigenen Korb gespeichert.' : 'Haken zurückgenommen.');
     clearDraft();
   }
   function beginReview(trip: ShoppingTrip) {

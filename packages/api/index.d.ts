@@ -74,7 +74,7 @@ export function createAccount(options: {
   withdrawal(home: string, item: string): () => Promise<void>;
   getShoppingTrips(home: string): Promise<ShoppingTrip[]>;
   shoppingTripCreation(home: string): () => Promise<ShoppingTrip>;
-  setTripQuantity(home: string, trip: string, item: string, quantity: number, version?: number): Promise<ShoppingTrip>;
+  setTripQuantity(home: string, trip: string, item: string, quantity: number, version?: number): Promise<ShoppingTrip & { notice?: 'ALREADY_MARKED' }>;
   completeTrip(home: string, trip: string, version: number, items: TripQuantity[]): Promise<ShoppingTrip>;
   discardTrip(home: string, trip: string): Promise<void>;
   dispose(): void;

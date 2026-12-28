@@ -79,6 +79,24 @@ test('Haushalt entsteht erst bei Bestätigung, Android-Zurück verwirft den erst
   }));
 });
 
+test('Antwortverlust beim Teilrückzug wiederholt denselben Auftrag nur für diesen Bedarf', async () => {
+  const request = await overview();
+  const row = { id: 'my-item', householdId: 'home', householdName: 'Zuhause', name: 'Milch', quantity: 2, unit: 'Liter' };
+  request.mockResolvedValueOnce(json([row]));
+  await press('Zur Einkaufsliste');
+  await press('Zurück auf meine private Liste');
+  request.mockRejectedValueOnce(Error('Verbindung unterbrochen'));
+  await press('Bestätigen');
+  await screen.findByText(/Speichern wurde nicht bestätigt/);
+  request.mockResolvedValueOnce(empty()).mockResolvedValueOnce(json([row, { ...row, id: 'returned', householdId: null, householdName: null }]));
+  await press('Bestätigen');
+  await screen.findByText('Privat');
+  const retried = request.mock.calls.filter(([url, opts]) => url.endsWith('/my-item/sharing') && opts.method === 'DELETE');
+  expect(retried).toHaveLength(2);
+  expect(retried[0][1].headers['Idempotency-Key']).toBeTruthy();
+  expect(retried[1][1].headers['Idempotency-Key']).toBe(retried[0][1].headers['Idempotency-Key']);
+});
+
 test('Gleiche Gläser werden erst nach ausdrücklicher Auswahl zusammengefasst', async () => {
   const request = await overview();
   const home = { id: 'hh', name: 'Zuhause', role: 'MEMBER' };
