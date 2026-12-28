@@ -1,8 +1,9 @@
 import { type ComponentRef, type Ref, useEffect, useRef, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native';
-import type { createAccount, Household, Placement, PrivateItem, SharedItem, ShoppingPosition } from '@smartpantry/api';
+import type { createAccount, Household, HouseholdDetails, Placement, PrivateItem, SharedItem, ShoppingPosition } from '@smartpantry/api';
 import { HouseholdManagement } from './HouseholdManagement';
 import { ShoppingTrips } from './ShoppingTrips';
+import { OfflineListScreen, ShoppingSyncNotice } from './OfflineListScreen';
 import { ShoppingPositions } from './ShoppingPositions';
 import { useShoppingCache } from './ShoppingCache';
 import { isConnectionUnconfirmed } from './OfflineShopping';
@@ -20,6 +21,8 @@ export function CommunityScreen({ model, household, initialShared = false, close
   const [shared, setShared] = useState(initialShared);
   const [sharedItems, setSharedItems] = useState<SharedItem[]>([]);
   const [forAll, setForAll] = useState(false);
+  const [recipients, setRecipients] = useState<HouseholdDetails['members']>();
+  const [assigned, setAssigned] = useState<HouseholdDetails['members'][number]>();
   const [transfer, setTransfer] = useState<{ id: string; name: string; unit: string; householdId?: string }>();
   const [positions, setPositions] = useState<ShoppingPosition[]>();
   const [matches, setMatches] = useState<ShoppingPosition[]>();
@@ -56,6 +59,7 @@ export function CommunityScreen({ model, household, initialShared = false, close
           if (shared) {
             const rows = value ? await model.getSharedItems(value.id) : [];
             if (active) setSharedItems(rows);
+            if (value && active && cache) await cache.open(value.id).catch(() => {});
           }
         } else {
           const values = await model.getPrivateItems();
@@ -111,12 +115,15 @@ export function CommunityScreen({ model, household, initialShared = false, close
         if (mounted.current) setHome(value);
       } else if (shared && home) {
         createShared.current ??= model.sharedItemCreation(home.id, {
-          name: draft.name.trim(), quantity, unit: draft.unit.trim(), recipient: forAll ? 'ALL' : 'SELF', ...placement
+          name: draft.name.trim(), quantity, unit: draft.unit.trim(), ...placement,
+          ...(assigned ? {recipient:'MEMBER', membershipId:assigned.id} : {recipient:forAll ? 'ALL' : 'SELF'})
         });
         const value = await createShared.current();
         if (mounted.current) {
           setSharedItems(previous => [...previous.filter(row => row.id !== value.id), value]);
           setDraft(emptyDraft);
+          setAssigned(undefined);
+          setRecipients(undefined);
           setMatches(undefined);
           setPlacement(undefined);
           setPositions(undefined);
@@ -172,6 +179,12 @@ export function CommunityScreen({ model, household, initialShared = false, close
     setMessage('');
   }
   const hidden = !!(cart?.revoked && (shared || household) && home);
+  async function selectMember() {
+    try {
+      const details = await model.getHouseholdMembers();
+      if (mounted.current && details.id === home?.id) setRecipients(details.members.filter(member => member.id !== details.membershipId));
+    } catch { if (mounted.current) setMessage('Die Haushaltsmitglieder konnten nicht geladen werden.'); }
+  }
   const ready = !hidden && (phase === 'ready' || phase === 'saving');
   function switchList() {
     setShared(!shared);
@@ -184,6 +197,8 @@ export function CommunityScreen({ model, household, initialShared = false, close
     setPositions(undefined);
     setMessage('');
     setForAll(false);
+    setAssigned(undefined);
+    setRecipients(undefined);
     createItem.current = null;
     createShared.current = null;
   }
@@ -234,6 +249,8 @@ export function CommunityScreen({ model, household, initialShared = false, close
     setTransfer(next);
     setMessage('');
   }
+  if (shared && !household && cache && cart?.offline && cart.home)
+    return <OfflineListScreen cache={cache} close={close} />;
   return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 12 }}>
     <Text ref={headingRef} accessibilityRole="header" style={{ color: c.text, fontSize: 24, fontWeight: '700' }}>
       {household ? 'Mein Haushalt' : shared ? 'Gemeinschaftsliste' : 'Meine private Einkaufsliste'}
@@ -268,6 +285,7 @@ export function CommunityScreen({ model, household, initialShared = false, close
       </View>)}
       {shared && (home ? <>
         <Text accessibilityRole="header" style={text}>{home.name}</Text>
+        {cache && <ShoppingSyncNotice cache={cache} />}
         <ShoppingTrips key={home.id} model={model} home={home.id} items={sharedItems} refreshItems={async () => {
           const current = await model.getSharedItems(home.id);
           if (mounted.current) { setSharedItems(current); setPositions(undefined); }
@@ -277,7 +295,7 @@ export function CommunityScreen({ model, household, initialShared = false, close
           try { const values = await model.getShoppingPositions(home.id); if (mounted.current) setPositions(values); }
           catch { if (mounted.current) setMessage('Positionen konnten nicht geladen werden.'); }
         }, phase === 'saving')}
-        {positions && <ShoppingPositions model={model} home={home.id} positions={positions} refresh={() => { setPositions(undefined); refresh(); }} />}
+        {positions && <ShoppingPositions model={model} home={home.id} admin={home.role === 'ADMIN'} positions={positions} refresh={() => { setPositions(undefined); refresh(); }} />}
         {!sharedItems.length && <Text style={text}>Die gemeinsame Liste ist leer.</Text>}
         {!positions && sharedItems.map(item => <View key={item.id} style={{ padding: 10 }}>
           <Text style={text}>{item.name} · {item.quantity.toLocaleString('de-DE')} {item.unit}</Text>
@@ -305,9 +323,21 @@ export function CommunityScreen({ model, household, initialShared = false, close
       {field('Menge', draft.quantity, value => edit('quantity', value), true)}
       {field('Einheit', draft.unit, value => edit('unit', value))}
       {shared
-        ? <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: forAll, disabled: phase === 'saving' }}
-            disabled={phase === 'saving'} onPress={() => { createShared.current = null; setForAll(!forAll); }}
+        ? <>
+          <Text style={text}>Bedarf für {assigned?.displayName ?? (forAll ? 'alle' : 'mich')}</Text>
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: forAll, disabled: phase === 'saving' }}
+            disabled={phase === 'saving'} onPress={() => { createShared.current = null; setAssigned(undefined); setRecipients(undefined); setForAll(!forAll); }}
             style={{ minHeight: 48, justifyContent: 'center' }}><Text style={text}>{forAll ? '☑' : '☐'} Für alle</Text></Pressable>
+          {button('Mitglied auswählen', selectMember, phase === 'saving')}
+          {recipients && <>
+            {recipients.length === 0 && <Text style={text}>Keine weiteren Mitglieder</Text>}
+            {recipients.map(member => <View key={member.id}>{button('Für ' + member.displayName, () => {
+              createShared.current = null; setAssigned(member); setForAll(false); setRecipients(undefined);
+            })}</View>)}
+            {button('Auswahl schließen', () => setRecipients(undefined))}
+          </>}
+          {assigned && button('Für mich', () => {createShared.current = null; setAssigned(undefined);}, phase === 'saving')}
+        </>
         : field('Private Notiz (optional)', draft.privateNote, value => edit('privateNote', value))}
       {button(shared ? 'Gemeinsam hinzufügen' : 'Privat hinzufügen', save, phase === 'saving' || (!!matches && !placement))}
       </>}

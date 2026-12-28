@@ -64,6 +64,146 @@ abstract class PrivateShoppingListCases {
 
     record Shoppers(MockMvc mvc, String house, String alex, String lisa) {}
 
+    private static final String SYNC = "/api/v1/households/{householdId}/shopping-list/sync";
+
+    private tools.jackson.databind.JsonNode syncState(Shoppers s,String actor) throws Exception {
+        var response=call(s.mvc,actor,get(SYNC,s.house),200);
+        OpenApiResponse.assertMatches(SYNC,"get",response);
+        return JsonInput.JSON.readTree(response.getContentAsByteArray());
+    }
+
+    private tools.jackson.databind.node.ObjectNode event(String member,String field,String target,long version,
+            java.time.Instant anchor,java.time.Instant changed) {
+        return JsonInput.JSON.createObjectNode().put("eventId",UUID.randomUUID().toString()).put("membershipId",member)
+                .put("field",field).put("targetId",target).put("baseVersion",version)
+                .put("anchorTime",anchor.toString()).put("changedAt",changed.toString());
+    }
+
+    private tools.jackson.databind.JsonNode synchronize(Shoppers s,String actor,tools.jackson.databind.JsonNode event,int status) throws Exception {
+        var response=call(s.mvc,actor,post(SYNC,s.house).content(event.toString()),status);
+        OpenApiResponse.assertMatches(SYNC,"post",response);
+        return status==200 ? JsonInput.JSON.readTree(response.getContentAsByteArray()) : null;
+    }
+
+    @Test void delayedEventsUseFieldTimeAndDurableSequenceAcrossClients() throws Exception {
+        var s=shoppers();
+        String demand=item(s,s.lisa,"Glas",3);
+        var lisa=syncState(s,s.lisa);
+        var alex=syncState(s,s.alex);
+        String target=lisa.at("/positions/0/id").asString();
+        String member=lisa.required("membershipId").asString();
+        var received=java.time.Instant.parse(alex.required("serverTime").asString()).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        var nine=received.minusSeconds(10800);
+        var ten=nine.plusSeconds(3600);
+        var eleven=ten.plusSeconds(3600);
+        var later=event(alex.required("membershipId").asString(),"NAME",target,0,nine,eleven).put("value","Alex um elf");
+        long alexVersion=synchronize(s,s.alex,later,200).required("version").asLong();
+        var earlier=event(member,"NAME",target,0,nine,ten).put("value","Lisa um zehn");
+        var conflict=synchronize(s,s.lisa,earlier,200);
+        assertEquals("CONFLICT",conflict.required("status").asString());
+        assertEquals(alexVersion,conflict.required("version").asLong());
+        assertEquals(conflict,synchronize(s,s.lisa,earlier,200));
+        synchronize(s,s.lisa,earlier.deepCopy().put("value","Andere Eingabe"),409);
+        var notices=call(s.mvc,s.lisa,get("/api/v1/me/notifications"),200);
+        OpenApiResponse.assertMatches("/api/v1/me/notifications","get",notices);
+        var rows=JsonInput.JSON.readTree(notices.getContentAsByteArray());
+        assertEquals(1,rows.size());
+        assertEquals("Lisa um zehn",rows.at("/0/discardedValue").asString());
+        assertEquals("Alex um elf",syncState(s,s.lisa).at("/positions/0/name").asString());
+        var equal=event(member,"NAME",target,0,nine,eleven).put("value","Gleichstand");
+        long tieVersion=synchronize(s,s.lisa,equal,200).required("version").asLong();
+        assertTrue(tieVersion>alexVersion);
+        assertEquals("Gleichstand",syncState(s,s.alex).at("/positions/0/name").asString());
+        var alexNotice=JsonInput.JSON.readTree(call(s.mvc,s.alex,get("/api/v1/me/notifications"),200).getContentAsByteArray());
+        assertEquals("Alex um elf",alexNotice.at("/0/discardedValue").asString());
+        var badClock=event(member,"NAME",target,0,nine,received.plusSeconds(1800)).put("value","Zu spät");
+        assertEquals("CONFLICT",synchronize(s,s.lisa,badClock,200).required("status").asString());
+        var independent=event(member,"OPEN_QUANTITY",demand,0,nine,ten).put("value",2);
+        assertEquals("APPLIED",synchronize(s,s.lisa,independent,200).required("status").asString());
+        assertEquals(2,syncState(s,s.alex).at("/positions/0/quantity").asInt());
+        assertEquals("Gleichstand",syncState(s,s.alex).at("/positions/0/name").asString());
+        call(s.mvc,s.lisa,delete("/api/v1/me/household/membership/"+member),204);
+        synchronize(s,s.lisa,independent,404);
+        var expired=JsonInput.JSON.readTree(call(s.mvc,s.lisa,get("/api/v1/me/notifications"),200).getContentAsByteArray());
+        for (var entry : expired) assertFalse(entry.has("discardedValue"));
+    }
+
+    @Test void onlineWritesAndCompletedTripsTakePartInSynchronization() throws Exception {
+        var s=shoppers();
+        String demand=item(s,s.lisa,"Hafer",3);
+        var view=syncState(s,s.lisa);
+        String member=view.required("membershipId").asString();
+        String position=view.at("/positions/0/id").asString();
+        var start=java.time.Instant.parse(view.required("serverTime").asString());
+        call(s.mvc,s.alex,patch(POSITIONS+"/{id}",s.house,position).content("{\"name\":\"Online\"}"),204);
+        var old=event(member,"NAME",position,0,start,start.minusSeconds(30)).put("value","Offline");
+        assertEquals("CONFLICT",synchronize(s,s.lisa,old,200).required("status").asString());
+        String cart=trip(s,s.alex);
+        call(s.mvc,s.alex,mark(s,cart,demand,"1"),200);
+        call(s.mvc,s.alex,post(FINISH,s.house,cart).content(confirm(1,demand,"1")),200);
+        var quantity=event(member,"OPEN_QUANTITY",demand,0,start,start).put("value",3);
+        assertEquals("CONFLICT",synchronize(s,s.lisa,quantity,200).required("status").asString());
+        assertEquals(2,syncState(s,s.lisa).at("/positions/0/quantity").asInt());
+        quantity.put("membershipId",UUID.randomUUID().toString());
+        synchronize(s,s.lisa,quantity,404);
+    }
+
+    @Test void concurrentEqualTimesConvergeAcrossSessionsAndInvalidClockCannotOverwrite() throws Exception {
+        var s=shoppers();
+        item(s,s.alex,"Brot",1);
+        var alex=syncState(s,s.alex);
+        var lisa=syncState(s,s.lisa);
+        String target=lisa.at("/positions/0/id").asString();
+        var time=java.time.Instant.parse(alex.required("serverTime").asString());
+        var first=event(alex.required("membershipId").asString(),"NAME",target,0,time,time).put("value","Roggen");
+        var second=event(lisa.required("membershipId").asString(),"NAME",target,0,time,time).put("value","Weizen");
+        try (var pool=Executors.newFixedThreadPool(2)) {
+            var start=new CountDownLatch(1);
+            var a=pool.submit(() -> { start.await(); return synchronize(s,s.alex,first,200); });
+            var b=pool.submit(() -> { start.await(); return synchronize(s,s.lisa,second,200); });
+            start.countDown();
+            long va=a.get(15,TimeUnit.SECONDS).required("version").asLong();
+            long vb=b.get(15,TimeUnit.SECONDS).required("version").asLong();
+            assertNotEquals(va,vb);
+            String expected=va>vb ? "Roggen" : "Weizen";
+            assertEquals(expected,syncState(s,s.alex).at("/positions/0/name").asString());
+            assertEquals(expected,syncState(s,s.lisa).at("/positions/0/name").asString());
+            var missing=event(lisa.required("membershipId").asString(),"NAME",target,Math.max(va,vb),time,time)
+                    .putNull("anchorTime").putNull("changedAt").put("value","Ohne Uhr");
+            assertEquals("APPLIED",synchronize(s,s.lisa,missing,200).required("status").asString());
+            missing.put("eventId",UUID.randomUUID().toString()).put("value","Alter Stand");
+            assertEquals("CONFLICT",synchronize(s,s.lisa,missing,200).required("status").asString());
+        }
+    }
+
+    @Test void cartReceiptRebasesOnlyItsOwnChangeEvenAfterAnInterruptedReply() throws Exception {
+        var s=shoppers();
+        String demand=item(s,s.lisa,"Gläser",4);
+        var snapshot=syncState(s,s.lisa);
+        String member=snapshot.required("membershipId").asString();
+        String cart=trip(s,s.lisa);
+        var request=JsonInput.JSON.createObjectNode().put("eventId",UUID.randomUUID().toString()).put("membershipId",member)
+                .put("version",0).put("quantity",1);
+        var response=call(s.mvc,s.lisa,put(MARK,s.house,cart,demand).content(request.toString()),200);
+        OpenApiResponse.assertMatches(MARK,"put",response);
+        var transition=JsonInput.JSON.readTree(response.getContentAsByteArray()).required("quantityTransition");
+        assertEquals(0,transition.required("previousVersion").asLong());
+        long version=transition.required("version").asLong();
+        assertTrue(version>0);
+        // Nach der verlorenen Antwort reserviert Alex eine weitere Teilmenge desselben Bedarfs.
+        String other=trip(s,s.alex);
+        call(s.mvc,s.alex,mark(s,other,demand,"1"),200);
+        var retry=call(s.mvc,s.lisa,put(MARK,s.house,cart,demand).content(request.toString()),200);
+        assertEquals(transition,JsonInput.JSON.readTree(retry.getContentAsByteArray()).required("quantityTransition"));
+        var now=java.time.Instant.parse(snapshot.required("serverTime").asString());
+        var delayed=event(member,"OPEN_QUANTITY",demand,version,now,now).put("value",3);
+        assertEquals("CONFLICT",synchronize(s,s.lisa,delayed,200).required("status").asString());
+        call(s.mvc,s.lisa,put(MARK,s.house,cart,demand).content(request.put("quantity",2).toString()),409);
+        assertEquals(4,syncState(s,s.lisa).at("/positions/0/quantity").asInt());
+        call(s.mvc,s.lisa,post(FINISH,s.house,cart).content(confirm(1,demand,"1")),200);
+        call(s.mvc,s.lisa,put(MARK,s.house,cart,demand).content(request.put("quantity",1).toString()),409);
+    }
+
     private Shoppers shoppers() throws Exception {
         var mvc = MockMvcBuilders.webAppContextSetup(context).build();
         String alex = login(mvc, "Alex"), lisa = login(mvc, "Lisa");
@@ -277,6 +417,7 @@ abstract class PrivateShoppingListCases {
                 new org.springframework.core.io.ClassPathResource("schema.sql"));
         schema.execute(db.getDataSource());
         schema.execute(db.getDataSource());
+        assertEquals(user,db.queryForObject("SELECT created_by FROM private_list_item WHERE id=?",UUID.class,original));
         assertEquals(original.toString(), id(call(mvc, actor, post(ITEMS)
                 .header("Idempotency-Key", key).content(COFFEE), 200)));
     }
@@ -313,8 +454,8 @@ abstract class PrivateShoppingListCases {
         assertEquals(2,JsonInput.JSON.readTree(call(s.mvc,s.alex,get(POSITIONS,s.house),200).getContentAsByteArray()).size());
         call(s.mvc,s.lisa,patch(POSITIONS+"/{positionId}",s.house,position).content("{\"name\":\"Konservenglas\"}"),204);
         assertTrue(call(s.mvc,s.alex,get(ITEMS),200).getContentAsString().contains("Konservenglas"));
-        call(s.mvc,s.alex,put(OWN_QUANTITY,s.house,lisaItem).content("{\"quantity\":0}"),404);
-        call(s.mvc,s.alex,put(OWN_QUANTITY,s.house,commonItem).content("{\"quantity\":0}"),404);
+        call(s.mvc,s.alex,put(OWN_QUANTITY,s.house,lisaItem).content("{\"quantity\":1}"),204);
+        call(s.mvc,s.lisa,put(OWN_QUANTITY,s.house,commonItem).content("{\"quantity\":1}"),204);
         call(s.mvc,s.lisa,put(OWN_QUANTITY,s.house,lisaItem).content("{\"quantity\":0}"),204);
         var afterLisa = call(s.mvc,s.alex,get(POSITIONS,s.house),200).getContentAsString();
         assertTrue(afterLisa.contains(alexItem));
@@ -330,6 +471,51 @@ abstract class PrivateShoppingListCases {
         assertEquals(1,last.size());
         assertEquals("Glas",last.at("/0/name").asString());
         assertEquals(commonItem,last.at("/0/shares/0/id").asString());
+    }
+
+    @Test void creatorCannotEditAssignedShareOrDeleteMixedPositionAndCheckedAmountsSurvive() throws Exception {
+        var s = shoppers();
+        String writer = login(s.mvc,"Erfasser");
+        UUID actor = UUID.fromString(id(call(s.mvc,writer,get("/api/v1/session"),200)));
+        db.update("INSERT INTO household_member(user_id,household_id,role) VALUES (?,?,'MEMBER')",actor,UUID.fromString(s.house));
+        String details = "/api/v1/me/household/details";
+        String member = JsonInput.JSON.readTree(call(s.mvc,s.lisa,get(details),200).getContentAsByteArray()).required("membershipId").asString();
+        String own = item(s,writer,"Glas",1);
+        String position = JsonInput.JSON.readTree(call(s.mvc,writer,get(POSITIONS,s.house),200)
+                .getContentAsByteArray()).at("/0/id").asString();
+        var input = JsonInput.JSON.createObjectNode().put("name","Glas").put("unit","Stück").put("quantity",1)
+                .put("placement","COMBINE").put("positionId",position).put("recipient","MEMBER").put("membershipId",member);
+        UUID key = UUID.randomUUID();
+        String assigned = id(call(s.mvc,writer,post(SHARED,s.house).header("Idempotency-Key",key).content(input.toString()),201));
+        assertEquals(assigned,id(call(s.mvc,writer,post(SHARED,s.house).header("Idempotency-Key",key).content(input.toString()),200)));
+        assertEquals(actor,db.queryForObject("SELECT created_by FROM private_list_item WHERE id=?",UUID.class,UUID.fromString(assigned)));
+        assertTrue(call(s.mvc,s.lisa,get(ITEMS),200).getContentAsString().contains(assigned));
+        assertFalse(call(s.mvc,writer,get(ITEMS),200).getContentAsString().contains(assigned));
+        assertFalse(call(s.mvc,s.alex,get(ITEMS),200).getContentAsString().contains(assigned));
+        input.put("membershipId",UUID.randomUUID().toString());
+        call(s.mvc,writer,post(SHARED,s.house).header("Idempotency-Key",UUID.randomUUID()).content(input.toString()),404);
+        input.remove("membershipId");
+        call(s.mvc,writer,post(SHARED,s.house).header("Idempotency-Key",UUID.randomUUID()).content(input.toString()),400);
+        input.put("recipient","ALL");
+        call(s.mvc,writer,post(SHARED,s.house).header("Idempotency-Key",key).content(input.toString()),409);
+        String common = id(call(s.mvc,writer,post(SHARED,s.house).header("Idempotency-Key",UUID.randomUUID()).content(input.toString()),201));
+        String before = call(s.mvc,writer,get(POSITIONS,s.house),200).getContentAsString();
+        call(s.mvc,writer,put(OWN_QUANTITY,s.house,assigned).content("{\"quantity\":0}"),404);
+        call(s.mvc,writer,delete(POSITIONS+"/{positionId}",s.house,position),404);
+        assertEquals(before,call(s.mvc,writer,get(POSITIONS,s.house),200).getContentAsString());
+        call(s.mvc,writer,put(OWN_QUANTITY,s.house,own).content("{\"quantity\":0}"),204);
+        call(s.mvc,s.lisa,put(OWN_QUANTITY,s.house,common).content("{\"quantity\":2}"),204);
+        call(s.mvc,writer,put(OWN_QUANTITY,s.house,common).content("{\"quantity\":0}"),204);
+        call(s.mvc,s.lisa,put(OWN_QUANTITY,s.house,assigned).content("{\"quantity\":2}"),204);
+        call(s.mvc,s.alex,put(OWN_QUANTITY,s.house,assigned).content("{\"quantity\":3}"),204);
+        String trip = trip(s,s.lisa);
+        call(s.mvc,s.lisa,mark(s,trip,assigned,"1"),200);
+        OpenApiResponse.assertMatches(POSITIONS+"/{positionId}","delete",call(s.mvc,s.alex,delete(POSITIONS+"/{positionId}",s.house,position),204));
+        var last = JsonInput.JSON.readTree(call(s.mvc,s.lisa,get(POSITIONS,s.house),200).getContentAsByteArray());
+        assertEquals(1,last.at("/0/quantity").asInt());
+        assertEquals(assigned,last.at("/0/shares/0/id").asString());
+        call(s.mvc,s.lisa,post(FINISH,s.house,trip).content(confirm(1,assigned,"1")),200);
+        assertEquals("[]",call(s.mvc,s.lisa,get(POSITIONS,s.house),200).getContentAsString());
     }
 
     @Test void explicitGroupCreationReplaysOriginalIntentAfterRenameAndQuantityChange() throws Exception {

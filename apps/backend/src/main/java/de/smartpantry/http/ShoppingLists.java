@@ -4,6 +4,7 @@ import de.smartpantry.shopping.JdbcShoppingLists;
 import de.smartpantry.shopping.JdbcShoppingLists.Choice;
 import de.smartpantry.shopping.JdbcShoppingLists.Recipient;
 import de.smartpantry.shopping.PrivateListItem;
+import de.smartpantry.shopping.ShoppingSync;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Instant;
@@ -22,13 +23,15 @@ final class ShoppingLists {
     private static final String HOUSEHOLD = "/households/{householdId}/shopping-list/items";
     private static final String POSITIONS = "/households/{householdId}/shopping-list/positions";
     private static final Set<String> PRIVATE_FIELDS = Set.of("name", "quantity", "unit", "privateNote");
-    private static final Set<String> SHARED_FIELDS = Set.of("name", "quantity", "unit", "recipient", "placement", "positionId");
+    private static final Set<String> SHARED_FIELDS = Set.of("name", "quantity", "unit", "recipient", "membershipId", "placement", "positionId");
     private final Sessions sessions;
     private final JdbcShoppingLists store;
+    private final ShoppingSync sync;
 
-    ShoppingLists(Sessions sessions, JdbcShoppingLists store) {
+    ShoppingLists(Sessions sessions, JdbcShoppingLists store, ShoppingSync sync) {
         this.sessions = sessions;
         this.store = store;
+        this.sync = sync;
     }
 
     private ResponseEntity<?> authenticated(HttpServletRequest request, HttpServletResponse response,
@@ -75,9 +78,13 @@ final class ShoppingLists {
             var body = JsonInput.read(request);
             var recipient = body.path("recipient");
             if (!SHARED_FIELDS.containsAll(body.propertyNames()) || !recipient.isString()
-                    || !Set.of("SELF", "ALL").contains(recipient.asString())) return JsonInput.error(400);
+                    || !Set.of("SELF", "MEMBER", "ALL").contains(recipient.asString())) return JsonInput.error(400);
+            boolean assigned = "MEMBER".equals(recipient.asString());
+            if (assigned != body.has("membershipId") || assigned && !body.path("membershipId").isString())
+                return JsonInput.error(400);
+            UUID membership = assigned ? JsonInput.pathId(body.get("membershipId").asString()) : null;
             return created(store.addHousehold(actor, JsonInput.pathId(householdId), key, Recipient.valueOf(recipient.asString()),
-                    readItem(body), now, choice(body)));
+                    membership, readItem(body), now, choice(body)));
         });
     }
 
@@ -110,7 +117,11 @@ final class ShoppingLists {
 
     @GetMapping(POSITIONS)
     ResponseEntity<?> positions(@PathVariable String householdId, HttpServletRequest request, HttpServletResponse response) {
-        return authenticated(request, response, (actor, now) -> ResponseEntity.ok(store.positions(actor, JsonInput.pathId(householdId))));
+        return authenticated(request, response, (actor, now) -> {
+            UUID home=JsonInput.pathId(householdId);
+            return ResponseEntity.ok("1".equals(request.getHeader("X-Shopping-Edit-Context"))
+                    ? sync.editablePositions(actor,home,now) : store.positions(actor,home));
+        });
     }
 
     @PatchMapping(POSITIONS + "/{positionId}")
@@ -122,7 +133,16 @@ final class ShoppingLists {
             String name;
             try { name = PrivateListItem.validName(body.get("name").asString()); }
             catch (IllegalArgumentException invalid) { return JsonInput.error(400); }
-            store.rename(actor, JsonInput.pathId(householdId), JsonInput.pathId(positionId), name);
+            sync.online(actor, JsonInput.pathId(householdId), ShoppingSync.Field.NAME, JsonInput.pathId(positionId), name, now);
+            return ResponseEntity.noContent().build();
+        });
+    }
+
+    @DeleteMapping(POSITIONS + "/{positionId}")
+    ResponseEntity<?> removePosition(@PathVariable String householdId, @PathVariable String positionId,
+            HttpServletRequest request, HttpServletResponse response) {
+        return authenticated(request, response, (actor, now) -> {
+            store.removePosition(actor, JsonInput.pathId(householdId), JsonInput.pathId(positionId));
             return ResponseEntity.noContent().build();
         });
     }
@@ -135,9 +155,53 @@ final class ShoppingLists {
             if (body.size() != 1 || !body.path("quantity").isNumber()) return JsonInput.error(400);
             var amount = body.get("quantity").decimalValue();
             if (amount.signum() != 0 && !PrivateListItem.validQuantity(amount)) return JsonInput.error(400);
-            store.openQuantity(actor, JsonInput.pathId(householdId), JsonInput.pathId(itemId), amount);
+            sync.online(actor, JsonInput.pathId(householdId), ShoppingSync.Field.OPEN_QUANTITY, JsonInput.pathId(itemId), amount.stripTrailingZeros().toPlainString(), now);
             return ResponseEntity.noContent().build();
         });
+    }
+
+    private static final String SYNC = "/households/{householdId}/shopping-list/sync";
+
+    @GetMapping(SYNC)
+    ResponseEntity<?> snapshot(@PathVariable String householdId, HttpServletRequest request, HttpServletResponse response) {
+        return authenticated(request,response,(actor,now) -> ResponseEntity.ok(sync.snapshot(actor,JsonInput.pathId(householdId),now)));
+    }
+
+    @PostMapping(SYNC)
+    ResponseEntity<?> synchronize(@PathVariable String householdId, HttpServletRequest request, HttpServletResponse response) {
+        return authenticated(request,response,(actor,now) -> {
+            var input = JsonInput.read(request);
+            if (!Set.copyOf(input.propertyNames()).equals(Set.of("eventId","membershipId","field","targetId","value",
+                    "baseVersion","anchorTime","changedAt"))) return JsonInput.error(400);
+            var version = input.path("baseVersion");
+            if (!version.isIntegralNumber() || !version.canConvertToLong() || version.longValue()<0 ||
+                    version.longValue()>9007199254740991L) return JsonInput.error(400);
+            try {
+                var field=ShoppingSync.Field.valueOf(input.path("field").asString(""));
+                var raw=input.path("value");
+                String value;
+                if (field==ShoppingSync.Field.NAME && raw.isString()) value=PrivateListItem.validName(raw.asString());
+                else if (field==ShoppingSync.Field.OPEN_QUANTITY && raw.isNumber() &&
+                        (raw.decimalValue().signum()==0 || PrivateListItem.validQuantity(raw.decimalValue())))
+                    value=raw.decimalValue().stripTrailingZeros().toPlainString();
+                else return JsonInput.error(400);
+                var change=new ShoppingSync.Change(JsonInput.pathId(input.path("eventId").asString("")),
+                        JsonInput.pathId(input.path("membershipId").asString("")),field,JsonInput.pathId(input.path("targetId").asString("")),
+                        value,version.longValue(),instant(input.path("anchorTime")),instant(input.path("changedAt")));
+                return ResponseEntity.ok(sync.sync(actor,JsonInput.pathId(householdId),change,now));
+            } catch (IllegalArgumentException ex) { return JsonInput.error(400); }
+        });
+    }
+
+    private static Instant instant(JsonNode node) {
+        if (node.isNull()) return null;
+        if (!node.isString()) throw new JsonInput.Invalid(400);
+        try {
+            Instant value=Instant.parse(node.asString());
+            // Für Geräte mit nicht darstellbarer Jahreszahl fehlt ein zuverlässiger Zeitbezug.
+            value.toEpochMilli();
+            return value;
+        } catch (java.time.DateTimeException | ArithmeticException invalid) { return null; }
     }
 
     private static ResponseEntity<?> created(JdbcShoppingLists.Created<?> result) {

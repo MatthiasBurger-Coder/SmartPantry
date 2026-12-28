@@ -1,13 +1,20 @@
 import React, { useState } from 'react';
+import { purchaseDecision } from '@smartpantry/api';
+import { PurchaseReview } from './PurchaseReview.jsx';
 
-export function HouseholdDissolution({ model, onDissolve, onSharedList }) {
+export function HouseholdDissolution({ model, onDissolve }) {
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [departed, setDeparted] = useState(null);
+  const [values, setValues] = useState({});
+  const [notice, setNotice] = useState('');
+  const marked = (preview?.trips ?? []).filter(trip => trip.items.length);
+  const decisions = marked.map(trip => purchaseDecision(trip,values));
   async function review() {
     setBusy(true);
     setError('');
-    try { setPreview(await model.dissolutionPreview()); }
+    try { setValues({}); setNotice(''); setDeparted(null); setPreview(await model.dissolutionPreview()); }
     catch (reason) { setError(reason.message || 'Die Folgen konnten nicht geladen werden.'); }
     finally { setBusy(false); }
   }
@@ -15,30 +22,55 @@ export function HouseholdDissolution({ model, onDissolve, onSharedList }) {
     setBusy(true);
     setError('');
     try {
-      await model.dissolveHousehold(preview);
+      if (decisions.length) await model.dissolveHousehold(preview,decisions);
+      else await model.dissolveHousehold(preview);
       onDissolve();
     } catch (reason) {
       setPreview(null);
       setError(reason.message || 'Auflösung nicht bestätigt. Bitte prüfe die Folgen erneut.');
     } finally { setBusy(false); }
   }
+  async function departedReviews() {
+    setBusy(true); setError(''); setNotice('');
+    try { setValues({}); setDeparted(await model.getPurchaseReviews()); }
+    catch (reason) { setError(reason.message || 'Die Einkäufe konnten nicht geladen werden.'); }
+    finally { setBusy(false); }
+  }
+  async function resolve(trip) {
+    setBusy(true); setError('');
+    try {
+      await model.resolvePurchase(purchaseDecision(trip,values));
+      setDeparted(rows => rows.filter(row => row.id !== trip.id)); setNotice('Einkauf geprüft.');
+    } catch (reason) { setError(reason.message || 'Bitte lade die Einkäufe erneut.'); }
+    finally { setBusy(false); }
+  }
+  const form = trip => <PurchaseReview key={trip.id} trip={trip} values={values} setValues={setValues} disabled={busy} />;
   return <section aria-label="Haushalt auflösen">
     {error && <p role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
     {preview ? <>
       <h3>„{preview.name}“ auflösen?</h3>
       <p>Betroffene Mitglieder: {preview.memberCount}. Eigene offene Anteile werden auf die
         jeweiligen privaten Listen übernommen ({preview.personalItemCount}).</p>
       <p>Die gemeinsame Liste mit den Einträgen für alle ({preview.commonItemCount}), das gemeinsame
         Archiv und die Einladungen werden gelöscht. Die Konten und privaten Listen bleiben bestehen.</p>
-      {preview.reservationCount > 0 && <p role="status">Abgehakte Anteile in offenen Einkäufen: {preview.reservationCount}.
-        Die einkaufenden Personen können ihre eigenen Haken
-        korrigieren oder den Einkauf abschließen.</p>}
+      {preview.reservationCount > 0 && <p>Gekaufte Mengen sind erledigt. Freigegebene persönliche Mengen gehen an die privaten Listen.
+        Die Entscheidungen werden mit „Auflösung bestätigen“ wirksam.</p>}
+      {(preview.trips ?? []).map(form)}
       <div className="profile-actions">
-        {preview.reservationCount === 0 ?
-          <button type="button" className="sp-button" disabled={busy} onClick={dissolve}>Auflösung bestätigen</button> :
-          <button type="button" className="sp-button" onClick={onSharedList}>Einkäufe ansehen</button>}
+        <button type="button" className="sp-button" disabled={busy || decisions.includes(null) || (preview.reservationCount > 0 && !marked.length)} onClick={dissolve}>Auflösung bestätigen</button>
         <button type="button" disabled={busy} onClick={() => {setError(''); setPreview(null);}}>Abbrechen</button>
       </div>
-    </> : <button type="button" disabled={busy} onClick={review}>Haushalt auflösen</button>}
+    </> : <>
+      <button type="button" disabled={busy} onClick={departedReviews}>Einkäufe ausgeschiedener Mitglieder prüfen</button>
+      {departed && <section aria-label="Einkäufe ausgeschiedener Mitglieder">
+        {!departed.length ? <p>Keine ausstehenden Einkäufe.</p> : <p>Gib die tatsächlich gekaufte Menge an. Die übrigen Mengen bleiben offen.</p>}
+        {departed.map(trip => <div key={trip.id}>{form(trip)}
+          <button type="button" disabled={busy || !purchaseDecision(trip,values)} onClick={() => resolve(trip)}>Einkauf bestätigen</button>
+        </div>)}
+        <button type="button" disabled={busy} onClick={() => setDeparted(null)}>Schließen</button>
+      </section>}
+      <button type="button" disabled={busy} onClick={review}>Haushalt auflösen</button>
+    </>}
   </section>;
 }

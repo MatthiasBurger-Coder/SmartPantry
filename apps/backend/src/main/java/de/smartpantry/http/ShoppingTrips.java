@@ -65,8 +65,14 @@ final class ShoppingTrips {
             HttpServletRequest request, HttpServletResponse response) {
         return call(householdId, request, response, (actor, home) -> {
             var body = JsonInput.read(request);
-            if (!Set.of("quantity", "version").containsAll(body.propertyNames())) throw new JsonInput.Invalid(400);
+            if (!Set.of("quantity", "version","eventId","membershipId").containsAll(body.propertyNames())) throw new JsonInput.Invalid(400);
             Long version = body.has("version") ? version(body.path("version")) : null;
+            if (body.has("eventId") || body.has("membershipId")) {
+                if (version==null) throw new JsonInput.Invalid(400);
+                return ResponseEntity.ok(trips.syncQuantity(actor,home,JsonInput.pathId(tripId),JsonInput.pathId(itemId),
+                        quantity(body.path("quantity"),true),version,JsonInput.pathId(body.path("eventId").asString("")),
+                        JsonInput.pathId(body.path("membershipId").asString(""))));
+            }
             return ResponseEntity.ok(trips.set(actor, home, JsonInput.pathId(tripId), JsonInput.pathId(itemId),
                     quantity(body.path("quantity"), true), version));
         });
@@ -89,14 +95,14 @@ final class ShoppingTrips {
         });
     }
 
-    private static BigDecimal quantity(JsonNode value, boolean allowZero) {
+    static BigDecimal quantity(JsonNode value, boolean allowZero) {
         if (!value.isNumber()) throw new JsonInput.Invalid(400);
         var amount = value.decimalValue();
         if (!PrivateListItem.validQuantity(amount) && !(allowZero && amount.signum() == 0)) throw new JsonInput.Invalid(400);
         return amount;
     }
 
-    private static long version(JsonNode value) {
+    static long version(JsonNode value) {
         if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() < 0
                 || value.longValue() > 9007199254740991L) throw new JsonInput.Invalid(400);
         return value.longValue();

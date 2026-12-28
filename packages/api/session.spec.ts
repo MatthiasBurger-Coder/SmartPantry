@@ -12,7 +12,7 @@ async function open(android = false) {
   const request = vi.fn().mockResolvedValueOnce(ok(alex)).mockResolvedValueOnce(ok(profile));
   const storage = { get: async (key: string) => key === 'sp-token' ? 'test' : null,
     set: vi.fn(), remove: vi.fn() };
-  const model = createAccount({ request, storage, android, uuid: crypto.randomUUID });
+  const model = createAccount({ request, storage, android, uuid: () => crypto.randomUUID() });
   await model.act('start');
   await model.act('profile');
   model.editProfile('firstName', 'Entwurf');

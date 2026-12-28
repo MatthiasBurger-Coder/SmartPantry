@@ -59,20 +59,36 @@ test('F22 · ein Konflikt lädt den fremden Haken und verhindert eine erneute Do
   expect(model.setTripQuantity).toHaveBeenCalledTimes(1);
 });
 
-test('F24 · Auflösung erst für geprüfte Folgen ohne Haken, Abbruch erhält den Haushalt', async () => {
+test('F24 · Entscheidung für einen fremden Einkauf bleibt bis zur Auflösung ein Entwurf', async () => {
   const preview = {id:'h',name:'Zuhause',memberCount:2,personalItemCount:3,commonItemCount:1,
-    reservationCount:0,version:'v2'};
-  const model = {dissolutionPreview:vi.fn().mockResolvedValueOnce({...preview,reservationCount:1,version:'v1'})
-    .mockResolvedValue(preview),dissolveHousehold:vi.fn().mockResolvedValue(undefined)};
+    reservationCount:1,version:'v2',trips:[{id:'trip',version:2,shopperName:'Lisa',
+      items:[{itemId:'glass',name:'Glas',unit:'Stück',quantity:1,ownerName:'Alex'}]}]};
+  const model = {dissolutionPreview:vi.fn().mockResolvedValue(preview),dissolveHousehold:vi.fn().mockResolvedValue(undefined)};
   const done = vi.fn();
   render(<HouseholdDissolution model={model} onDissolve={done} onSharedList={vi.fn()} />);
   fireEvent.click(button('Haushalt auflösen'));
-  await screen.findByText(/Abgehakte Anteile in offenen Einkäufen: 1/);
-  expect(screen.queryByRole('button',{name:'Auflösung bestätigen'})).toBeNull();
+  await screen.findByText('Einkauf von Lisa');
+  expect(button('Auflösung bestätigen').disabled).toBe(true);
+  fireEvent.click(button('Alles gekauft'));
   fireEvent.click(button('Abbrechen'));
   expect(model.dissolveHousehold).not.toHaveBeenCalled();
   fireEvent.click(button('Haushalt auflösen'));
-  fireEvent.click(await screen.findByRole('button',{name:'Auflösung bestätigen'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Alle Haken freigeben'}));
+  fireEvent.click(button('Auflösung bestätigen'));
   await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
-  expect(model.dissolveHousehold).toHaveBeenCalledWith(preview);
+  expect(model.dissolveHousehold).toHaveBeenCalledWith(preview,[{tripId:'trip',version:2,items:[{itemId:'glass',quantity:0}]}]);
+});
+
+test('F09 · Gekaufte Teilmenge eines ausgeschiedenen Mitglieds gezielt bestätigen', async () => {
+  const trip={id:'trip',version:4,shopperName:'Lisa',items:[{itemId:'id',name:'Glas',ownerName:'Alex',quantity:2,unit:'Stück'}]};
+  const model={getPurchaseReviews:vi.fn().mockResolvedValue([trip]),resolvePurchase:vi.fn().mockResolvedValue(undefined)};
+  render(<HouseholdDissolution model={model} />);
+  fireEvent.click(button('Einkäufe ausgeschiedener Mitglieder prüfen'));
+  const input=await screen.findByLabelText(/Gekaufte Menge · Glas/);
+  fireEvent.change(input,{target:{value:'3'}});
+  expect(button('Einkauf bestätigen').disabled).toBe(true);
+  fireEvent.change(input,{target:{value:'0,5'}});
+  fireEvent.click(button('Einkauf bestätigen'));
+  await screen.findByText('Einkauf geprüft.');
+  expect(model.resolvePurchase).toHaveBeenCalledWith({tripId:'trip',version:4,items:[{itemId:'id',quantity:0.5}]});
 });

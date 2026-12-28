@@ -1,6 +1,7 @@
 import { type ComponentRef, type Ref, useEffect, useRef, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, Text, useColorScheme } from 'react-native';
 import type { AccountNotification, createAccount } from '@smartpantry/api';
+import { purchaseNotice } from '@smartpantry/api';
 import tokens from '@smartpantry/design-system/native';
 
 type Props = {
@@ -53,6 +54,17 @@ export function Notifications({ model, close, openSharedList, headingRef }: Prop
 }
 
 function Notice({ row, color, action }: { row: AccountNotification; color: string; action: React.ReactNode }) {
+  const purchase = purchaseNotice(row.kind);
+  if (purchase) return <>
+    <Text accessibilityRole="header" style={{color,fontSize:18}}>Entscheidung zu deinem Einkauf</Text>
+    <Text style={{color}}>{purchase}</Text>
+    <Text style={{color}}>{new Date(row.createdAt).toLocaleString('de-DE')}</Text>
+  </>;
+  if (row.kind === 'SHOPPING_CONFLICT') return <>
+    <Text accessibilityRole="header" style={{color,fontSize:18}}>🔵 Änderung überschrieben</Text>
+    {row.discardedValue && <Text style={{color}}>Dein verworfener Wert: {row.discardedValue}</Text>}
+    <Text style={{color}}>{new Date(row.createdAt).toLocaleString('de-DE')}</Text>
+  </>;
   return <>
     <Text accessibilityRole="header" style={{color,fontSize:18}}>Offene Mengen prüfen</Text>
     <Text style={{color}}>Ein Mitglied hat den Haushalt verlassen. Die gemeinsamen Mengen bleiben erhalten.</Text>

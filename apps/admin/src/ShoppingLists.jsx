@@ -9,6 +9,8 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
   const [target, setTarget] = useState(null);
   const [match, setMatch] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [recipients, setRecipients] = useState(null);
+  const [assigned, setAssigned] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -37,6 +39,7 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
   function choose(sharedView) {
     setShowShared(sharedView);
     setAdding(false);
+    setAssigned(false);
     setTarget(null);
     setMatch(null);
     setError('');
@@ -107,7 +110,19 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
       setError('Bitte prüfe Artikelname (bis 120 Zeichen) und Einheit (bis 32 Zeichen).');
       return;
     }
-    await commit({name,unit,quantity:Number(fields.get('quantity')),recipient:fields.get('recipient')});
+    const recipient = fields.get('recipient');
+    const assignment = recipient === 'MEMBER' ? {membershipId:fields.get('membershipId')} : {};
+    if (recipient === 'MEMBER' && !assignment.membershipId) return;
+    await commit({name,unit,quantity:Number(fields.get('quantity')),recipient,...assignment});
+  }
+  async function selectRecipient(value) {
+    setAssigned(value === 'MEMBER');
+    if (value !== 'MEMBER') return;
+    setRecipients(null);
+    try {
+      const details = await model.getHouseholdMembers();
+      if (details.id === household.id) setRecipients(details.members.filter(member => member.id !== details.membershipId));
+    } catch {setError('Die Haushaltsmitglieder konnten nicht geladen werden.');}
   }
   const visible = showShared ? shared : items;
   return <>
@@ -120,7 +135,7 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
     <h2>{showShared ? household?.name ?? 'Gemeinschaftsliste' : 'Persönliche Artikel'}</h2>
     {!visible ? <p role="status">Liste wird geladen …</p> : visible.length === 0 ?
       <p>{showShared ? 'Die Gemeinschaftsliste ist leer.' : 'Deine persönliche Einkaufsliste ist leer.'}</p> :
-      showShared ? <ShoppingPositions positions={shared} model={model} homeId={household.id}
+      showShared ? <ShoppingPositions positions={shared} model={model} homeId={household.id} admin={household.role === 'ADMIN'}
         onWithdraw={item => prepareMove(item,true)} reload={reload} /> : <ul>{visible.map(item => <li key={item.id}>
         <strong>{item.name}</strong> · {item.quantity.toLocaleString('de-DE')} {item.unit}
         <p>{item.householdName ?? 'Privat'}</p>
@@ -145,14 +160,19 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
           step=".001" defaultValue="1" required /></label>
         <label>Einheit<input className="sp-input" name="unit" required /></label>
         <div><label htmlFor="shared-recipient">Bedarf</label>
-          <select id="shared-recipient" name="recipient" className="sp-input" defaultValue="SELF">
-            <option value="SELF">Für mich</option><option value="ALL">Für alle</option>
+          <select id="shared-recipient" name="recipient" className="sp-input" defaultValue="SELF"
+            onChange={event => selectRecipient(event.target.value)}>
+            <option value="SELF">Für mich</option><option value="ALL">Für alle</option><option value="MEMBER">Für ein Mitglied</option>
           </select></div>
-        <div className="profile-actions"><button className="sp-button" type="submit">Hinzufügen</button>
+        {assigned && <label>Für welches Mitglied?<select className="sp-input" name="membershipId" defaultValue="" required>
+          <option value="">{recipients?.length === 0 ? 'Keine weiteren Mitglieder' : 'Mitglied auswählen'}</option>
+          {recipients?.map(member => <option key={member.id} value={member.id}>{member.displayName}</option>)}
+        </select></label>}
+        <div className="profile-actions"><button className="sp-button" type="submit" disabled={assigned && !recipients?.length}>Hinzufügen</button>
           <button type="button" onClick={cancelMove}>Abbrechen</button></div>
       </fieldset>
     </form> : <button type="button" ref={addTrigger} className="sp-button" disabled={busy || (showShared && !household)}
-      onClick={showShared ? event => {moveTrigger.current = event.currentTarget; setAdding(true); setError(''); setNotice('');} : onCreate}>
+      onClick={showShared ? event => {moveTrigger.current = event.currentTarget; setAssigned(false); setAdding(true); setError(''); setNotice('');} : onCreate}>
       {showShared ? 'Gemeinsamen Artikel hinzufügen' : 'Privaten Artikel hinzufügen'}</button>)}
     {showShared && household && shared && <ShoppingTrips model={model} householdId={household.id}
       items={shared.flatMap(position => position.shares)} refreshLists={reload} />}

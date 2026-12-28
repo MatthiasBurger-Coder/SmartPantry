@@ -3,6 +3,8 @@ import { Share, Text, View } from 'react-native';
 import { invitationAppUrl, invitationTokenFromPath, type createAccount, type Dissolution, type HouseholdDetails,
   type Invitation, type InvitationResult } from '@smartpantry/api';
 import { Action, Entry, useCommunityColors } from './CommunityControls';
+import { purchaseDecision, type PurchaseDecision, type ShoppingTrip } from '@smartpantry/api';
+import { PurchaseReview } from './PurchaseReview';
 
 type Model = ReturnType<typeof createAccount>;
 type Props = { model: Model; refresh: () => void };
@@ -21,6 +23,11 @@ export function HouseholdManagement({ model, refresh }: Props) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<Confirmation>();
   const [dissolution, setDissolution] = useState<Dissolution>();
+  const [departed,setDeparted] = useState<ShoppingTrip[]>();
+  const [amounts,setAmounts] = useState<Record<string,string>>({});
+  const marked = (dissolution?.trips ?? []).filter(trip => trip.items.length);
+  const decisions = marked.map(trip => purchaseDecision(trip,amounts));
+  const form = (trip: ShoppingTrip) => <PurchaseReview key={trip.id} trip={trip} values={amounts} setValues={setAmounts} disabled={busy} />;
   const active = useRef(false);
   const locked = useRef(false);
   const intent = useRef<(() => Promise<InvitationResult>) | null>(null);
@@ -96,10 +103,10 @@ export function HouseholdManagement({ model, refresh }: Props) {
       {details.members.map(member => <View key={member.id}>
         {caption(member.displayName + ' · ' + (member.role === 'ADMIN' ? 'Admin' : 'Mitglied'))}
         {details.role === 'ADMIN' && member.role !== 'ADMIN' && action(member.displayName + ' entfernen', () =>
-          setConfirm({ label: member.displayName + ' aus dem Haushalt entfernen? Eigene offene Anteile werden privat übernommen.', submit: () => model.removeHouseholdMember(member.id) }))}
+          setConfirm({ label: member.displayName + ' aus dem Haushalt entfernen? Eigene offene Anteile werden einmal privat übernommen. Abgehakte Mengen bleiben im Korb zur Prüfung.', submit: () => {setDeparted(undefined); return model.removeHouseholdMember(member.id);} }))}
       </View>)}
       {details.role === 'MEMBER' && action('Haushalt verlassen', () => setConfirm({
-        label: 'Haushalt verlassen? Die gemeinsamen Mengen bleiben im Haushalt.',
+        label: 'Haushalt verlassen? Eigene offene Anteile werden einmal privat kopiert und bleiben beim Admin. Abgehakte Mengen bleiben im jeweiligen Korb.',
         submit: async () => { await model.leaveHousehold(details.membershipId); refresh(); }
       }))}
       {details.role === 'ADMIN' && <>
@@ -125,19 +132,33 @@ export function HouseholdManagement({ model, refresh }: Props) {
           {caption('„' + dissolution.name + '“ auflösen? Betroffene Mitglieder: ' + dissolution.memberCount +
             '. Eigene offene Anteile werden privat übernommen: ' + dissolution.personalItemCount +
             '. Einträge für alle entfallen: ' + dissolution.commonItemCount + '. Archiv und Einladungen werden gelöscht.')}
-          {dissolution.reservationCount > 0
-            ? caption('Noch abgehakte Mengen: ' + dissolution.reservationCount + '. Die einkaufenden Personen können ihren eigenen Einkauf abschließen oder verwerfen.')
-            : action('Auflösung bestätigen', () => void run(async () => {
+          {dissolution.reservationCount > 0 && caption('Gekaufte Mengen sind erledigt. Freigegebene persönliche Mengen gehen an die privaten Listen. Erst mit der Auflösung werden die Entscheidungen gespeichert.')}
+          {(dissolution.trips ?? []).map(form)}
+          {action('Auflösung bestätigen', () => void run(async () => {
               const reviewed = dissolution;
               setDissolution(undefined);
-              await model.dissolveHousehold(reviewed);
+              if (decisions.length) await model.dissolveHousehold(reviewed,decisions.filter((d): d is PurchaseDecision => d !== null));
+              else await model.dissolveHousehold(reviewed);
               refresh();
-            }, false))}
+            }, false), decisions.includes(null) || (dissolution.reservationCount > 0 && !marked.length))}
           {action('Auflösung abbrechen', () => setDissolution(undefined))}
-        </View> : action('Haushalt auflösen', () => void run(async () => {
+        </View> : <>
+          {action('Einkäufe ausgeschiedener Mitglieder prüfen', () => void run(async () => {
+            setAmounts({}); setDeparted(await model.getPurchaseReviews());
+          },false))}
+          {departed && <View>{caption(departed.length ? 'Gib die tatsächlich gekaufte Menge an. Die übrigen Mengen bleiben offen.' : 'Keine ausstehenden Einkäufe.')}
+            {departed.map(trip => <View key={trip.id}>{form(trip)}
+              {action('Einkauf bestätigen', () => void run(async () => {
+                const decision = purchaseDecision(trip,amounts);
+                if (!decision) return;
+                await model.resolvePurchase(decision);
+                setDeparted(rows => rows?.filter(row => row.id !== trip.id)); setMessage('Einkauf geprüft.');
+              },false), !purchaseDecision(trip,amounts))}
+            </View>)}{action('Prüfung schließen', () => setDeparted(undefined))}</View>}
+          {action('Haushalt auflösen', () => void run(async () => {
           const value = await model.dissolutionPreview();
-          if (active.current) setDissolution(value);
-        }, false))}
+          if (active.current) {setAmounts({}); setDeparted(undefined); setDissolution(value);}
+        }, false))}</>}
       </>}
       {confirm && <View>{caption(confirm.label)}
         {action('Bestätigen', () => void run(confirm.submit))}

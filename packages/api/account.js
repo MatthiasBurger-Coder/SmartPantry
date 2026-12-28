@@ -6,6 +6,7 @@ const blank = { password: '', code: '', displayName: '', consent: false, terms: 
   profile: null, profileError: null, reloadProfile: false, localSessionUnconfirmed: false };
 const pending = 'sp-logout';
 const credential = 'sp-token';
+const shoppingScope = 'sp-shopping-scope';
 // Frühere Versionen legten nur das Token im nativen SecureStore ab.
 function nativeCredential(raw) {
   if (!raw?.startsWith('{')) return { token: raw };
@@ -68,10 +69,15 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
     const timeout = setTimeout(() => controller.abort(), 12000);
     try {
       if (body) headers['Content-Type'] = 'application/json';
-      const response = await request('/api/v1/' + path, {
-        method, headers, signal: controller.signal, credentials: android ? 'omit' : 'same-origin',
-        redirect: 'error', body: body && JSON.stringify(body)
-      });
+      let response;
+      try {
+        response = await request('/api/v1/' + path, {
+          method, headers, signal: controller.signal, credentials: android ? 'omit' : 'same-origin',
+          redirect: 'error', body: body && JSON.stringify(body)
+        });
+      } catch {
+        throw Object.assign(new Error('Verbindung nicht bestätigt.'), { code: 'CONNECTION_UNCONFIRMED' });
+      }
       const wait = Number(response.headers.get('Retry-After')) || 60;
       const read = [200, 201, 409].includes(response.status) || (path === 'me/profile' && response.status === 400);
       const data = read ? await response.json() : {};
@@ -97,12 +103,36 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
   const invitationsPath = householdPath + '/invitations';
   const sharedItemsPath = id => 'households/' + encodeURIComponent(id) + '/shopping-list/items';
   const positionsPath = id => 'households/' + encodeURIComponent(id) + '/shopping-list/positions';
+  const syncPath = id => 'households/' + encodeURIComponent(id) + '/shopping-list/sync';
+  const pendingEdits = new WeakMap();
+  async function loadEditablePositions(home) {
+    const positions = await resource(positionsPath(home), 'GET', revision, undefined, { 'X-Shopping-Edit-Context': '1' });
+    const received = Date.now();
+    for (const row of positions) if (row.editContext) row.editContext.receivedAt = received;
+    return positions;
+  }
+  async function editShoppingField(home, context, field, targetId, value) {
+    const key = field + ':' + targetId;
+    const fields = pendingEdits.get(context) ?? new Map();
+    let change = fields.get(key);
+    if (!change || change.value !== value) {
+      const elapsed = Date.now() - context.receivedAt;
+      const changedAt = Number.isFinite(elapsed) ? new Date(Date.parse(context.serverTime) + elapsed).toISOString() : null;
+      change = { eventId: uuid(), membershipId: context.membershipId, field, targetId, value,
+        baseVersion: context.versions[key] ?? 0, anchorTime: context.serverTime, changedAt };
+      fields.set(key,change);
+      pendingEdits.set(context,fields);
+    }
+    const result = await resource(syncPath(home), 'POST', revision, change);
+    fields.delete(key);
+    if (result.status === 'CONFLICT')
+      throw new Error('🔵 Änderung überschrieben. Dein verworfener Wert: ' + value + '. Bitte die Liste neu laden.');
+  }
   const tripsPath = id => 'households/' + encodeURIComponent(id) + '/shopping-trips';
   const tripPath = (home, trip) => tripsPath(home) + '/' + encodeURIComponent(trip);
   const sharingPath = (home, item) => sharedItemsPath(home) + '/' + encodeURIComponent(item) + '/sharing';
-  function writeIntent(path, method, input) {
+  function writeIntent(path, method, input, key = uuid()) {
     const current = revision;
-    const key = uuid();
     const body = input === undefined ? undefined : { ...input };
     return () => resource(path, method, current, body, { 'Idempotency-Key': key });
   }
@@ -125,6 +155,7 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
     requireActive(current);
     if (result.status === 401) {
       expire();
+      if (android) await storage.remove(credential);
       throw new Error('Sitzung abgelaufen. Bitte erneut anmelden.');
     }
     if (result.status === 409) {
@@ -148,16 +179,22 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
       throw Object.assign(new Error(message), { status: 409, code });
     }
     if (method === 'GET' && [403, 404].includes(result.status) && (path === householdPath + '/details' ||
-      /^households\/[^/]+\/(?:shopping-list\/items|shopping-trips)$/.test(path))) onHouseholdExit?.();
+      /^households\/[^/]+\/(?:shopping-list\/(?:items|sync)|shopping-trips)$/.test(path))) {
+      if (android) await storage.remove(shoppingScope);
+      onHouseholdExit?.();
+    }
     if (result.status === 403) throw Object.assign(new Error('Dein Konto hat für diesen Vorgang keine Berechtigung.'), { status: 403 });
     if (result.status === 410) throw new Error('Die Einladung ist ungültig oder abgelaufen. Bitte fordere einen neuen Link an.');
     if (result.status === 404) throw Object.assign(new Error('Der Eintrag ist für dein Konto nicht verfügbar.'), { status: 404 });
-    if (result.status === 400) throw new Error('Bitte prüfe die Eingaben.');
+    if (result.status === 400) throw Object.assign(new Error('Bitte prüfe die Eingaben.'), {status: 400});
     if (![200, 201, 204].includes(result.status))
       throw new Error('Anfrage fehlgeschlagen. Bitte erneut laden.');
     if (!arm(result.until)) throw new Error('Sitzung abgelaufen.');
     if (result.status === 204 && (path === householdPath || path.startsWith(householdPath + '/membership/') ||
-      path === householdPath + '/dissolution')) onHouseholdExit?.();
+      path === householdPath + '/dissolution')) {
+      if (android) await storage.remove(shoppingScope);
+      onHouseholdExit?.();
+    }
     onBackendContact?.();
     return result.status === 204 ? null : result.data;
   }
@@ -176,7 +213,17 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
     if (current !== revision) return;
     const body = login ? { email: state.email, password: state.password } : undefined;
     set({ password: '', name: '' });
-    const { status, data, wait, until } = await session(login ? 'POST' : 'GET', body);
+    let response;
+    try { response = await session(login ? 'POST' : 'GET', body); }
+    catch (error) {
+      if (error?.code === 'CONNECTION_UNCONFIRMED' && !login && android && current === revision && !background && state.screen === 'checking') {
+        navigate('login', 'Sitzung nicht geprüft. Verbindung prüfen.');
+        set({ localSessionUnconfirmed: true });
+        return;
+      }
+      throw error;
+    }
+    const { status, data, wait, until } = response;
     if (current !== revision) return;
     if (status === 401) {
       if (android) await storage.remove(credential);
@@ -189,7 +236,13 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
       if (current !== revision) return;
       const token = login ? data.token : saved.token;
       if (!token) throw Error();
-      await storage.set(credential, JSON.stringify({ token, owner: data.id, until }));
+      if (saved.owner && saved.owner !== data.id) {
+        await storage.remove(shoppingScope);
+        onHouseholdExit?.();
+        if (current !== revision) return;
+      }
+      const context = login || saved.owner !== data.id ? uuid() : saved.context ?? uuid();
+      await storage.set(credential, JSON.stringify({ token, owner: data.id, context, until }));
       if (current !== revision) return;
     }
     const restore = data.id === owner ? suspended : undefined;
@@ -322,7 +375,6 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
       else if (state.screen === 'verify') set({ message: 'Ergebnis ungewiss. Versuche die Anmeldung oder wiederhole die Anfrage manuell.' });
       else if (state.screen === 'checking') {
         navigate('login', 'Sitzung nicht geprüft. Verbindung prüfen.');
-        if (android && action === 'start') set({ localSessionUnconfirmed: true });
       }
       else set({ message: 'Keine sichere Antwort. Prüfe die Verbindung und versuche es erneut.' });
     } finally { if (current === revision) set({ busy: false }); }
@@ -331,6 +383,46 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
     subscribe(callback) { listeners.add(callback); return () => listeners.delete(callback); },
     snapshot: () => state, act,
     activeAccountId() { requireActive(revision); return owner; },
+    activeShoppingAccountId() {
+      if (state.screen !== 'offlineShopping') requireActive(revision);
+      else if (!owner || background || !(deadline > Date.now())) {
+        if (deadline !== undefined && deadline <= Date.now()) expire();
+        throw new Error('Bitte die aktuelle Sitzung prüfen.');
+      }
+      return owner;
+    },
+    async bindShoppingScope(home, membership) {
+      const current = revision;
+      requireActive(current);
+      if (!android) return;
+      const saved = nativeCredential(await storage.get(credential));
+      requireActive(current);
+      if (!saved.token || saved.owner !== owner) throw new Error('Bitte die aktuelle Sitzung prüfen.');
+      await storage.set(shoppingScope, JSON.stringify({ owner, home, membership, context: saved.context, until: deadline }));
+      requireActive(current);
+    },
+    async localShoppingScope() {
+      const current = revision;
+      if (!android || background || state.screen !== 'login' || !state.localSessionUnconfirmed || state.email ||
+          await storage.get(pending)) return null;
+      const saved = nativeCredential(await storage.get(credential));
+      const scope = JSON.parse(await storage.get(shoppingScope) ?? 'null');
+      if (current !== revision || background || state.screen !== 'login' || state.email || !state.localSessionUnconfirmed ||
+          !saved.token || !saved.owner || saved.owner !== scope?.owner || !saved.context || saved.context !== scope.context ||
+          !Number.isFinite(scope.until) || !(scope.until > Date.now()) ||
+          !scope.home || !scope.membership) return null;
+      return { owner: saved.owner, home: scope.home, membership: scope.membership, until: scope.until };
+    },
+    async restoreShoppingSession(expected) {
+      const current = revision;
+      const scope = await this.localShoppingScope();
+      if (current !== revision || background || state.screen !== 'login' || state.email || !scope ||
+          scope.owner !== expected.owner || scope.home !== expected.home || scope.membership !== expected.membership ||
+          !arm(scope.until)) return false;
+      owner = scope.owner;
+      set({ ...blank, screen: 'offlineShopping', name: '', email: '', message: '' });
+      return true;
+    },
     async unverifiedCartOwner() {
       const current = revision;
       if (!android || background || !state.localSessionUnconfirmed || state.screen !== 'login' ||
@@ -348,7 +440,11 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
     removeHouseholdMember: id => resource(householdPath + '/members/' + encodeURIComponent(id), 'DELETE', revision),
     leaveHousehold: id => resource(householdPath + '/membership/' + encodeURIComponent(id), 'DELETE', revision),
     dissolutionPreview: () => resource(householdPath + '/dissolution', 'GET', revision),
-    dissolveHousehold: ({ id, version }) => resource(householdPath + '/dissolution', 'POST', revision, { id, version, confirm: true }),
+    dissolveHousehold: ({ id, version }, decisions = []) => resource(householdPath + '/dissolution', 'POST', revision,
+      { id, version, confirm: true, ...(decisions.length ? {decisions} : {}) }),
+    getPurchaseReviews: () => resource(householdPath + '/purchase-reviews', 'GET', revision),
+    resolvePurchase: ({tripId,version,items}) => resource(householdPath + '/purchase-reviews/' + encodeURIComponent(tripId),
+      'POST', revision, {version,items}),
     getInvitations: () => resource(invitationsPath, 'GET', revision),
     invitationCreation: email => writeIntent(invitationsPath, 'POST', { email }),
     updateInvitation: (id, email) => writeIntent(invitationsPath + '/' + encodeURIComponent(id), 'PATCH', { email }),
@@ -358,19 +454,22 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
     getPrivateItems: () => resource(itemsPath, 'GET', revision),
     privateItemCreation: input => writeIntent(itemsPath, 'POST', input),
     getSharedItems: home => resource(sharedItemsPath(home), 'GET', revision),
-    getShoppingPositions: home => resource(positionsPath(home), 'GET', revision),
-    renameShoppingPosition: (home, position, name) =>
+    getShoppingPositions: loadEditablePositions,
+    getShoppingSyncState: home => resource(syncPath(home), 'GET', revision),
+    syncShoppingField: (home, change) => resource(syncPath(home), 'POST', revision, change),
+    removeShoppingPosition: (home, position) => resource(positionsPath(home) + '/' + encodeURIComponent(position), 'DELETE', revision),
+    renameShoppingPosition: (home, position, name, context) => context ? editShoppingField(home, context, 'NAME', position, name) :
       resource(positionsPath(home) + '/' + encodeURIComponent(position), 'PATCH', revision, { name }),
-    setOwnOpenQuantity: (home, item, quantity) =>
+    setOwnOpenQuantity: (home, item, quantity, context) => context ? editShoppingField(home, context, 'OPEN_QUANTITY', item, quantity) :
       resource(sharedItemsPath(home) + '/' + encodeURIComponent(item) + '/open-quantity', 'PUT', revision, { quantity }),
     sharedItemCreation: (home, input) => writeIntent(sharedItemsPath(home), 'POST', input),
     shareItem: (home, item, choice) => resource(sharingPath(home, item), 'PUT', revision, choice),
     withdrawItem: (home, item) => resource(sharingPath(home, item), 'DELETE', revision),
     withdrawal: (home, item) => writeIntent(sharingPath(home, item), 'DELETE'),
     getShoppingTrips: home => resource(tripsPath(home), 'GET', revision),
-    shoppingTripCreation: home => writeIntent(tripsPath(home), 'POST'),
-    setTripQuantity: (home, trip, item, quantity, version) =>
-      resource(tripPath(home, trip) + '/items/' + encodeURIComponent(item), 'PUT', revision, { quantity, version }),
+    shoppingTripCreation: (home, key) => writeIntent(tripsPath(home), 'POST', undefined, key),
+    setTripQuantity: (home, trip, item, quantity, version, eventId, membershipId) =>
+      resource(tripPath(home, trip) + '/items/' + encodeURIComponent(item), 'PUT', revision, { quantity, version, eventId, membershipId }),
     completeTrip: (home, trip, version, items) => resource(tripPath(home, trip) + '/complete', 'POST', revision, { version, items }),
     discardTrip: (home, trip) => resource(tripPath(home, trip), 'DELETE', revision),
     dispose() {

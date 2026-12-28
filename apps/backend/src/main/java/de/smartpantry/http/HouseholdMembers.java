@@ -5,7 +5,6 @@ import de.smartpantry.shopping.JdbcShoppingLists;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -118,9 +117,7 @@ class HouseholdMembers {
     }
 
     private ResponseEntity<?> depart(UUID household, UUID member, UUID admin, boolean removed) {
-        if (lists.countReservedShares(household, member) > 0)
-            return ResponseEntity.status(409).body(Map.of("code","ACTIVE_PURCHASES"));
-        lists.transferDepartingShares(household, member, admin, removed);
+        lists.transferDepartingShares(household, member, admin);
         if (!removed) {
             db.update("""
                     INSERT INTO account_notification(id, recipient_id, household_id, kind)

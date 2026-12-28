@@ -6,15 +6,15 @@ standen zum Start alle 15 zugeordneten Items auf **In progress**. Der im
 [Epic #61](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/61)
 eingetragene Planzeitraum ist der 2. bis 15. April 2027.
 
-Beim Abgleich am 28. Dezember standen die neun Tickets #72, #76, #77,
-#78, #80, #81, #86, #87 und #88 auf **Done**. Die Umsetzung liegt
-auf dem lokalen Zweig `iteration-8`. Für #79, #82, #83 und #84 stehen
-Produktentscheidungen aus. #85 unterstützt den bereits eröffneten Einkauf
-in einer bestätigten Sitzung. Für Änderungen an der Liste ohne Netz und
-für die automatische Auflösung abweichender Mengenstände fehlt die
-vollständige Umsetzung. #89 dokumentiert den Onlinevergleich mit zwei
-Android-Instanzen und den separaten Flugmoduslauf mit Android und PC.
-Die Gesamtabnahme einschließlich der offenen Fachregeln steht aus.
+Der Zwischenstand `e948ad1` umfasste neun abgenommene Tickets (#72, #76,
+#77, #78, #80, #81, #86, #87 und #88). Die Prüfungen bis zu diesem Stand
+sind unten chronologisch aufgeführt. Das anschließende Refinement klärte
+die Rechte, offene Einkäufe, die Privatkopie beim freiwilligen Austritt
+und die Regeln für abweichende Gerätezeiten in #79, #82, #83 und #84.
+
+Die bestätigten Regeln für Austritt, Entfernung und Auflösung sind mit
+PostgreSQL, Chromium und der installierten Android-App geprüft.
+[Abnahme für #82 und #83](sprint-8-austritt-aufloesung.md).
 
 Das Sprintziel ist ein gemeinsamer Einkauf von Alex und Lisa. Beide teilen
 ausgewählte Bedarfe, kaufen getrennt ein und sehen nach einem Offline-Einkauf
@@ -319,4 +319,22 @@ Python-Verweis auf den Microsoft Store.
 Backendnachweis für Haushalt und Auflösung auf `3ead5e1`: Gradle
 `checkPush` mit 89 bestandenen JUnit-Fällen sowie `postgresTest` und
 `testcontainersTest` mit je 58 bestandenen Fällen auf PostgreSQL 18.
-Die Abnahme von #89 bleibt offen.
+Zu diesem Zwischenstand war der gemeinsame Dreigerätelauf für #89 noch ausstehend.
+
+## Abnahme des zeitlichen Abgleichs · #84
+
+| Kriterien | Prüffall | Beobachtetes Ergebnis |
+| --- | --- | --- |
+| A1, A2 | Alex schreibt um 11 Uhr. Lisas um 10 Uhr offline geänderte Bezeichnung trifft später ein. Danach ändert Lisa eine unabhängige Menge. | Beide Clients lesen Alex’ Bezeichnung und die geänderte Menge. Lisa erhält einen Konflikthinweis mit ihrem verworfenen Wert. Nach Austritt liefert die API den früheren Wert nicht mehr aus. |
+| A1, A5 | Zwei Sitzungen ändern gleichzeitig dieselbe Bezeichnung mit exakt gleichem Zeitstempel. Eine unplausible Uhr oder ein fehlender Zeitbezug trifft auf einen zwischenzeitlich geänderten Wert. | Beide Sitzungen sehen den Wert mit der höheren fest gespeicherten Eingangssequenz. Bei einem Uhrfehler bleibt die zwischenzeitliche Änderung erhalten. Ohne konkurrierende Änderung wird der Vorgang mit seiner Eingangszeit gespeichert. |
+| A3, A4 | Nach Antwortverlust dieselbe Feldänderung erneut senden, den Schlüssel mit anderem Inhalt verwenden und nach beendeter Mitgliedschaft wiederholen. Einen vor dem Einkauf erfassten Mengenwunsch nach Teilabschluss senden. | Wiederholung liefert dieselbe Quittung und erzeugt keinen weiteren Hinweis. Geänderter Inhalt wird zurückgewiesen. Der beendete Zugriff und die gekaufte Teilmenge bleiben wirksam. |
+| A4, A5 | Eine selbst abgehakte Menge ist die Basis einer folgenden Mengenänderung. Nach verlorener Schreibantwort reserviert eine andere Person einen weiteren Anteil. | Der Korbauftrag liefert bei Wiederholung exakt seine ursprünglichen beiden Feldversionen. Eine fremde zwischenzeitliche Reservierung darf die Folgeänderung nicht überschreiben. |
+
+Die MockMvc-Fälle in [PrivateShoppingListCases](../apps/backend/src/test/java/de/smartpantry/http/PrivateShoppingListCases.java)
+prüfen den HTTP-Vertrag und die gespeicherten Ergebnisse mit PostgreSQL 18.
+Die [Clientvertragstests](../packages/api/contracts.spec.ts) prüfen PC und Android
+mit der Feldversion der geöffneten Liste und einer verlorenen Schreibantwort.
+Der gezielte Gradle-Lauf `pitShoppingSync` erkannte alle 15 erzeugten
+Mutationen der Zeit- und Reihenfolgeregel. Die Tests schließen beide
+Fünf-Minuten-Grenzen, mehrere Stunden Offlinezeit und den Vergleich zweier
+Zeitstempel innerhalb derselben Millisekunde ein.

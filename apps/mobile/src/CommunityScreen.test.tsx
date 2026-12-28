@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { BackHandler, Linking, Share } from 'react-native';
 import { Account } from './Account';
+import { ShoppingPositions } from './ShoppingPositions';
+import { CommunityScreen, type CommunityModel } from './CommunityScreen';
 
 jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
 jest.mock('expo-secure-store', () => ({
@@ -52,6 +54,52 @@ test('Eigener gemeinsamer Artikel bleibt persönlich, „Für alle“ wird getre
   await press('Bestätigen');
   await screen.findByText('Die gemeinsame Liste ist leer.');
   expect(request.mock.calls.some(([url, opts]) => url.endsWith('/milk/sharing') && opts.method === 'DELETE')).toBe(true);
+});
+
+test('F06 · Für Lisa erfassen sendet ihre konkrete Mitgliedschaft', async () => {
+  const home = {id:'h',name:'Zuhause',role:'MEMBER'};
+  const model = {getHousehold:jest.fn().mockResolvedValue(home),getSharedItems:jest.fn().mockResolvedValue([]),
+    getHouseholdMembers:jest.fn().mockResolvedValue({...home,membershipId:'writer',members:[
+      {id:'writer',displayName:'Alex',role:'MEMBER'}, {id:'lisa',displayName:'Lisa',role:'MEMBER'}]}),
+    sharedItemCreation:jest.fn(() => async () => ({id:'i',name:'Glas',unit:'Stück',quantity:1,recipient:'MEMBER',ownerName:'Lisa'}))
+  } as unknown as CommunityModel;
+  await render(<CommunityScreen model={model} initialShared household={false} close={jest.fn()} headingRef={null} />);
+  await screen.findByText('Die gemeinsame Liste ist leer.');
+  await fill('Artikel','Glas');
+  await press('Mitglied auswählen');
+  await press('Für Lisa');
+  await press('Gemeinsam hinzufügen');
+  await screen.findByText('Artikel gespeichert.');
+  expect(model.sharedItemCreation).toHaveBeenCalledWith('h',{name:'Glas',quantity:1,unit:'Stück',recipient:'MEMBER',membershipId:'lisa'});
+  expect(screen.queryByRole('button',{name:'Zurück auf meine private Liste'})).toBeNull();
+});
+
+test('F06 · der Erfasser bearbeitet gemeinsame Mengen, Admins auch fremde Anteile und gemischte Positionen', async () => {
+  const model = {getShoppingTrips:jest.fn().mockResolvedValue([]),setOwnOpenQuantity:jest.fn().mockResolvedValue(null),
+    removeShoppingPosition:jest.fn().mockResolvedValue(null)} as unknown as CommunityModel;
+  const sample = {id:'glass',name:'Glas',quantity:2,unit:'Stück',shares:[
+    {id:'l',name:'Glas',quantity:1,unit:'Stück',recipient:'MEMBER' as const,ownerName:'Lisa'},
+    {id:'a',name:'Glas',quantity:1,unit:'Stück',recipient:'ALL' as const,ownerName:null}]};
+  const panel = (admin:boolean) => <ShoppingPositions model={model} admin={admin} home="h" positions={[sample]} refresh={jest.fn()} />;
+  const view = await render(panel(false));
+  await press('Glas · 2 Stück · Anteile');
+  expect(screen.queryByRole('button',{name:'Offene Menge für Lisa ändern'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Position entfernen'})).toBeNull();
+  await press('Offene Menge für alle ändern');
+  await fill('Neue offene Menge','0');
+  await press('Änderung speichern');
+  expect(model.setOwnOpenQuantity).toHaveBeenCalledWith('h','a',0,undefined);
+  await view.rerender(panel(true));
+  await press('Offene Menge für Lisa ändern');
+  await fill('Neue offene Menge','3');
+  await press('Änderung speichern');
+  expect(model.setOwnOpenQuantity).toHaveBeenCalledWith('h','l',3,undefined);
+  await press('Position entfernen');
+  await press('Änderung verwerfen');
+  expect(model.removeShoppingPosition).not.toHaveBeenCalled();
+  await press('Position entfernen');
+  await press('Entfernen bestätigen');
+  expect(model.removeShoppingPosition).toHaveBeenCalledWith('h','glass');
 });
 
 test('Haushalt entsteht erst bei Bestätigung, Android-Zurück verwirft den ersten Entwurf', async () => {
@@ -216,26 +264,29 @@ test('Einladung bleibt über Registrierung, E-Mail-Bestätigung und Anmeldung er
   expect(request.mock.calls.some(([url]) => url.endsWith('/accept'))).toBe(false);
 });
 
-test('Auflösung zeigt betroffene Mengen und sperrt die Bestätigung bei laufenden Haken', async () => {
+test('Auflösung prüft jede betroffene Menge und sendet die Entscheidung erst nach Bestätigung', async () => {
   const request = await overview();
   const home = { id: 'hh', name: 'Zuhause', role: 'ADMIN' };
   const members = { ...home, membershipId: 'aa', personalName: null, members: [] };
-  const preview = { ...home, version: 'stand', memberCount: 2, personalItemCount: 2, commonItemCount: 1, reservationCount: 1 };
+  const preview = { ...home, version: 'stand', memberCount: 2, personalItemCount: 2, commonItemCount: 1, reservationCount: 1,
+    trips:[{id:'trip',version:3,shopperName:'Lisa',items:[{itemId:'glas',name:'Glas',unit:'Stück',quantity:1,ownerName:'Lisa'}]}] };
   request.mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json(members)).mockResolvedValueOnce(json([]));
   await press('Gemeinschaften');
   request.mockResolvedValueOnce(json(preview));
   await press('Haushalt auflösen');
-  await screen.findByText(/Noch abgehakte Mengen: 1/);
-  expect(screen.queryByRole('button', { name: 'Auflösung bestätigen' })).toBeNull();
+  await screen.findByText('Einkauf von Lisa');
+  expect(screen.getByRole('button', { name: 'Auflösung bestätigen' })).toBeDisabled();
+  await press('Alle Haken freigeben');
   await press('Auflösung abbrechen');
-  request.mockResolvedValueOnce(json({ ...preview, reservationCount: 0 }));
+  request.mockResolvedValueOnce(json(preview));
   await press('Haushalt auflösen');
   expect(request.mock.calls.some(([, options]) => options.method === 'POST')).toBe(false);
+  await press('Alles gekauft');
   request.mockResolvedValueOnce(empty()).mockResolvedValueOnce(empty());
   await press('Auflösung bestätigen');
   await screen.findByText('Du gehörst noch keinem Haushalt an.');
   expect(request.mock.calls.find(([, options]) => options.method === 'POST')?.[1].body)
-    .toBe(JSON.stringify({ id: home.id, version: preview.version, confirm: true }));
+    .toBe(JSON.stringify({ id: home.id, version: preview.version, confirm: true, decisions:[{tripId:'trip',version:3,items:[{itemId:'glas',quantity:1}]}] }));
 });
 
 test('Private Liste lädt nach Antwortverlust und wiederholt nur manuell mit demselben Schlüssel', async () => {

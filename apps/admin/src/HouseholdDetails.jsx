@@ -182,8 +182,8 @@ export function HouseholdDetails({ household, model, onChanged, onLeft, onShared
         {!admin && <button type="button" disabled={busy} onClick={() => setConfirmation('leave')}>Haushalt verlassen</button>}
         {confirmation && <section aria-label="Mitgliedschaft beenden">
           <h4>{confirmation === 'leave' ? 'Haushalt verlassen?' : confirmation.displayName + ' entfernen?'}</h4>
-          <p>{confirmation === 'leave' ? 'Deine gemeinsamen Mengen bleiben im Haushalt und gehen zur Prüfung an den Admin.' :
-            'Eigene offene Anteile werden für das Mitglied privat kopiert. Die Mengen bleiben zusätzlich im Haushalt.'}</p>
+          <p>Eigene offene Anteile werden einmal privat kopiert und bleiben zusätzlich beim Admin.
+            Abgehakte Mengen bleiben im jeweiligen Korb. Den Einkauf des ausscheidenden Mitglieds kann der Admin anschließend prüfen.</p>
           <div className="profile-actions">
             <button type="button" className="sp-button" disabled={busy} onClick={confirm}>
               {confirmation === 'leave' ? 'Austritt bestätigen' : 'Entfernen bestätigen'}</button>

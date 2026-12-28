@@ -4,10 +4,10 @@ import type { SharedItem, ShoppingPosition, ShoppingTrip } from '@smartpantry/ap
 import type { CommunityModel } from './CommunityScreen';
 import { Action, Entry, useCommunityColors } from './CommunityControls';
 
-type Props = { model: CommunityModel; home: string; positions: ShoppingPosition[]; refresh: () => void };
-type Editor = { kind: 'name' | 'quantity'; id: string; value: string };
+type Props = { model: CommunityModel; home: string; admin: boolean; positions: ShoppingPosition[]; refresh: () => void };
+type Editor = { kind: 'name' | 'quantity' | 'remove'; id: string; value: string; label?: string; context?: ShoppingPosition['editContext'] };
 const amount = (quantity: number) => quantity.toLocaleString('de-DE', { maximumFractionDigits: 3 });
-export function ShoppingPositions({ model, home, positions, refresh }: Props) {
+export function ShoppingPositions({ model, home, admin, positions, refresh }: Props) {
   const c = useCommunityColors();
   const [expanded, setExpanded] = useState('');
   const [trips, setTrips] = useState<ShoppingTrip[]>([]);
@@ -33,15 +33,17 @@ export function ShoppingPositions({ model, home, positions, refresh }: Props) {
     setBusy(true);
     setError('');
     try {
-      if (editor.kind === 'name') {
+      if (editor.kind === 'remove') {
+        await model.removeShoppingPosition(home,editor.id);
+      } else if (editor.kind === 'name') {
         const name = editor.value.trim();
         if (!name || [...name].length > 120) throw new Error('Gib einen Namen mit höchstens 120 Zeichen ein.');
-        await model.renameShoppingPosition(home, editor.id, name);
+        await model.renameShoppingPosition(home, editor.id, name, editor.context);
       } else {
         const quantity = Number(editor.value.replace(',', '.'));
         if (!/^\d+(?:[.,]\d{1,3})?$/.test(editor.value) || quantity > 999999999.999)
           throw new Error('Gib eine Menge ab 0 mit höchstens drei Nachkommastellen ein.');
-        await model.setOwnOpenQuantity(home, editor.id, quantity);
+        await model.setOwnOpenQuantity(home, editor.id, quantity, editor.context);
       }
       setEditor(undefined);
       refresh();
@@ -55,18 +57,24 @@ export function ShoppingPositions({ model, home, positions, refresh }: Props) {
         disabled={busy} press={() => void open(position.id)} />
       {expanded === position.id && <>
         <Action label="Gemeinsame Bezeichnung ändern" disabled={busy}
-          press={() => setEditor({kind: 'name', id: position.id, value: position.name})} />
+          press={() => setEditor({kind: 'name', id: position.id, value: position.name, context:position.editContext})} />
         {position.shares.map(row => <View key={row.id}>
           <Text style={{color: c.text}}>{row.ownerName ?? 'Für alle'} · {amount(free(row))} {row.unit} offen</Text>
           {trips.flatMap(trip => trip.items.filter(line => line.itemId === row.id).map(line =>
             <Text key={trip.id} style={{color: c.text}}>{amount(line.quantity)} {row.unit} im Korb von {trip.shopperName}</Text>))}
-          {row.recipient === 'SELF' && <Action label="Eigene offene Menge ändern" disabled={busy}
-            press={() => setEditor({kind: 'quantity', id: row.id, value: String(free(row))})} />}
+          {(admin || row.recipient !== 'MEMBER') && <Action
+            label={row.recipient === 'SELF' ? 'Eigene offene Menge ändern' : 'Offene Menge für ' + (row.ownerName ?? 'alle') + ' ändern'} disabled={busy}
+            press={() => setEditor({kind:'quantity', id:row.id, value:String(free(row)), context:position.editContext,
+              label:row.recipient === 'SELF' ? 'Meine offene Menge' : 'Neue offene Menge'})} />}
         </View>)}
+        {(admin || position.shares.every(row => row.recipient !== 'MEMBER')) && <Action label="Position entfernen" disabled={busy}
+          press={() => setEditor({kind:'remove',id:position.id,value:''})} />}
         {editor && <>
-          <Entry label={editor.kind === 'name' ? 'Gemeinsame Bezeichnung' : 'Meine offene Menge'} value={editor.value}
-            decimal={editor.kind === 'quantity'} change={value => setEditor({...editor, value})} disabled={busy} />
-          <Action label="Änderung speichern" press={() => void save()} disabled={busy} />
+          {editor.kind === 'remove' ? <Text style={{color:c.text}}>Alle offenen Mengen dieser Position entfernen? Abgehakte Mengen bleiben im Einkauf.</Text> :
+            <Entry label={editor.label ?? 'Gemeinsame Bezeichnung'} value={editor.value}
+              decimal={editor.kind === 'quantity'} change={value => setEditor({...editor, value})} disabled={busy} />}
+          {editor.kind === 'quantity' && <Text style={{color:c.text}}>Mit 0 entfällt der offene Bedarf. Abgehakte Mengen bleiben im Einkauf.</Text>}
+          <Action label={editor.kind === 'remove' ? 'Entfernen bestätigen' : 'Änderung speichern'} press={() => void save()} disabled={busy} />
           <Action label="Änderung verwerfen" press={() => setEditor(undefined)} disabled={busy} />
         </>}
       </>}

@@ -12,7 +12,8 @@ assert.ok([webPort, mailPort].every(port => Number.isInteger(port) && port > 0 &
   'Aufruf: node scripts/check-community.mjs <Vite-Port> <Mailpit-Port>');
 const web = 'http://127.0.0.1:' + webPort;
 const mail = 'http://127.0.0.1:' + mailPort + '/api/v1/';
-const evidence = process.argv[4];
+const roleOnly = process.argv.includes('--roles-only');
+const evidence = process.argv[4] === '--roles-only' ? undefined : process.argv[4];
 if (evidence) await mkdir(evidence, {recursive:true});
 
 async function confirmationCode(email) {
@@ -28,8 +29,7 @@ async function confirmationCode(email) {
   throw Error('Bestätigungsmail fehlt');
 }
 
-const browser = await chromium.launch();
-try {
+async function checkCommunity(browser) {
   const adminPage = await (await browser.newContext()).newPage();
   let page = adminPage;
   page.setDefaultTimeout(10000);
@@ -58,7 +58,10 @@ try {
     await field('E-Mail-Adresse', email);
     await field('Passwort', password);
     await page.getByRole('checkbox').check();
+    const registration = page.waitForResponse(response => response.url().endsWith('/api/v1/users'));
     await button('Konto erstellen');
+    const result = await registration;
+    assert.ok(result.ok(),'Registrierung fehlgeschlagen: HTTP ' + result.status());
     await field('Bestätigungscode', await confirmationCode(email));
     await button('E-Mail bestätigen');
     await field('Passwort', password);
@@ -199,9 +202,57 @@ try {
   await expect(page.getByRole('listitem')).toContainText('Brot');
   await expect(page.getByRole('listitem')).toContainText('Lisas Zuhause');
   page = adminPage;
+  await button('Gemeinschaften');
   await button('Neu laden');
   await expect(page.getByRole('region',{name:'Haushaltsmitglieder'}).getByText('Lisa',{exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Wohnung'})).toBeVisible();
+  // Ein drittes Konto erfasst stellvertretend und erhält dadurch keine Rechte an Lisas Glas.
+  const creatorEmail = randomUUID() + '@example.invalid';
+  const writerLink = await issueLink(creatorEmail);
+  const writerContext = await browser.newContext();
+  page = await writerContext.newPage();
+  await page.goto(writerLink);
+  await registerAndSignIn('Sam',creatorEmail,true);
+  await button('Beitreten');
+  await button('Zur Gemeinschaftsliste');
+  await button('Gemeinsamen Artikel hinzufügen');
+  await field('Artikelname','Einmachglas');
+  await field('Einheit','Stück');
+  await page.getByLabel('Bedarf',{exact:true}).selectOption('MEMBER');
+  await page.getByLabel('Für welches Mitglied?').selectOption({label:'Lisa'});
+  await button('Hinzufügen');
+  const assignedRow = () => page.getByRole('listitem').filter({hasText:'Einmachglas'});
+  await expect(assignedRow().getByText('Für Lisa',{exact:true})).toBeVisible();
+  await expect(assignedRow().getByRole('button',{name:'Offene Menge für Lisa ändern'})).toHaveCount(0);
+  await expect(assignedRow().getByRole('button',{name:'Position entfernen'})).toHaveCount(0);
+  await button('Persönlich');
+  await expect(page.getByText('Deine persönliche Einkaufsliste ist leer.')).toBeVisible();
+  page = memberPage;
+  await button('Neu laden');
+  await expect(assignedRow()).toBeVisible();
+  await button('Gemeinschaftsliste');
+  await assignedRow().getByRole('button',{name:'Eigene offene Menge ändern'}).click();
+  await field('Neue offene Menge','2');
+  await button('Änderung speichern');
+  await expect(assignedRow().locator('summary')).toContainText('2 Stück');
+  page = adminPage;
+  await button('Zur Gemeinschaftsliste');
+  await assignedRow().getByRole('button',{name:'Offene Menge für Lisa ändern'}).click();
+  await field('Neue offene Menge','3');
+  await button('Änderung speichern');
+  await expect(assignedRow().locator('summary')).toContainText('3 Stück');
+  await assignedRow().getByRole('button',{name:'Position entfernen'}).click();
+  await button('Entfernen bestätigen');
+  await expect(assignedRow()).toHaveCount(0);
+  await writerContext.close();
+  await button('Gemeinschaften');
+  await button('Sam entfernen');
+  await button('Entfernen bestätigen');
+  await expect(page.getByRole('region',{name:'Haushaltsmitglieder'}).getByText('Sam',{exact:true})).toHaveCount(0);
+  if (roleOnly) {
+    console.log('Rollenmatrix mit drei getrennten Chromium-Sitzungen und echtem Backend bestätigt.');
+    return;
+  }
   await button('Einkaufsliste');
   await expect(page.getByRole('listitem')).toHaveCount(1);
   await expect(page.getByText('14 Produkte')).toHaveCount(0);
@@ -282,8 +333,10 @@ try {
   page = adminPage;
   await button('Gemeinschaften');
   await button('Haushalt auflösen');
-  await expect(page.getByText(/Abgehakte Anteile in offenen Einkäufen: 2/)).toBeVisible();
-  await expect(page.getByRole('button',{name:'Auflösung bestätigen'})).toHaveCount(0);
+  const lisaReview=page.getByRole('group',{name:'Einkauf von Lisa'});
+  await expect(lisaReview.getByLabel(/Gekaufte Menge · Brot/)).toBeVisible();
+  await byKeyboard(lisaReview.getByRole('button',{name:'Alle Haken freigeben'}));
+  await expect(page.getByRole('button',{name:'Auflösung bestätigen'})).toBeDisabled();
   await button('Abbrechen');
   await button('Zur Gemeinschaftsliste');
   await byKeyboard(action('Einkauf abschließen'));
@@ -376,6 +429,11 @@ try {
   await page.reload();
   await expect(page.getByRole('heading',{name:'Anmelden'})).toBeVisible();
   console.log('Haushalt und Einladungen, Privat-/Gemeinschaftslisten, parallele Einkäufe, Abschluss mit Antwortverlust, Entfernung, Austritt, Auflösung und kontogebundene Hinweise in Chromium geprüft.');
+}
+
+const browser = await chromium.launch();
+try {
+  await checkCommunity(browser);
 } finally {
   await browser.close();
 }

@@ -136,6 +136,7 @@ CREATE INDEX IF NOT EXISTS private_list_item_owner ON private_list_item(owner_id
 
 ALTER TABLE private_list_item ADD COLUMN IF NOT EXISTS household_id UUID REFERENCES household(id);
 ALTER TABLE private_list_item ADD COLUMN IF NOT EXISTS position_id UUID;
+ALTER TABLE private_list_item ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES user_account(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS shared_personal_items ON private_list_item(household_id, owner_id);
 
 CREATE TABLE IF NOT EXISTS household_common_item (
@@ -148,6 +149,7 @@ CREATE TABLE IF NOT EXISTS household_common_item (
 );
 CREATE INDEX IF NOT EXISTS common_items_by_household ON household_common_item(household_id, created_at, id);
 ALTER TABLE household_common_item ADD COLUMN IF NOT EXISTS position_id UUID;
+ALTER TABLE household_common_item ADD COLUMN IF NOT EXISTS created_by UUID REFERENCES user_account(id) ON DELETE SET NULL;
 
 -- Der Schlüssel gehört zum erstellenden Konto, auch wenn ein Bedarf später den Besitzer wechselt.
 CREATE TABLE IF NOT EXISTS shopping_item_intent (
@@ -163,6 +165,13 @@ ALTER TABLE shopping_item_intent ADD COLUMN IF NOT EXISTS original_quantity NUME
 ALTER TABLE shopping_item_intent ADD COLUMN IF NOT EXISTS original_unit TEXT;
 ALTER TABLE shopping_item_intent ADD COLUMN IF NOT EXISTS placement TEXT;
 ALTER TABLE shopping_item_intent ADD COLUMN IF NOT EXISTS target_position UUID;
+ALTER TABLE shopping_item_intent ADD COLUMN IF NOT EXISTS target_membership UUID;
+-- Für frühere Einträge den Urheber nur aus dem ursprünglichen Erstellauftrag übernehmen.
+UPDATE private_list_item SET created_by=(SELECT i.actor_id FROM shopping_item_intent i WHERE i.result_id=private_list_item.id)
+WHERE created_by IS NULL AND EXISTS (SELECT 1 FROM shopping_item_intent i WHERE i.result_id=private_list_item.id);
+UPDATE private_list_item SET created_by=owner_id WHERE created_by IS NULL AND creation_key IS NOT NULL;
+UPDATE household_common_item SET created_by=(SELECT i.actor_id FROM shopping_item_intent i WHERE i.result_id=household_common_item.id)
+WHERE created_by IS NULL AND EXISTS (SELECT 1 FROM shopping_item_intent i WHERE i.result_id=household_common_item.id);
 
 CREATE TABLE IF NOT EXISTS shopping_share_withdrawal (
     actor_id UUID NOT NULL REFERENCES user_account(id) ON DELETE CASCADE,
@@ -179,10 +188,14 @@ CREATE TABLE IF NOT EXISTS shopping_trip (
     version BIGINT NOT NULL DEFAULT 0,
     status TEXT NOT NULL CHECK (status IN ('OPEN','COMPLETED','CANCELLED')),
     open_slot BOOLEAN,
-    CHECK ((status = 'OPEN' AND open_slot IS TRUE) OR (status <> 'OPEN' AND open_slot IS NULL)),
-    UNIQUE (household_id, shopper_id, open_slot)
+    CHECK ((status = 'OPEN' AND open_slot IS TRUE) OR (status <> 'OPEN' AND open_slot IS NULL))
 );
 ALTER TABLE shopping_trip ADD COLUMN IF NOT EXISTS creation_key UUID;
+ALTER TABLE shopping_trip ADD COLUMN IF NOT EXISTS admin_review BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE shopping_trip ADD COLUMN IF NOT EXISTS review_receipt TEXT;
+ALTER TABLE shopping_trip ADD COLUMN IF NOT EXISTS review_group UUID NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000';
+ALTER TABLE shopping_trip DROP CONSTRAINT IF EXISTS shopping_trip_household_id_shopper_id_open_slot_key;
+CREATE UNIQUE INDEX IF NOT EXISTS shopping_trip_active_member ON shopping_trip(household_id,shopper_id,open_slot,review_group);
 CREATE UNIQUE INDEX IF NOT EXISTS shopping_trip_creation ON shopping_trip(household_id, shopper_id, creation_key);
 CREATE TABLE IF NOT EXISTS shopping_trip_item (
     trip_id UUID NOT NULL REFERENCES shopping_trip(id) ON DELETE CASCADE,
@@ -194,12 +207,56 @@ CREATE TABLE IF NOT EXISTS shopping_trip_item (
     PRIMARY KEY (trip_id, item_id)
 );
 CREATE INDEX IF NOT EXISTS shopping_trip_item_demand ON shopping_trip_item(item_id, trip_id);
+CREATE TABLE IF NOT EXISTS shopping_trip_change (
+    trip_id UUID NOT NULL REFERENCES shopping_trip(id) ON DELETE CASCADE,
+    membership_id UUID NOT NULL,
+    event_id UUID NOT NULL,
+    item_id UUID NOT NULL,
+    quantity NUMERIC(12,3) NOT NULL,
+    trip_version BIGINT NOT NULL,
+    previous_version BIGINT NOT NULL,
+    result_version BIGINT NOT NULL,
+    PRIMARY KEY (membership_id,event_id)
+);
+
+-- Eine Sequenz ordnet Änderungen derselben offenen Menge bzw. Bezeichnung dauerhaft.
+CREATE SEQUENCE IF NOT EXISTS shopping_change_sequence;
+CREATE TABLE IF NOT EXISTS shopping_field_event (
+    household_id UUID NOT NULL REFERENCES household(id) ON DELETE CASCADE,
+    actor_id UUID NOT NULL REFERENCES user_account(id) ON DELETE CASCADE,
+    membership_id UUID NOT NULL,
+    event_id UUID NOT NULL,
+    target_id UUID NOT NULL,
+    field_name TEXT NOT NULL,
+    proposed TEXT NOT NULL,
+    base_version BIGINT NOT NULL,
+    anchor_time TEXT,
+    changed_at TEXT,
+    effective_ms BIGINT NOT NULL,
+    seq BIGINT NOT NULL UNIQUE,
+    result_version BIGINT NOT NULL,
+    applied BOOLEAN NOT NULL,
+    notice_id UUID,
+    PRIMARY KEY (household_id,actor_id,event_id)
+);
+CREATE INDEX IF NOT EXISTS shopping_field_history ON shopping_field_event(household_id,field_name,target_id,applied,seq);
+CREATE INDEX IF NOT EXISTS shopping_field_notice ON shopping_field_event(notice_id);
+ALTER TABLE shopping_field_event ADD COLUMN IF NOT EXISTS effective_sub_ms INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS shopping_quantity_barrier (
+    household_id UUID NOT NULL REFERENCES household(id) ON DELETE CASCADE,
+    item_id UUID NOT NULL,
+    seq BIGINT NOT NULL,
+    PRIMARY KEY (household_id,item_id)
+);
 
 CREATE TABLE IF NOT EXISTS account_notification (
     id UUID PRIMARY KEY,
     recipient_id UUID NOT NULL REFERENCES user_account(id) ON DELETE CASCADE,
     household_id UUID REFERENCES household(id) ON DELETE SET NULL,
-    kind TEXT NOT NULL CHECK (kind = 'REVIEW_OPEN_QUANTITIES'),
+    kind TEXT NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS account_notifications_by_recipient ON account_notification(recipient_id, created_at);
+ALTER TABLE account_notification DROP CONSTRAINT IF EXISTS account_notification_kind_check;
+ALTER TABLE account_notification ADD CONSTRAINT account_notification_kind_check CHECK (kind IN
+        ('REVIEW_OPEN_QUANTITIES','SHOPPING_CONFLICT','PURCHASE_BOUGHT','PURCHASE_RELEASED','PURCHASE_PARTLY_BOUGHT'));

@@ -16,8 +16,17 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = JdbcShoppingTrips.Problem.class)
 public class JdbcShoppingTrips {
     public record Line(UUID itemId, String name, String unit, BigDecimal quantity, String ownerName) {}
+    public record QuantityTransition(long previousVersion, long version) {}
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public record Trip(UUID id, String shopperName, boolean mine, String status, long version, List<Line> items,
-            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String notice) {}
+                       String notice, QuantityTransition quantityTransition) {
+        public Trip(UUID id,String shopperName,boolean mine,String status,long version,List<Line> items,String notice) {
+            this(id,shopperName,mine,status,version,items,notice,null);
+        }
+        Trip withTransition(QuantityTransition transition) {
+            return new Trip(id,shopperName,mine,status,version,items,notice,transition);
+        }
+    }
     public record Start(boolean created, Trip trip) {}
     public static final class Problem extends RuntimeException {
         public Problem(String code) { super(code); }
@@ -31,7 +40,7 @@ public class JdbcShoppingTrips {
     }
 
     private static final String TRIPS = """
-            SELECT t.id,t.shopper_id,t.status,t.version,a.display_name,i.item_id,i.name,i.unit,i.quantity,i.owner_name
+            SELECT t.id,t.shopper_id,t.admin_review,t.status,t.version,a.display_name,i.item_id,i.name,i.unit,i.quantity,i.owner_name
             FROM shopping_trip t JOIN user_account a ON a.id=t.shopper_id
             LEFT JOIN shopping_trip_item i ON i.trip_id=t.id WHERE t.household_id=?
             """;
@@ -43,7 +52,7 @@ public class JdbcShoppingTrips {
                 var id = rows.getObject("id", UUID.class);
                 var trip = trips.get(id);
                 if (trip == null) {
-                    trip = new Trip(id, rows.getString("display_name"), actor.equals(rows.getObject("shopper_id", UUID.class)),
+                    trip = new Trip(id, rows.getString("display_name"), !rows.getBoolean("admin_review") && actor.equals(rows.getObject("shopper_id", UUID.class)),
                             rows.getString("status"), rows.getLong("version"), new ArrayList<>(), null);
                     trips.put(id, trip);
                 }
@@ -125,13 +134,50 @@ public class JdbcShoppingTrips {
                 ON CONFLICT (trip_id,item_id) DO UPDATE SET quantity=EXCLUDED.quantity
                 """, id, item, value, demand.name, demand.unit, demand.ownerName);
         db.update("UPDATE shopping_trip SET version=version+1 WHERE id=?", id);
+        ShoppingSync.reservationChanged(db,household,item);
         return load(actor, household, id);
+    }
+
+    public Trip syncQuantity(UUID actor,UUID home,UUID tripId,UUID item,BigDecimal value,long expectedVersion,
+                             UUID eventId,UUID membershipId) {
+        if (!JdbcShoppingLists.lockMember(db,actor,home,true) || !Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM household_member WHERE user_id=? AND household_id=? AND COALESCE(membership_id,user_id)=?)
+                """,Boolean.class,actor,home,membershipId))) throw new Problem("NOT_FOUND");
+        Trip trip=own(actor,home,tripId);
+        if (!trip.status.equals("OPEN")) throw new Problem("TRIP_CLOSED");
+        var known=db.query("""
+                SELECT trip_id,item_id,quantity,trip_version,previous_version,result_version FROM shopping_trip_change
+                WHERE membership_id=? AND event_id=?
+                """,(row,index) -> {
+            if (!tripId.equals(row.getObject(1)) || !item.equals(row.getObject(2)) ||
+                    value.compareTo(row.getBigDecimal(3))!=0 || expectedVersion!=row.getLong(4)) throw new Problem("TRIP_CHANGED");
+            return new QuantityTransition(row.getLong(5),row.getLong(6));
+        },membershipId,eventId);
+        if (!known.isEmpty()) return trip.withTransition(known.getFirst());
+        long previous=quantityVersion(home,item);
+        var result=set(actor,home,tripId,item,value,expectedVersion);
+        long next=quantityVersion(home,item);
+        db.update("""
+                INSERT INTO shopping_trip_change(trip_id,membership_id,event_id,item_id,quantity,trip_version,previous_version,result_version)
+                VALUES (?,?,?,?,?,?,?,?)
+                """,tripId,membershipId,eventId,item,value,expectedVersion,previous,next);
+        return result.withTransition(new QuantityTransition(previous,next));
+    }
+
+    private long quantityVersion(UUID home,UUID item) {
+        return db.queryForObject("""
+                SELECT COALESCE(MAX(seq),0) FROM (
+                  SELECT seq FROM shopping_quantity_barrier WHERE household_id=? AND item_id=?
+                  UNION ALL SELECT seq FROM shopping_field_event WHERE household_id=? AND target_id=? AND field_name='OPEN_QUANTITY' AND applied
+                ) revisions
+                """,Long.class,home,item,home,item);
     }
 
     public void discard(UUID actor, UUID household, UUID id) {
         Trip trip = own(actor, household, id);
         if (trip.status.equals("CANCELLED")) return;
         if (!trip.status.equals("OPEN")) throw new Problem("TRIP_CLOSED");
+        for (Line line : trip.items) ShoppingSync.reservationChanged(db,household,line.itemId);
         db.update("DELETE FROM shopping_trip_item WHERE trip_id=?", id);
         finishStatus(id, "CANCELLED");
     }
@@ -143,6 +189,12 @@ public class JdbcShoppingTrips {
                 selected.containsKey(line.itemId) && selected.get(line.itemId).compareTo(line.quantity) == 0)) return trip;
         if (!trip.status.equals("OPEN")) throw new Problem("TRIP_CLOSED");
         if (expectedVersion != trip.version) throw new Problem("TRIP_CHANGED");
+        settle(household, trip, selected);
+        return load(actor, household, id);
+    }
+
+    private void settle(UUID household, Trip trip, Map<UUID,BigDecimal> selected) {
+        UUID id = trip.id;
         Map<UUID, Demand> demands = new LinkedHashMap<>();
         // Stabile Sperrreihenfolge, auch wenn zwei Personen dieselben Artikel in umgekehrter Reihenfolge auswählen.
         for (Line line : trip.items) {
@@ -155,6 +207,7 @@ public class JdbcShoppingTrips {
         }
         if (demands.size() != selected.size()) throw new Problem("TRIP_CHANGED");
         for (Line line : trip.items) {
+            ShoppingSync.reservationChanged(db,household,line.itemId);
             var value = selected.get(line.itemId);
             if (value == null) {
                 db.update("DELETE FROM shopping_trip_item WHERE trip_id=? AND item_id=?", id, line.itemId);
@@ -166,8 +219,43 @@ public class JdbcShoppingTrips {
                 db.update("UPDATE shopping_trip_item SET quantity=? WHERE trip_id=? AND item_id=?", value, id, line.itemId);
             }
         }
-        finishStatus(id, "COMPLETED");
-        return load(actor, household, id);
+        finishStatus(id, selected.isEmpty() ? "CANCELLED" : "COMPLETED");
+    }
+
+    /** Der Admin-Controller hält die exklusive Haushaltssperre bis zur endgültigen Bestätigung. */
+    public List<Trip> reviewTrips(UUID admin, UUID household, boolean onlyDeparted) {
+        return db.query(TRIPS + " AND t.status='OPEN'" + (onlyDeparted ? " AND t.admin_review" : "") +
+                        " ORDER BY t.id,i.item_id", collect(admin), household);
+    }
+
+    public record Decision(UUID tripId, long version, Map<UUID,BigDecimal> items) {
+        public boolean matches(Trip trip) {
+            return tripId.equals(trip.id) && version == trip.version && items.size() == trip.items.size()
+                    && trip.items.stream().allMatch(line -> items.containsKey(line.itemId)
+                        && items.get(line.itemId).signum() >= 0 && items.get(line.itemId).compareTo(line.quantity) <= 0);
+        }
+    }
+
+    public boolean reviewed(UUID household, UUID trip, String receipt) {
+        return Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM shopping_trip WHERE household_id=? AND id=? AND review_receipt=?)
+                """, Boolean.class, household, trip, receipt));
+    }
+
+    public void applyReview(UUID household, Trip trip, Decision decision, String receipt, boolean notifyShopper) {
+        if (!decision.matches(trip)) throw new IllegalStateException("Changed purchase review");
+        Map<UUID,BigDecimal> bought = new LinkedHashMap<>();
+        decision.items.forEach((id, quantity) -> { if (quantity.signum() > 0) bought.put(id,quantity); });
+        settle(household,trip,bought);
+        if (receipt != null) db.update("UPDATE shopping_trip SET review_receipt=? WHERE id=?", receipt, trip.id);
+        if (notifyShopper) {
+            boolean allBought = trip.items.stream().allMatch(line -> decision.items.get(line.itemId).compareTo(line.quantity)==0);
+            String kind = bought.isEmpty() ? "PURCHASE_RELEASED" : allBought ? "PURCHASE_BOUGHT" : "PURCHASE_PARTLY_BOUGHT";
+            db.update("""
+                    INSERT INTO account_notification(id,recipient_id,kind)
+                    SELECT ?,shopper_id,? FROM shopping_trip WHERE id=?
+                    """, UUID.randomUUID(), kind, trip.id);
+        }
     }
 
     private void finishStatus(UUID id, String status) {

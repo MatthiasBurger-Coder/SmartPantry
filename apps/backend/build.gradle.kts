@@ -139,21 +139,24 @@ dependencies {
     pit("org.pitest:pitest-command-line:1.31.1")
     pit("org.pitest:pitest-junit5-plugin:1.2.3")
 }
-fun validationMutationTest(name: String, report: String, target: String, tests: String) = tasks.register<JavaExec>(name) {
+fun validationMutationTest(name: String, report: String, target: String, tests: String,
+                          domain: String = "registration", mutators: String = "NEGATE_CONDITIONALS") = tasks.register<JavaExec>(name) {
     group = "verification"
     description = "Prüft $target mit PIT und JUnit."
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath + pit
     mainClass = "org.pitest.mutationtest.commandline.MutationCoverageReport"
     args("--reportDir", layout.buildDirectory.dir("reports/$report").get().asFile,
-         "--targetClasses", "de.smartpantry.registration.$target",
-         "--targetTests", "de.smartpantry.registration.$tests",
+         "--targetClasses", "de.smartpantry.$domain.$target",
+         "--targetTests", "de.smartpantry.$domain.$tests",
          "--sourceDirs", "src/main/java", "--outputFormats", "XML,HTML",
-         "--mutators", "NEGATE_CONDITIONALS", "--excludedMethods", "canonicalEmail,phone,blank,<init>")
+         "--mutators", mutators, "--excludedMethods", "canonicalEmail,phone,blank,<init>")
 }
 
 validationMutationTest("pitRegistration", "pit-registration", "RegistrationValidation", "RegistrationServiceTest")
 validationMutationTest("pitProfile", "pit-profile", "Profile", "ProfileTest")
+validationMutationTest("pitShoppingSync", "pit-shopping-sync", "ShoppingFieldOrder", "ShoppingSyncTest",
+    "shopping", "NEGATE_CONDITIONALS,CONDITIONALS_BOUNDARY,TRUE_RETURNS,FALSE_RETURNS,NULL_RETURNS")
 
 val swaggerAssets by configurations.creating
 dependencies {

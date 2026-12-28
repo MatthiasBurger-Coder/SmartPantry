@@ -39,3 +39,4 @@ export function registrationIntent(request = fetch, nextId = () => crypto.random
 export { createAccount } from './account.js';
 export { invitationTokenFromPath, invitationAppUrl } from './invitations.js';
 export { profileLabels } from './profile.js';
+export { purchaseDecision, purchaseNotice } from './purchases.js';

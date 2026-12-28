@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { purchaseNotice } from '@smartpantry/api';
 
 export function Notifications({ model, title, onSharedList }) {
   const [items, setItems] = useState(null);
@@ -26,7 +27,12 @@ export function Notifications({ model, title, onSharedList }) {
     <h1 tabIndex={-1} ref={title}>Benachrichtigungen</h1>
     {error && <p role="alert">{error}</p>}
     {items === null ? !error && <p role="status">Hinweise werden geladen …</p> :
-      items.length === 0 ? <p>Du hast keine Hinweise.</p> : <ul>{items.map(item => <li key={item.id}>
+      items.length === 0 ? <p>Du hast keine Hinweise.</p> : <ul>{items.map(item => purchaseNotice(item.kind) ? <li key={item.id}>
+        <strong>Entscheidung zu deinem Einkauf</strong><p>{purchaseNotice(item.kind)}</p>
+        <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString('de-DE')}</time></li> : item.kind === 'SHOPPING_CONFLICT' ?
+        <li key={item.id}><strong>🔵 Änderung überschrieben</strong>
+          {item.discardedValue && <p>Dein verworfener Wert: {item.discardedValue}</p>}
+          <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString('de-DE')}</time></li> : <li key={item.id}>
         <strong>Offene Mengen prüfen</strong>
         <p>Ein Mitglied hat den Haushalt verlassen. Die gemeinsamen Mengen bleiben erhalten.</p>
         <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString('de-DE')}</time>
