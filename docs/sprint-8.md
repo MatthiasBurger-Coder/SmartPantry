@@ -21,6 +21,10 @@ ihre Prüfebenen siehe [F01–F24](iteration-8-fachregeln.md),
 [Bearbeitungsrechte](sprint-8-anteilsrechte.md) und
 [Austritt und Auflösung](sprint-8-austritt-aufloesung.md).
 
+Die ergänzenden PR-Prüfungen belegen [Tastatur- und TalkBack-Fokus](fokus/iteration-8/review.md)
+in beiden Designs sowie [Android-Laufzeitfehler, SQLite-Update und die
+Ausschlüsse von Sicherung und Gerätetransfer](android-nachweise-iteration-8.md).
+
 Die bestätigten Regeln für Austritt, Entfernung und Auflösung sind mit
 PostgreSQL, Chromium und der installierten Android-App geprüft.
 [Abnahme für #82 und #83](sprint-8-austritt-aufloesung.md).
