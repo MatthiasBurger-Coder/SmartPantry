@@ -33,3 +33,22 @@ Die Berechtigung für Änderungen an fremden Mengen und für das Abschließen
 fremder Einkäufe ist weiterhin fachlich zu klären. Der PC-Lauf verwendet
 getrennte Bedarfe mit gleichem Artikelnamen. Android-, TalkBack- und
 Offline-Nachweise sind gesondert zu beurteilen.
+
+## Nachtrag zu gemeinsamen Positionen und Hinweisen
+
+| Ticket | Prüffall und Ergebnis |
+| --- | --- |
+| #78, #79 | Lisa fügt ihr Glas ausdrücklich zu Alex’ Position hinzu. Die aufgeklappte Zeile zeigt die beiden Empfänger, die Summe beträgt zwei Stück. Lisa erhöht ihren freien Anteil um eins und setzt ihn zurück. Die gemeinsame Bezeichnung „Glasware“ und die Rückbenennung erscheinen in der Summenzeile. Die Komponententests prüfen auch Abbrechen, separate Positionen beim Teilen und dieselbe Rückholabsicht nach Antwortverlust. |
+| #84 A4 | Bestätigt der Server eine bereits im eigenen Korb markierte Menge, erscheint „Diese Menge ist bereits in deinem Korb.“ Der PC-Komponententest prüft den wiederholten Auftrag mit der aktuellen Version und den Fortbestand des fremden Korbs. |
+| #86 | Nach Lisas Austritt erreicht Alex die Glocke mit der Tastatur. Die Überschrift erhält Fokus. Der Hinweis führt zur Gemeinschaftsliste. Lisa sieht ein leeres Postfach. Nach der Auflösung sieht Alex den Hinweis weiterhin ohne zugängliches Ziel. Axe fand im geöffneten Postfach keine Verstöße. Die Komponententests decken einen zwischenzeitlichen Haushaltswechsel und eine verspätete Antwort nach Verlassen des Postfachs ab. |
+
+Der integrierte Chromium-Lauf verwendete zwei echte Browsersitzungen und
+das PostgreSQL-18-Backend. Das geprüfte bootJar hatte den SHA-256-Wert
+`e240947d2eebeab821f58e86cc68880b5103f3b7613bf6ab9d233ee08691cdbd`.
+Die Web-Suite bestand mit 51 Tests, die gesonderte Playwright-Suite mit
+acht Tests. Der Vite-Produktionsbuild war erfolgreich. Der
+PostgreSQL-Test für #86 bestätigt, dass die Wiederholung des Austritts
+keinen zweiten Hinweis erzeugt und nach Auflösung auch der API-Antwort
+die Haushalts-ID fehlt. Dieser Fall war Teil des bestandenen Compose-Laufs
+mit 64 Tests. Weitere Benachrichtigungsarten hängen von den offenen
+Synchronisierungsregeln in #84 ab.

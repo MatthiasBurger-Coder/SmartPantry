@@ -1,16 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ShoppingTrips } from './ShoppingTrips';
+import { MatchChoice, ShoppingPositions } from './ShoppingPositions';
 
 export function ShoppingLists({ model, items, setItems, onCreate, initialShared }) {
   const [household, setHousehold] = useState(undefined);
   const [showShared, setShowShared] = useState(initialShared);
   const [shared, setShared] = useState(null);
   const [target, setTarget] = useState(null);
+  const [match, setMatch] = useState(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [refresh, setRefresh] = useState(0);
   const intent = useRef(null);
   useEffect(() => {
     let active = true;
@@ -26,31 +27,63 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
     if (!household || !showShared) return;
     let active = true;
     setShared(null);
-    model.getSharedItems(household.id).then(value => {
+    model.getShoppingPositions(household.id).then(value => {
       if (active) setShared(value);
     }).catch(() => { if (active) setError('Die Gemeinschaftsliste konnte nicht geladen werden.'); });
     return () => { active = false; };
-  }, [model, household, showShared, refresh]);
+  }, [model, household, showShared]);
   function choose(sharedView) {
     setShowShared(sharedView);
     setAdding(false);
     setTarget(null);
+    setMatch(null);
     setError('');
     setNotice('');
     intent.current = null;
   }
-  async function move() {
+  async function reload() {
+    const [personal, common] = await Promise.all([model.getPrivateItems(), model.getShoppingPositions(household.id)]);
+    setItems(personal);
+    setShared(common);
+  }
+  function prepareMove(item, back) {
+    intent.current = null;
+    setTarget({...item,back});
+    setMatch(null);
+    setError('');
+    setNotice('');
+  }
+  async function commit(input, source, choice) {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      if (target.back) await model.withdrawItem(household.id, target.id);
-      else await model.shareItem(household.id, target.id);
-      setItems(await model.getPrivateItems());
+      if (!intent.current) {
+        if (source?.back) intent.current = model.withdrawal(household.id, source.id);
+        else if (source) intent.current = () => model.shareItem(household.id, source.id, choice);
+        else intent.current = model.sharedItemCreation(household.id, {...input, ...choice});
+      }
+      await intent.current();
+      await reload();
+      intent.current = null;
       setTarget(null);
-      setNotice(target.back ? 'Der Artikel ist wieder privat.' : 'Der Artikel wurde geteilt.');
-      setRefresh(n => n + 1);
-    } catch (reason) { setError(reason.message || 'Die Änderung konnte nicht bestätigt werden.'); }
+      setMatch(null);
+      setAdding(false);
+      setNotice(source?.back ? 'Offener Anteil privat übernommen.' :
+        source ? 'Der Artikel wurde geteilt.' : 'Artikel in der Gemeinschaftsliste gespeichert.');
+    } catch (reason) {
+      if (reason.code === 'MATCH_FOUND') {
+        intent.current = null;
+        try {
+          const positions = (await model.getShoppingPositions(household.id)).filter(position =>
+            position.name.toLowerCase() === input.name.toLowerCase() && position.unit === input.unit);
+          setMatch({input,source,positions});
+        } catch {setError('Die passenden Positionen konnten nicht geladen werden.');}
+      } else {
+        if (match && choice) setMatch({...match,retry:choice});
+        setError(reason.message || 'Die Änderung konnte nicht bestätigt werden.');
+      }
+    }
     finally { setBusy(false); }
   }
   async function addShared(event) {
@@ -64,19 +97,7 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
       setError('Bitte prüfe Artikelname (bis 120 Zeichen) und Einheit (bis 32 Zeichen).');
       return;
     }
-    setBusy(true);
-    setError('');
-    try {
-      intent.current ??= model.sharedItemCreation(household.id, {name, unit,
-        quantity: Number(fields.get('quantity')), recipient: fields.get('recipient')});
-      await intent.current();
-      setItems(await model.getPrivateItems());
-      intent.current = null;
-      setAdding(false);
-      setNotice('Artikel in der Gemeinschaftsliste gespeichert.');
-      setRefresh(n => n + 1);
-    } catch (reason) { setError(reason.message || 'Speichern fehlgeschlagen.'); }
-    finally { setBusy(false); }
+    await commit({name,unit,quantity:Number(fields.get('quantity')),recipient:fields.get('recipient')});
   }
   const visible = showShared ? shared : items;
   return <>
@@ -89,24 +110,25 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
     <h2>{showShared ? household?.name ?? 'Gemeinschaftsliste' : 'Persönliche Artikel'}</h2>
     {!visible ? <p role="status">Liste wird geladen …</p> : visible.length === 0 ?
       <p>{showShared ? 'Die Gemeinschaftsliste ist leer.' : 'Deine persönliche Einkaufsliste ist leer.'}</p> :
-      <ul>{visible.map(item => <li key={item.id}>
+      showShared ? <ShoppingPositions positions={shared} model={model} homeId={household.id}
+        onWithdraw={item => prepareMove(item,true)} reload={reload} /> : <ul>{visible.map(item => <li key={item.id}>
         <strong>{item.name}</strong> · {item.quantity.toLocaleString('de-DE')} {item.unit}
-        <p>{showShared ? (item.recipient === 'ALL' ? 'Für alle' : 'Für ' + item.ownerName) :
-          item.householdName ?? 'Privat'}</p>
-        {!showShared && item.privateNote && <p>Private Notiz: {item.privateNote}</p>}
-        {household && (!showShared || item.recipient === 'SELF') &&
-          <button type="button" disabled={busy} onClick={() => {
-            setTarget({...item, back: showShared || Boolean(item.householdId)}); setError(''); setNotice('');
-          }}>{showShared || item.householdId ? 'Zurück auf meine private Liste' : 'Auf die Gemeinschaftsliste verschieben'}</button>}
+        <p>{item.householdName ?? 'Privat'}</p>
+        {item.privateNote && <p>Private Notiz: {item.privateNote}</p>}
+        {household && <button type="button" disabled={busy} onClick={() => prepareMove(item,Boolean(item.householdId))}>
+          {item.householdId ? 'Zurück auf meine private Liste' : 'Auf die Gemeinschaftsliste verschieben'}</button>}
       </li>)}</ul>}
-    {target && <section aria-label="Verschieben bestätigen"><h3>{target.name}</h3>
+    {match && <MatchChoice match={match} busy={busy} onChoose={choice => commit(match.input, match.source, choice)}
+      onCancel={() => {setMatch(null); setTarget(null); setAdding(false); intent.current = null;}} />}
+    {!match && target && <section aria-label="Verschieben bestätigen"><h3>{target.name}</h3>
       <p>{target.back ? 'Diesen eigenen Anteil zurück in deine private Liste verschieben?' :
         'Diesen Artikel mit „' + household.name + '“ teilen? Deine private Notiz bleibt bei dir.'}</p>
       <p>{target.quantity.toLocaleString('de-DE')} {target.unit}</p>
-      <div className="profile-actions"><button className="sp-button" disabled={busy} onClick={move}>Verschieben bestätigen</button>
-        <button disabled={busy} onClick={() => setTarget(null)}>Abbrechen</button></div>
+      <div className="profile-actions"><button className="sp-button" disabled={busy}
+        onClick={() => commit(target,target)}>Verschieben bestätigen</button>
+        <button disabled={busy} onClick={() => {setTarget(null); intent.current = null;}}>Abbrechen</button></div>
     </section>}
-    {adding ? <form onSubmit={addShared} onChange={() => {intent.current = null; setError('');}}>
+    {!match && (adding ? <form onSubmit={addShared} onChange={() => {intent.current = null; setError('');}}>
       <fieldset disabled={busy}><legend>Gemeinsamen Artikel hinzufügen</legend>
         <label>Artikelname<input autoFocus className="sp-input" name="name" required /></label>
         <label>Menge<input className="sp-input" name="quantity" type="number" min=".001" max="999999999.999"
@@ -121,12 +143,8 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
       </fieldset>
     </form> : <button type="button" className="sp-button" disabled={busy || (showShared && !household)}
       onClick={showShared ? () => {setAdding(true); setError(''); setNotice('');} : onCreate}>
-      {showShared ? 'Gemeinsamen Artikel hinzufügen' : 'Privaten Artikel hinzufügen'}</button>}
-    {showShared && household && shared && <ShoppingTrips model={model} householdId={household.id} items={shared}
-      refreshLists={async () => {
-        const [personal, common] = await Promise.all([model.getPrivateItems(), model.getSharedItems(household.id)]);
-        setItems(personal);
-        setShared(common);
-      }} />}
+      {showShared ? 'Gemeinsamen Artikel hinzufügen' : 'Privaten Artikel hinzufügen'}</button>)}
+    {showShared && household && shared && <ShoppingTrips model={model} householdId={household.id}
+      items={shared.flatMap(position => position.shares)} refreshLists={reload} />}
   </>;
 }

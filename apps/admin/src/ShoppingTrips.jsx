@@ -68,7 +68,11 @@ export function ShoppingTrips({ model, householdId, items, refreshLists }) {
   async function saveQuantity(quantity) {
     const updated = await model.setTripQuantity(householdId, mine.id, item.id, quantity, mine.version);
     setTrips(current => current.map(trip => trip.id === updated.id ? updated : trip));
-    setNotice(quantity > 0 ? 'Menge im eigenen Einkauf gespeichert.' : 'Haken zurückgenommen.');
+    if (updated.notice === 'ALREADY_MARKED') {
+      setNotice('Diese Menge ist bereits in deinem Korb.');
+    } else {
+      setNotice(quantity > 0 ? 'Menge im eigenen Einkauf gespeichert.' : 'Haken zurückgenommen.');
+    }
   }
   async function finish(event) {
     event.preventDefault();

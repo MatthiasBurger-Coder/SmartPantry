@@ -26,6 +26,10 @@ test('F18–22 · Alex ordnet Lisa ein Glas zu, korrigiert oder schließt erst n
   fireEvent.click(button('Menge im Korb speichern'));
   await screen.findByText('Menge im eigenen Einkauf gespeichert.');
   expect(model.setTripQuantity).toHaveBeenCalledWith('home','a','lisa-glass',1,1);
+  model.setTripQuantity.mockResolvedValueOnce({...updated,notice:'ALREADY_MARKED'});
+  fireEvent.click(button('Menge im Korb speichern'));
+  await screen.findByText('Diese Menge ist bereits in deinem Korb.');
+  expect(model.setTripQuantity).toHaveBeenLastCalledWith('home','a','lisa-glass',1,2);
   expect(screen.getByText('Brot · 1 Stück für Lisa · von Lisa abgehakt')).toBeTruthy();
   fireEvent.click(button('Einkauf abschließen'));
   await screen.findByRole('group',{name:'Auswahl prüfen'});

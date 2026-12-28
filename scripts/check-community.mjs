@@ -154,7 +154,7 @@ try {
   await button('Gemeinschaftsliste');
   await expect(page.getByText('Die Gemeinschaftsliste ist leer.')).toBeVisible();
 
-  async function addShared(name, recipient) {
+  async function addShared(name, recipient, combine = false) {
     const matches = page.getByRole('listitem').filter({hasText:name});
     const previousCount = await matches.count();
     await button('Gemeinsamen Artikel hinzufügen');
@@ -162,7 +162,15 @@ try {
     await field('Einheit', 'Stück');
     await page.getByRole('combobox', {name:'Bedarf', exact:true}).selectOption(recipient);
     await button('Hinzufügen');
-    await expect(matches).toHaveCount(previousCount + 1);
+    if (combine) {
+      await button('Menge zusammenfassen');
+      await expect(matches).toHaveCount(previousCount);
+      const summary = matches.locator('summary');
+      await expect(summary).toContainText('2 Stück');
+      if (!await matches.locator('details').evaluate(details => details.open)) await summary.click();
+      await expect(matches.getByText('Für Lisa',{exact:true})).toBeVisible();
+      await expect(matches.getByText('Für Alex',{exact:true})).toBeVisible();
+    } else await expect(matches).toHaveCount(previousCount + 1);
   }
   await addShared('Brot', 'SELF');
   await addShared('Milch', 'ALL');
@@ -201,7 +209,24 @@ try {
   await addShared('Glas', 'SELF');
   page = memberPage;
   await sharedList();
-  await addShared('Glas', 'SELF');
+  await addShared('Glas', 'SELF', true);
+  const glasses = page.getByRole('listitem').filter({hasText:'Glas'});
+  await glasses.getByRole('button',{name:'Eigene offene Menge ändern'}).click();
+  await field('Neue offene Menge','2');
+  await button('Änderung speichern');
+  await expect(glasses.locator('summary')).toContainText('3 Stück');
+  await glasses.getByRole('button',{name:'Eigene offene Menge ändern'}).click();
+  await field('Neue offene Menge','1');
+  await button('Änderung speichern');
+  await expect(glasses.locator('summary')).toContainText('2 Stück');
+  await glasses.getByRole('button',{name:'Gemeinsame Bezeichnung ändern'}).click();
+  await field('Gemeinsame Bezeichnung','Glasware');
+  await button('Änderung speichern');
+  await expect(glasses.locator('summary')).toContainText('Glasware');
+  await glasses.getByRole('button',{name:'Gemeinsame Bezeichnung ändern'}).click();
+  await field('Gemeinsame Bezeichnung','Glas');
+  await button('Änderung speichern');
+  await expect(glasses.locator('summary')).toHaveText('Glas · 2 Stück');
   await button('Einkauf starten');
   await selectDemand('Brot', 'Lisa');
   await button('Menge im Korb speichern');
@@ -278,10 +303,20 @@ try {
   await page.goto(again);
   await expect(page.getByRole('alert')).toContainText('ungültig');
   await button('Zurück');
+  await button('Benachrichtigungen');
+  await expect(page.getByText('Du hast keine Hinweise.')).toBeVisible();
   await button('Abmelden');
   await expect(page.getByRole('heading', {name: 'Anmelden'})).toBeVisible();
   page = adminPage;
-  await button('Neu laden');
+  await button('Übersicht');
+  await page.getByRole('button',{name:'Benachrichtigungen',exact:true}).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading',{name:'Benachrichtigungen'})).toBeFocused();
+  await expect(page.getByText('Offene Mengen prüfen')).toBeVisible();
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), []);
+  await button('Gemeinschaftsliste ansehen');
+  await expect(page.getByRole('heading',{name:'Wohnung'})).toBeVisible();
+  await button('Gemeinschaften');
   await button('Haushalt auflösen');
   await button('Abbrechen');
   await expect(page.getByRole('heading',{name:'Wohnung'})).toBeVisible();
@@ -292,7 +327,11 @@ try {
   await expect(page.getByRole('listitem').filter({hasText:'Kaffee'})).toContainText('Mahlgrad prüfen');
   await expect(page.getByRole('listitem').filter({hasText:'Glas'})).toContainText('Privat');
   await expect(page.getByRole('listitem').filter({hasText:'Milch'})).toHaveCount(0);
-  console.log('Haushalt und Einladungen, Privat-/Gemeinschaftslisten, parallele Einkäufe, Abschluss mit Antwortverlust, Entfernung, Austritt und Auflösung in Chromium geprüft.');
+  await button('Übersicht');
+  await button('Benachrichtigungen');
+  await expect(page.getByText('Das Ziel ist nicht mehr verfügbar.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Gemeinschaftsliste ansehen'})).toHaveCount(0);
+  console.log('Haushalt und Einladungen, Privat-/Gemeinschaftslisten, parallele Einkäufe, Abschluss mit Antwortverlust, Entfernung, Austritt, Auflösung und kontogebundene Hinweise in Chromium geprüft.');
 } finally {
   await browser.close();
 }
