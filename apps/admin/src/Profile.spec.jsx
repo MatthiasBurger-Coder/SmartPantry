@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Account } from './Account';
 
 const alex = { id: '550e8400-e29b-41d4-a716-446655440000', displayName: 'Alex' };
@@ -12,11 +12,19 @@ const address = { street: 'Testweg', houseNumber: '12a', postalCode: '01067', ci
 const click = name => fireEvent.click(screen.getByRole('button', { name }));
 const change = (name, value) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
 
+async function overview(name) {
+  const heading = await screen.findByRole('heading', { name: `Guten Morgen, ${name}!` });
+  expect(document.activeElement).toBe(heading);
+  const account = screen.getByRole('region', { name: 'Benutzerkonto' });
+  expect(within(account).getByText(name)).toBeTruthy();
+  expect(screen.getByText('Familie Alex (3 Mitglieder)')).toBeTruthy();
+}
+
 async function open(data = empty) {
   const request = vi.fn().mockResolvedValueOnce(Response.json(alex)).mockResolvedValueOnce(Response.json(data));
   vi.stubGlobal('fetch', request);
   render(<Account />);
-  await screen.findByText('Alex');
+  await overview('Alex');
   click('Mein Profil');
   await screen.findByLabelText('Anzeigename');
   return request;
@@ -26,6 +34,60 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   localStorage.clear();
+});
+
+test.each([null, 'Testhaushalt'])('HOME-01 · Übersicht unabhängig vom Haushalt (%j)', async household => {
+  const displayName = 'Alexandra ' + 'M'.repeat(60);
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ ...alex, displayName, household }));
+  vi.stubGlobal('fetch', request);
+  render(<Account />);
+  await overview(displayName);
+  expect(screen.getByRole('button', { name: 'Übersicht' }).getAttribute('aria-current')).toBe('page');
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('HOME-05a · abgelehnter Anzeigename bleibt im Editor und ändert die Übersicht nicht', async () => {
+  const request = await open();
+  change('Anzeigename', 'Pat');
+  request.mockResolvedValueOnce(Response.json({ fields: ['displayName'] }, { status: 400 }));
+  click('Speichern');
+  expect((await screen.findByRole('alert')).textContent).toContain('Anzeigename');
+  expect(document.activeElement).toBe(screen.getByLabelText('Anzeigename'));
+  click('Abbrechen');
+  await overview('Alex');
+});
+
+test('HOME-05a · verlorene Antwort erfordert GET und wiederholt das Speichern nicht', async () => {
+  const request = await open();
+  change('Anzeigename', 'Sam');
+  request.mockRejectedValueOnce(Error()).mockResolvedValueOnce(Response.json({ ...empty, displayName: 'Sam' }));
+  click('Speichern');
+  await screen.findByRole('button', { name: 'Profil neu laden' });
+  expect(screen.queryByRole('button', { name: 'Speichern' })).toBeNull();
+  click('Profil neu laden');
+  await screen.findByRole('button', { name: 'Speichern' });
+  expect(screen.getByLabelText('Anzeigename').value).toBe('Sam');
+  click('Abbrechen');
+  await overview('Sam');
+  expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET', 'PATCH', 'GET']);
+});
+
+test('HOME-06a · ein anderer Tab beendet die Übersicht samt Auswahl und Rückmeldung', async () => {
+  const request = vi.fn().mockResolvedValueOnce(Response.json(alex))
+    .mockResolvedValueOnce(Response.json({ ...alex, id: '550e8400-e29b-41d4-a716-446655440001', displayName: 'Bea' }));
+  vi.stubGlobal('fetch', request);
+  render(<Account />);
+  await overview('Alex');
+  fireEvent.click(screen.getByLabelText('Eier (10er Pack)'));
+  click('Bon hochladen');
+  fireEvent(window, new StorageEvent('storage', { key: 'sp-login', newValue: '1' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('navigation')).toBeNull();
+  change('E-Mail-Adresse', 'bea@example.invalid');
+  change('Passwort', 'synthetisches Passwort');
+  click('Anmelden');
+  await overview('Bea');
+  expect(screen.getAllByRole('checkbox').every(box => !box.checked)).toBe(true);
 });
 
 test('Rückkehr zum Tab zeigt bei abgelaufener Sitzung keinen Entwurf', async () => {
@@ -52,6 +114,7 @@ test('P54-1 · Abbruch verwirft den Entwurf und öffnet das Profil erneut vom Se
   expect(screen.getByRole('button', { name: 'Abmelden' }).disabled).toBe(false);
   change('Anzeigename', 'Entwurf');
   click('Abbrechen');
+  await overview('Alex');
   request.mockResolvedValueOnce(Response.json(empty));
   click('Mein Profil');
   expect((await screen.findByLabelText('Anzeigename')).value).toBe('Alex');
@@ -73,7 +136,7 @@ test('P54-2 · Teilanschrift blockieren, vollständig senden und bestätigten Na
   change('Ort', address.city);
   request.mockResolvedValueOnce(Response.json({ ...empty, displayName: 'Bestätigt', address }));
   click('Speichern');
-  await screen.findByText('Bestätigt');
+  await overview('Bestätigt');
   expect(request.mock.calls[2][0]).toBe('/api/v1/me/profile');
   expect(request.mock.calls[2][1].method).toBe('PATCH');
   expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ displayName: 'Test', address });
@@ -92,7 +155,7 @@ test.each([
   else change(name, name === 'Hausnummer' ? '13' : '');
   request.mockResolvedValueOnce(Response.json({ ...data, ...patch }));
   click('Speichern');
-  await screen.findByText('Alex');
+  await overview('Alex');
   expect(JSON.parse(request.mock.calls[2][1].body)).toEqual(patch);
 });
 
@@ -145,10 +208,10 @@ test.each(['GET','PATCH'])('P54-3 · späte %s-Antwort nach Kontowechsel ignorie
   change('E-Mail-Adresse', 'bea@example.invalid');
   change('Passwort', 'synthetisches Passwort');
   click('Anmelden');
-  await screen.findByText('Bea');
+  await overview('Bea');
   await act(async () => late.resolve(Response.json({ ...empty, firstName: 'Privat' })));
   fireEvent.popState(window);
-  expect(screen.getByText('Bea')).toBeTruthy();
+  await overview('Bea');
   expect(screen.queryByDisplayValue('Privat')).toBeNull();
   expect(screen.queryByDisplayValue(empty.email)).toBeNull();
 });

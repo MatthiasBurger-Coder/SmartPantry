@@ -1,4 +1,4 @@
-# PC-Übersicht · Komponentenprüfung für #69
+# PC-Übersicht · Integration für #68 und Komponenten für #69
 
 Ausgangspunkt ist `183056f2` mit „Mein Konto“ in `Account.jsx`. Maßgeblich sind
 die Tabellen in [#67](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/67)
@@ -7,22 +7,44 @@ Der Sichtvergleich verwendet die eingebettete PC-Minimalansicht der Notiz
 „Startbildschirm“ (1344 × 756). Das separat bezeichnete Original mit 1347 × 756
 lag für einen pixelgenauen Vergleich nicht vor.
 
-## Einbindung durch #68
+## Einbindung durch [#68](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/68)
 
-[DashboardDemo.jsx](../apps/admin/src/DashboardDemo.jsx) stellt den gemeinsamen
-Kontext für die gesamte Übersicht bereit. `DemoNavigation` gehört oben in die
-Seitenleiste, `DemoSettings` zwischen Profil und Abmeldung, `DemoTools` neben
-die Begrüßung und `DemoContent` unter die Kopfzeile. Den Kontext nur in der
-angemeldeten Übersicht einhängen und bei Sitzungsende entfernen. Bei direktem
-Kontowechsel den React-Key wechseln. Der Anzeigename eignet sich dafür nicht,
-da zwei Konten gleich heißen können. Keine Kontodaten an die Demo weitergeben.
+[Account.jsx](../apps/admin/src/Account.jsx) zeigt die Übersicht ausschließlich
+im Zustand `account`. Beide Namensstellen und die Initialen verwenden den
+bestätigten Anzeigenamen aus `createAccount`. Die Demo erhält keine Kontodaten.
+Beim Wechsel zum Profil, zur Sitzungsprüfung oder zur Abmeldung wird die
+Übersicht samt Auswahl und Rückmeldungen entfernt. Das bestehende Profilformular
+bleibt für alle Änderungen zuständig. Die Suche liegt außerhalb des Formulars.
 
-Der [Testrahmen](../apps/admin/tests/dashboard.jsx) bildet die Platzverhältnisse
-mit synthetischen Daten nach. Er gehört nicht zum Einstieg der Anwendung.
-Die Prüfung der echten Anmeldung, des Profilwechsels und der Abmeldung bleibt
-für #68 und #70 offen.
+Der separate Testrahmen aus #69 entfällt. Der [Browservergleich](../e2e/dashboard-demo.spec.mjs)
+öffnet den PC-Client über `/` mit einer simulierten Sitzung. Die Kontoskripte
+verwenden echte Dienste und synthetische Konten.
 
-## Lokaler Nachweis am 28.12.2026
+## Lokaler Integrationsnachweis für #68 am 28.12.2026
+
+Arbeitsstand auf `ed9d6b7`, Ubuntu in WSL, Node 24.19.0, Chromium,
+isolierte Compose-Dienste mit Spring Boot, PostgreSQL 18 und Mailpit.
+Die beiden optionalen Argumente der Kontoskripte sind der Vite- und der Mailpit-Port.
+
+| Kriterium | Prüffall und Ergebnis |
+| --- | --- |
+| HOME-01 | Anmeldung und Wiederherstellung zeigen den Namen in Begrüßung und Seitenleiste. Komponententests prüfen lange Namen mit und ohne simulierten Haushalt. Die Sitzungsantwort des echten Dienstes erfordert keinen Haushalt. |
+| HOME-05 | `node scripts/check-profile.mjs 48173 48025` bestätigt Alex → Sam an beiden Stellen auch nach Neuladen. Abbruch von Pat erzeugt kein PATCH. |
+| HOME-05a | Ungültiger Ländercode führt zu HTTP 400 und Fokus am Feld. Sam bleibt erhalten. Nach erfolgreicher Speicherung von Kim und Verlust der Antwort zeigt ein neuer GET den bestätigten Namen. Kein automatischer zweiter Schreibversuch. |
+| HOME-06 und HOME-06a | `node scripts/check-account.mjs 48173 48025` prüft unterbrochene Abmeldung über Neuladen und Wiederverbindung hinweg. Der alte Cookie wird abgewiesen. Das Profilskript prüft Zurück und Direktaufruf nach Abmeldung in einem zweiten Tab. Vitest prüft verspätete GET- und PATCH-Antworten nach Kontowechsel sowie 401. |
+
+Alle 26 Node-Tests (`npm run test:node`), 37 Webtests (`npm run test:web`),
+die Architekturprüfung (`npm run test:architecture`) und der Produktionsbuild
+(`npm run build -w @smartpantry/admin`) bestanden. Nach Beenden des lokalen
+Vite-Servers für die Kontotests bestand `npx playwright test dashboard-demo profile.spec`
+mit sieben Fällen. Darunter waren der Fokusweg zum Profil und axe in beiden
+Designs, ein Sitzungsablauf mit offenem Demohinweis und ein verspäteter
+Profilabruf nach Abmeldung.
+
+Die separate Gesamtabnahme des Epics gehört zu #70. Ein realer Haushalt und
+ein physisches Android-Gerät waren nicht Teil dieser PC-Prüfung.
+
+## Früherer Komponentennachweis zu #69 am 28.12.2026
 
 Geprüft wurde der Arbeitsstand zu #69 in einer separaten Ubuntu-WSL-Kopie
 mit Node 24.19.0 und `npm ci`. Die vorhandenen WSL-Paketlinks ließen sich
@@ -36,4 +58,4 @@ unter Windows beim ersten Testlauf nicht auflösen.
 
 - `npm run test:web` bestand mit 32 Tests einschließlich [Komponententests](../apps/admin/src/DashboardDemo.spec.jsx).
 - `npx playwright test dashboard-demo` bestand mit zwei [Chromium-Tests](../e2e/dashboard-demo.spec.mjs). Der erste erzeugt `dashboard.png` im Playwright-Ergebnisordner.
-- `npm run test:architecture` und `npm run build -w @smartpantry/admin` bestanden. Der Produktionsbuild enthält bis zur Einbindung nur den bisherigen Kontobereich.
+- `npm run test:architecture` und `npm run build -w @smartpantry/admin` bestanden. Der damalige Produktionsbuild enthielt noch den bisherigen Kontobereich.

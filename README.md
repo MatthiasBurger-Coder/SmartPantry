@@ -35,6 +35,12 @@ Außerhalb isolierter Tests `SMARTPANTRY_LOCAL_TEST` weglassen, HTTPS und ausdr�
 
 ### Mein Profil
 
+Am PC öffnet sich nach der Anmeldung die [Übersicht](docs/dashboard-demo.md).
+Begrüßung und Benutzerkonto zeigen den bestätigten Anzeigenamen. „Mein Profil“
+und „Abmelden“ stehen unten in der Seitenleiste. Die vier Kacheln und beide
+Vorschauen enthalten feste Beispieldaten. Auch „Familie Alex“ ist ein Beispiel.
+Häkchen gelten nur für die geöffnete Übersicht.
+
 Nach der Anmeldung auf dem PC oder unter Android „Mein Profil“ wählen. Ein Haushalt ist dafür nicht erforderlich. Der Anzeigename ist Pflicht, die E-Mail-Adresse ist schreibgeschützt. Vorname, Nachname und Telefonnummer lassen sich einzeln leeren. Die Telefonnummer mit Pluszeichen und Ländervorwahl eingeben.
 
 Die Anschrift ist freiwillig. Straße, Hausnummer, Postleitzahl, Ort und Ländercode zusammen eingeben. Der Adresszusatz ist optional. „Anschrift entfernen“ löscht die Anschrift erst beim Speichern. „Abbrechen“ verwirft den Entwurf. Auf dem zweiten Gerät das Profil erneut öffnen, um die gespeicherten Angaben abzurufen. Bei einer unterbrochenen Übertragung vor weiteren Änderungen neu laden.

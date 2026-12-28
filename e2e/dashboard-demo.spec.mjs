@@ -5,7 +5,10 @@ test.use({ viewport: { width: 1347, height: 756 } });
 test.describe.configure({ timeout: 30000 });
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/tests/dashboard.html');
+  await page.route('**/api/v1/session', route => route.fulfill({ json: {
+    id: '550e8400-e29b-41d4-a716-446655440000', displayName: 'Alex'
+  } }));
+  await page.goto('/');
   await expect(page.getByText('14 Produkte')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 });
@@ -28,7 +31,7 @@ test('HOME-02 · vier Kacheln über zwei gleich breiten Vorschauen', async ({ pa
     .toEqual([1347, 756]);
   const path = testInfo.outputPath('dashboard.png');
   await page.screenshot({ path });
-  await testInfo.attach('Übersicht im Testrahmen', { path, contentType: 'image/png' });
+  await testInfo.attach('Übersicht mit synthetischer Sitzung', { path, contentType: 'image/png' });
   expect((await new AxeBuilder({ page }).analyze()).violations.map(item => item.id)).toEqual([]);
 });
 
