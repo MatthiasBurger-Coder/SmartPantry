@@ -5,11 +5,12 @@ import { randomUUID } from 'expo-crypto';
 import * as secure from 'expo-secure-store';
 import tokens from '@smartpantry/design-system/native';
 import { createAccount } from '@smartpantry/api';
+import { Dashboard } from './Dashboard';
 import { ProfileFields } from './ProfileFields';
 
 const storage = { get: secure.getItemAsync, set: secure.setItemAsync, remove: secure.deleteItemAsync };
 const titles = { login: 'Anmelden', register: 'Konto erstellen', verify: 'E-Mail bestätigen',
-  account: 'Mein Konto', profile: 'Mein Profil', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
+  profile: 'Mein Profil', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
 
 export function Account({ request, diagnose }: { request: typeof fetch; diagnose: () => void }) {
   const [model] = useState(() => createAccount({ request, android: true, uuid: randomUUID, storage }));
@@ -50,6 +51,11 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
     });
     return () => back.remove();
   }, [model, profile, saving]);
+
+  if (s.screen === 'account') {
+    return <Dashboard displayName={s.name} busy={s.busy} message={s.message}
+      onProfile={() => void model.act('profile')} onLogout={() => void model.act('logout')} />;
+  }
 
   const text = { color: c.text, fontSize: 16 };
   const button = (label: string, action: Parameters<typeof model.act>[0], primary = false, until = 0) => {
@@ -98,7 +104,6 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
       {login && button('Konto erstellen', 'register')}
       {login && button('E-Mail bestätigen', 'verify')}
       {(verify || register) && button('Zur Anmeldung', 'login')}
-      {s.screen === 'account' && <><Text style={text}>{s.name}</Text>{button('Mein Profil', 'profile', true)}</>}
       {profile && <>
         {s.busy && <Text accessibilityLiveRegion="polite" style={text}>
           {saving ? 'Profil wird gespeichert …' : 'Profil wird geladen …'}
@@ -111,7 +116,7 @@ export function Account({ request, diagnose }: { request: typeof fetch; diagnose
         {s.reloadProfile && button('Neu laden', 'profile', true)}
         {button('Abbrechen', 'cancelProfile')}
       </>}
-      {(profile || s.screen === 'account') && button('Abmelden', 'logout')}
+      {profile && button('Abmelden', 'logout')}
       {s.screen === 'pending' && button('Abmeldung wiederholen', 'logout', true)}
     </View>
     {login && <Pressable accessibilityRole="button" disabled={s.busy} onPress={diagnose} style={{ padding: 14 }}>
