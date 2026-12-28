@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 const amount = value => value.toLocaleString('de-DE', {maximumFractionDigits: 3});
 const recipient = item => item.ownerName ?? 'alle';
@@ -6,7 +6,16 @@ const thousandths = value => Math.round(value * 1000);
 
 export function ShoppingTrips({ model, householdId, items, refreshLists, children, onDenied }) {
   const [trips, setTrips] = useState(null);
-  const [scope, setScope] = useState(null);
+  const [activation, setActivation] = useState(null);
+  const scope = activation?.position;
+  const cancelSelection = useRef(null);
+  const selectionTitle = useId();
+  useLayoutEffect(() => {
+    if (!activation) return;
+    const target = cancelSelection.current;
+    target.focus({preventScroll:true});
+    target.scrollIntoView?.({block:'center'});
+  }, [activation]);
   const choices = scope ? items.filter(row => scope.shares.some(share => share.id === row.id)) : items;
   const [selected, setSelected] = useState('');
   const [review, setReview] = useState(null);
@@ -44,7 +53,7 @@ export function ShoppingTrips({ model, householdId, items, refreshLists, childre
     taken.reduce((sum, row) => sum + thousandths(row.quantity), 0)) / 1000 : 0;
 
   function clearDraft() {
-    setScope(null);
+    setActivation(null);
     setReview(null);
     setExcluded([]);
     finishIntent.current = null;
@@ -107,7 +116,8 @@ export function ShoppingTrips({ model, householdId, items, refreshLists, childre
   return <>
     {children?.(trips, position => {
       clearDraft();
-      setScope(position);
+      // Auch dieselbe Karte löst bei jeder Aktivierung eine neue Fokusübergabe aus.
+      setActivation({position});
       setError('');
       setNotice('');
     }, busy || !!review || discard)}
@@ -115,8 +125,8 @@ export function ShoppingTrips({ model, householdId, items, refreshLists, childre
     <h3>Einkäufe</h3>
     {trips?.length === 0 && <p>Noch keine Einkäufe.</p>}
     {scope && <div className="profile-actions">
-      <strong>{scope.name} · Anteil auswählen</strong>
-      <button type="button" autoFocus disabled={busy} onClick={clearDraft}>Abbrechen</button>
+      <strong id={selectionTitle}>{scope.name} · Anteil auswählen</strong>
+      <button type="button" ref={cancelSelection} aria-describedby={selectionTitle} disabled={busy} onClick={clearDraft}>Abbrechen</button>
     </div>}
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
