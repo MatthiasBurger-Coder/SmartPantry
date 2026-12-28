@@ -156,12 +156,37 @@ ADB und UIAutomator bedienten die installierte App. Playwright bediente
 Chromium. Native Registrierung, TalkBack und Offlinebetrieb waren
 außerhalb dieses Login-Durchlaufs.
 
+### Parallele Online-Einkäufe auf zwei Android-Emulatoren und einem PC
+
+Für #89 A2 bediente UIAutomator die installierte App auf zwei Android-13-Emulatoren
+(API 33, 720 × 1280, Version 0.1.3, APK wie oben). Playwright bediente
+Chromium 161 unter Windows. Beide nativen Sitzungen und die Browsersitzung
+nutzten denselben Testserver mit PostgreSQL 18.
+
+1. QA Alex legte am PC zwei Gläser und ein Brot für alle an. QA Lisa trat
+   auf dem ersten Android-Gerät über ihre persönliche Einladung bei und
+   speicherte ein Glas in ihrem Korb. [Lisas nativer Korb](../e2e/android/iteration-8-einkauf-glas.png).
+2. Auf dem zweiten Android-Gerät sah QA Alex Lisas reserviertes Glas und
+   speicherte das Brot im eigenen Korb. Chromium zeigte zeitgleich ein Glas
+   bei Lisa und ein Brot bei Alex. [Beide Körbe auf Android](../e2e/android/iteration-8-einkauf-brot.png)
+   und [beide Körbe am PC](../e2e/pc/iteration-8-zwei-android-koerbe.png).
+3. Nach Lisas „Fertig“ aktualisierte Alex die Einkäufe auf dem zweiten Gerät.
+   Sein Brot war weiterhin abgehakt, Lisas Korb war geschlossen. Alex
+   bestätigte anschließend das Brot. Beide Geräte und Chromium zeigten
+   nach dem Aktualisieren ein verbleibendes Glas.
+4. Über die kontogebundene API wurden beide archivierten Einkäufe einzeln
+   gelesen. Lisas Abschluss enthielt genau ein Glas, Alex' Abschluss genau
+   ein Brot. Beide Konten hatten keinen offenen Korb mehr.
+
+Für die Offlineabnahme fehlen Flugmodus, App-Neustart und Wiederverbindung
+zwischen dem lokalen Abhaken und der serverseitigen Bestätigung.
+
 | Kriterium | Soll | Nachweis und offene Prüfung |
 | --- | --- | --- |
 | A1 · Konto und Haushalt | Der Admin gründet, lädt ein und benennt den Haushalt. Nur das eingeladene Konto kann beitreten. | Chromium prüft zwei Links, Ersatz und verbrauchte Links. Die installierte Android-App bestätigt den Beitritt über den personalisierten Link und zeigt dieselben Mitglieder wie Chromium. PostgreSQL und MockMvc prüfen den Ablauf nach 24 Stunden, die fremde Adresse und zwei konkurrierende Beitritte sowie Gründung gegen Beitritt. |
-| A2 · Einkauf über Geräte | Ein offline abgehaktes Glas und parallel gekauftes Brot müssen nach Wiederverbindung getrennt im Archiv erscheinen. | Für den Onlinepfad sind Teilreservierung, parallele Körbe, Abschluss und Antwortverlust in #80/#81 belegt. Der Lauf mit PC und zwei Android-Instanzen einschließlich Flugmodus, Neustart, Abgleich und Vergleich beider Gerätearchive steht aus. Er benötigt den Abgleich aus #84 und die lokale Warteschlange aus #85. |
+| A2 · Einkauf über Geräte | Ein offline abgehaktes Glas und parallel gekauftes Brot müssen nach Wiederverbindung getrennt im Archiv erscheinen. | Zwei Android-Geräte und Chromium bestätigten online die getrennten Körbe, beide Archive und die Restmenge. Flugmodus, Neustart und Abgleich mit der lokalen Warteschlange aus #85 stehen aus. |
 | A3 · Ausscheiden | Bei Austritt, Entfernung und Auflösung bleiben die jeweils vorgesehenen privaten Anteile erhalten. Entzogene Rechte müssen auch nach Wiederverbindung gelten. | Die PostgreSQL-Fälle beginnen mit getrennten Testhaushalten. Sie prüfen bestehende Sitzungen, Wiederholung, neue Mitgliedschaft, private Notizen, Rollback und konkurrierende Auflösung. Der Chromium-Lauf prüft die Dialoge und Listen danach. Eine vor Entzug auf Android gespeicherte und später abgelehnte Offlineänderung bleibt offen. |
-| A4 · Abdeckung | Je Fachregel müssen Soll, beobachtete Plattform und verbleibende Lücke erkennbar sein. | Die folgende Zuordnung ergänzt die ticketbezogenen Prüfberichte. Für die Gesamtabnahme fehlen die native Zweigeräteprüfung, die Offlinebelege und die in den Tickets genannten Produktentscheidungen. |
+| A4 · Abdeckung | Je Fachregel müssen Soll, beobachtete Plattform und verbleibende Lücke erkennbar sein. | Die folgende Zuordnung ergänzt die ticketbezogenen Prüfberichte. Für die Gesamtabnahme fehlen die nativen Offlinebelege und die in den Tickets genannten Produktentscheidungen. |
 
 | Fachregeln | Erwartung | PC und Backend | Android |
 | --- | --- | --- | --- |
@@ -170,7 +195,7 @@ außerhalb dieses Login-Durchlaufs.
 | F05–F07, F13, F20 | Beim Teilen, Zusammenfassen und Zurückholen bleiben persönliche Anteile und „Für alle“ unterscheidbar. | #78 deckt Sichtbarkeit, private Notizen und Zuordnung ab. In #79 werden persönlich zugeordnete Mengen nach bewusster Auswahl gruppiert und einzeln korrigiert. Rechte an fremden Anteilen und „Für alle“ bleiben im Refinement. | Komponenten prüfen Ansichten, Verschieben, Zurückholen und die drei Entscheidungen „Zusammenfassen“, „Separat“ und „Abbrechen“ mit zwei Gläsern. |
 | F08–F11, F24 | Mengen beim Ausscheiden erhalten, Auflösung bestätigen, betroffene Haken schützen | In `3ead5e1` prüfen echte Transaktionen die Rückübertragung, den Verlust einer Bestätigung, veraltete Vorschau und den Abbruch bei Datenbankfehlern. Ein Admin kann nicht regulär austreten. Die Zuständigkeit für fremde Körbe sowie der Anschluss der Kontolöschung aus #1 sind offen. | Bestätigungsdialoge sind komponentengeprüft. Die Gerätereaktion auf zwischenzeitlich entzogene Rechte im Offlinebetrieb steht aus. |
 | F17 | Eine kontogebundene Glocke zeigt Hinweise und berücksichtigt entzogene Rechte am Ziel. | Ergebnis und Plattformprüfung werden unter #86 geführt. | Für die native Zugänglichkeit zählt die gesonderte TalkBack-Prüfung. |
-| F18, F19, F21, F22 | Teilmengen je Person getrennt abhaken, korrigieren und nur den eigenen Einkauf abschließen. | Onlinepfad mit zwei Konten, Konflikt, Antwortverlust und Archiv gemäß #80/#81 geprüft. | Komponenten prüfen Mengenauswahl und Abschluss. Der Ablauf mit echtem Offlinekorb auf zwei Geräten steht aus. |
+| F18, F19, F21, F22 | Teilmengen je Person getrennt abhaken, korrigieren und nur den eigenen Einkauf abschließen. | Onlinepfad mit zwei Konten, Konflikt, Antwortverlust und Archiv gemäß #80/#81 geprüft. | Zwei native Sitzungen reservierten unterschiedliche Artikel und bestätigten jeweils ihren eigenen Einkauf. Nach beiden Abschlüssen zeigten beide Geräte dieselbe Restmenge. Der Offlinekorb bleibt offen. |
 | F14, F15, F23 | Unabhängige Änderungen erhalten, gleichzeitige Änderungen nach Änderungszeit prüfen und offline gespeicherte Änderungen abgleichen. | Zeitplausibilität und Gleichstand aus #84 sind als offene Entscheidungen dokumentiert. | Für Neustart mit offener Warteschlange, Wiederverbindung und Rechteverlust fehlt der integrierte Nachweis aus #85. |
 
 Backendnachweis für Haushalt und Auflösung auf `3ead5e1`: Gradle
