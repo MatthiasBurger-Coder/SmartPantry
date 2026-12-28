@@ -335,9 +335,39 @@ async function checkCommunity(browser) {
   await button('Änderung speichern');
   await expect(glasses.locator('summary')).toHaveText(/Glas.*2 Stück/);
   await button('Einkauf starten');
+  const bread = page.getByRole('checkbox',{name:'Brot · Anteil für meinen Einkauf auswählen'});
+  await bread.click();
   await selectDemand('Brot', 'Lisa');
   await button('Menge im Korb speichern');
   await expect(page.getByText('Brot · 1 Stück für Lisa · von dir abgehakt')).toBeVisible();
+  await expect(bread).toBeChecked();
+  {
+    // Playwright emuliert den Fokus. Hier den Sichtbarkeitswechsel deterministisch auslösen.
+    const visibility = hidden => page.evaluate(value => {
+      if (value) Object.defineProperty(document,'hidden',{value:true,configurable:true});
+      else delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    },hidden);
+    for (let i=0;i<2;i++) {
+      await visibility(true);
+      await expect(page.getByText('Sitzung wird geprüft …')).toBeAttached();
+      const session = page.waitForResponse('**/api/v1/session');
+      await visibility(false);
+      assert.equal((await session).status(),200);
+      await expect(bread).toBeChecked();
+    }
+    await bread.click();
+    await selectDemand('Brot', 'Lisa');
+    await button('Haken zurücknehmen');
+    await expect(bread).not.toBeChecked();
+    await button('Einkäufe aktualisieren');
+    await expect(bread).toBeVisible();
+    await expect(bread).not.toBeChecked();
+    await bread.click();
+    await selectDemand('Brot', 'Lisa');
+    await button('Menge im Korb speichern');
+    await expect(bread).toBeChecked();
+  }
   page = adminPage;
   await sharedList();
   await expect(page.getByText('Brot · 1 Stück für Lisa · von Lisa abgehakt')).toBeVisible();

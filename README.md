@@ -55,6 +55,8 @@ Die Anschrift ist freiwillig. Straße, Hausnummer, Postleitzahl, Ort und Länder
 
 Nach dem Update von Sprint 5 kann im Browser eine erneute Anmeldung erforderlich sein. Der Sitzungscookie gilt jetzt für `/api/v1`.
 
+Beim Wechsel in einen anderen Browser-Tab blendet der PC-Client die geschützte Ansicht aus. Bei der Rückkehr prüft er die Sitzung. Mit demselben Konto und unveränderten Rechten öffnet sich die bisherige Ansicht wieder. Die Gemeinschaftsliste wird erst nach erneuter Haushaltsprüfung geladen. Bestätigte Haken kommen aus dem aktuellen Einkauf und lassen sich bis zum Abschluss korrigieren. Die Listenwahl bleibt nur im Speicher des geöffneten Tabs. [Prüfnachweise zu #98](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/98)
+
 ### Selbstregistrierung im Backend
 
 Der Anwendungsport [Registration](apps/backend/src/main/java/de/smartpantry/registration/Registration.java) nimmt Anzeigename, E-Mail-Adresse, Passwort, ausdrückliche Zustimmung und optionale Profildaten entgegen. `register` liefert nach erfolgreicher Anlage die UUID. Das Konto wartet mit `PENDING_VERIFICATION` auf die Bestätigung und hat keinen Haushaltszugriff. REST, Oberfläche, Versand, Aktivierung und Anmeldung sind außerhalb von [Issue #2](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/2).

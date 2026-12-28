@@ -45,3 +45,34 @@ for (const colorScheme of ['light','dark']) {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 }
+
+test('#98 · während der erneuten Prüfung bleibt ein entzogener Haushalt verborgen', async ({page}) => {
+  const user = {id:'550e8400-e29b-41d4-a716-446655440000',displayName:'Alex'};
+  const json = body => route => route.fulfill({json:body});
+  await page.route('**/api/v1/session',json(user));
+  await page.route('**/api/v1/me/household',json({name:'Zuhause',id:'home',role:'MEMBER'}));
+  await page.route('**/api/v1/me/shopping-list/items',json([]));
+  await page.route('**/home/shopping-list/positions',json([position('Brot','Stück')]));
+  await page.route('**/home/shopping-trips',json([]));
+  await page.goto('/');
+  await page.getByRole('button',{name:'Einkaufsliste',exact:true}).click();
+  await page.getByRole('button',{name:'Gemeinschaftsliste',exact:true}).click();
+  const card = page.getByRole('article',{name:'Brot'});
+  await expect(card).toBeVisible();
+  const pending = Promise.withResolvers();
+  await page.route('**/api/v1/session',route => pending.resolve(route));
+  await page.route('**/api/v1/me/household',route => route.fulfill({status:204}));
+  await page.evaluate(() => {
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const session = await pending.promise;
+  await expect(page.getByText('Sitzung wird geprüft …')).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await session.fulfill({json:user});
+  await expect(page.getByText('Persönliche Artikel')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Gemeinschaftsliste'})).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+});

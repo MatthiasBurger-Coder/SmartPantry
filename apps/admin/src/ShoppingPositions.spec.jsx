@@ -2,10 +2,14 @@
 import React from 'react';
 import {afterEach, expect, test, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
-import {ShoppingLists} from './ShoppingLists';
+import {ShoppingLists as Lists} from './ShoppingLists';
 import {ShoppingPositions} from './ShoppingPositions';
 
 afterEach(cleanup);
+function ShoppingLists({initialShared = false, ...props}) {
+  const [selection, select] = React.useState({showShared:initialShared});
+  return <Lists {...props} {...selection} selectList={(showShared,selectedHome) => select({showShared,selectedHome})} />;
+}
 const home = {id:'h',name:'Zuhause',role:'MEMBER'};
 const privateGlass = {id:'mine',name:'Glas',unit:'Stück',quantity:1,privateNote:'Nur privat'};
 const existing = {id:'p',name:'Glas',unit:'Stück',quantity:1,

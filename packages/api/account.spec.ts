@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { createAccount } from './index.js';
 
-function setup() {
+function setup(android = true) {
   const values = new Map<string,string>();
   const request = vi.fn();
   const storage = {
@@ -9,7 +9,7 @@ function setup() {
     async set(key: string, value: string) { values.set(key, value); },
     async remove(key: string) { values.delete(key); }
   };
-  const make = () => createAccount({ request, storage, android: true, uuid: () => crypto.randomUUID() });
+  const make = () => createAccount({ request, storage, android, uuid: () => crypto.randomUUID() });
   return { request, values, make, model: make() };
 }
 
@@ -160,4 +160,48 @@ test('Anmeldefehler 401, 429 und Verbindungsfehler senden keine Passwörter erne
     expect(model.snapshot()).toMatchObject({screen:'login',password:'',name:''});
     expect(request).toHaveBeenCalledTimes(1);
   }
+});
+
+test('#98 · Identitätsvergleich ersetzt keine Zugriffskontrolle und folgt der bestätigten Sitzung', async () => {
+  const { model, request } = setup();
+  const id = crypto.randomUUID();
+  await model.act('start');
+  model.edit('email','alex@example.invalid');
+  model.edit('password',crypto.randomUUID());
+  request.mockResolvedValueOnce(Response.json({id,displayName:'Alex',token:crypto.randomUUID()}));
+  await model.act('submit');
+  expect(model.isCurrentAccount(id)).toBe(true);
+  await model.act('background');
+  expect(() => model.activeAccountId()).toThrow();
+  request.mockResolvedValueOnce(new Response(null,{status:401}));
+  await model.act('foreground');
+  expect(model.isCurrentAccount(id)).toBe(false);
+  expect(model.snapshot().screen).toBe('login');
+});
+
+test('#98 · nur ein unterbrochener Profilabruf wird beim gleichen Konto neu gestartet', async () => {
+  const { model, request } = setup(false);
+  const user = {id:crypto.randomUUID(),displayName:'Alex'};
+  const profile = {...user,email:'alex@example.invalid'};
+  const late = Promise.withResolvers<Response>();
+  request.mockResolvedValueOnce(Response.json(user)).mockReturnValueOnce(late.promise);
+  await model.act('start');
+  expect(model.snapshot()).toMatchObject({screen:'account',message:'',busy:false});
+  const first = model.act('profile');
+  await model.act('background');
+  request.mockResolvedValueOnce(Response.json(user)).mockResolvedValueOnce(Response.json(profile));
+  await model.act('foreground');
+  expect(request.mock.calls.map(([url,options]) => [url,options.method])).toEqual([
+    ['/api/v1/session','GET'],['/api/v1/me/profile','GET'],
+    ['/api/v1/session','GET'],['/api/v1/me/profile','GET']
+  ]);
+  late.resolve(Response.json({...profile,displayName:'Veraltet'}));
+  await first;
+  expect(model.snapshot()).toMatchObject({screen:'profile',profile:{displayName:'Alex'}});
+  await model.act('background');
+  request.mockResolvedValueOnce(Response.json(user));
+  await model.act('foreground');
+  expect(request).toHaveBeenCalledTimes(5);
+  expect(model.snapshot()).toMatchObject({screen:'profile',profile:{displayName:'Alex'}});
+  model.dispose();
 });

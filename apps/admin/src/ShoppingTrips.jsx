@@ -4,7 +4,7 @@ const amount = value => value.toLocaleString('de-DE', {maximumFractionDigits: 3}
 const recipient = item => item.ownerName ?? 'alle';
 const thousandths = value => Math.round(value * 1000);
 
-export function ShoppingTrips({ model, householdId, items, refreshLists, children }) {
+export function ShoppingTrips({ model, householdId, items, refreshLists, children, onDenied }) {
   const [trips, setTrips] = useState(null);
   const [scope, setScope] = useState(null);
   const choices = scope ? items.filter(row => scope.shares.some(share => share.id === row.id)) : items;
@@ -27,7 +27,11 @@ export function ShoppingTrips({ model, householdId, items, refreshLists, childre
     let active = true;
     model.getShoppingTrips(householdId).then(value => {
       if (active) setTrips(value);
-    }).catch(() => { if (active) setError('Die offenen Einkäufe konnten nicht geladen werden.'); });
+    }).catch(reason => {
+      if (!active) return;
+      if (onDenied && [403,404].includes(reason.status)) onDenied();
+      else setError('Die offenen Einkäufe konnten nicht geladen werden.');
+    });
     return () => {active = false;};
   }, [model, householdId, attempt]);
   const mine = trips?.find(trip => trip.mine);
