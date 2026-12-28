@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { purchaseDecision } from '@smartpantry/api';
 import { PurchaseReview } from './PurchaseReview.jsx';
+import { Icon } from './DashboardDemo';
 
 export function HouseholdDissolution({ model, onDissolve }) {
   const [preview, setPreview] = useState(null);
@@ -45,9 +46,22 @@ export function HouseholdDissolution({ model, onDissolve }) {
     finally { setBusy(false); }
   }
   const form = trip => <PurchaseReview key={trip.id} trip={trip} values={values} setValues={setValues} disabled={busy} />;
-  return <section aria-label="Haushalt auflösen">
+  return <>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
+    {!preview && <section className="household-card" aria-label="Verwaltung">
+      <h2>Verwaltung</h2>
+      <button type="button" disabled={busy} onClick={departedReviews}><Icon name="list" />Einkäufe ausgeschiedener Mitglieder prüfen</button>
+      {departed && <section aria-label="Einkäufe ausgeschiedener Mitglieder">
+        {!departed.length ? <p>Keine ausstehenden Einkäufe.</p> : <p>Gib die tatsächlich gekaufte Menge an. Die übrigen Mengen bleiben offen.</p>}
+        {departed.map(trip => <div key={trip.id}>{form(trip)}
+          <button type="button" disabled={busy || !purchaseDecision(trip,values)} onClick={() => resolve(trip)}>Einkauf bestätigen</button>
+        </div>)}
+        <button type="button" disabled={busy} onClick={() => setDeparted(null)}>Schließen</button>
+      </section>}
+    </section>}
+    <section className="household-card household-danger" aria-label="Haushalt auflösen">
+      <h2><Icon name="warning" />Gefahrenzone</h2>
     {preview ? <>
       <h3>„{preview.name}“ auflösen?</h3>
       <p>Betroffene Mitglieder: {preview.memberCount}. Eigene offene Anteile werden auf die
@@ -62,15 +76,8 @@ export function HouseholdDissolution({ model, onDissolve }) {
         <button type="button" disabled={busy} onClick={() => {setError(''); setPreview(null);}}>Abbrechen</button>
       </div>
     </> : <>
-      <button type="button" disabled={busy} onClick={departedReviews}>Einkäufe ausgeschiedener Mitglieder prüfen</button>
-      {departed && <section aria-label="Einkäufe ausgeschiedener Mitglieder">
-        {!departed.length ? <p>Keine ausstehenden Einkäufe.</p> : <p>Gib die tatsächlich gekaufte Menge an. Die übrigen Mengen bleiben offen.</p>}
-        {departed.map(trip => <div key={trip.id}>{form(trip)}
-          <button type="button" disabled={busy || !purchaseDecision(trip,values)} onClick={() => resolve(trip)}>Einkauf bestätigen</button>
-        </div>)}
-        <button type="button" disabled={busy} onClick={() => setDeparted(null)}>Schließen</button>
-      </section>}
+      <p>Die gemeinsame Liste, das Haushaltsarchiv und offene Einladungen werden dauerhaft gelöscht.</p>
       <button type="button" disabled={busy} onClick={review}>Haushalt auflösen</button>
     </>}
-  </section>;
+  </section></>;
 }

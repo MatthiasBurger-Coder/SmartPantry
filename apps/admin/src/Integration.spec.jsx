@@ -51,13 +51,19 @@ test.each(['502', 'ungültig', 'Timeout'])('QA-24 · %s und gültige Wiederholun
       if (failure === 'ungültig') return HttpResponse.json({status:42});
       if (failure === '502') return HttpResponse.json({status:'UP'}, {status:502});
     }
+    await delay(80);
     return HttpResponse.json({status:'UP'});
   }));
   render(<LoggerProvider logger={logger}><Administration /></LoggerProvider>);
   await screen.findByText('Server nicht verfügbar', {}, {timeout: 6500});
   expect(calls).toBe(1);
-  fireEvent.click(screen.getByRole('button'));
+  const retry = screen.getByRole('button',{name:'Erneut prüfen'});
+  const back = screen.getByRole('button',{name:'Zurück zur Anmeldung'});
+  fireEvent.click(retry);
+  expect(retry.disabled).toBe(true);
+  back.focus();
   await screen.findByText('Server bereit');
+  expect(document.activeElement).toBe(back);
   expect(calls).toBe(2);
   if (failure !== 'ungültig') expect(logger.log.mock.calls).toEqual([
     ['ERROR', failure === '502' ? 'API_FAILURE' : 'API_TIMEOUT', expect.any(String)]

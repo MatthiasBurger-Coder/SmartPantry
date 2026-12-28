@@ -52,7 +52,6 @@ async function pcShared() {
   await button('Zur Gemeinschaftsliste');
 }
 async function showAndroidGroup(device,name,quantity) {
-  await device.press('Positionen und Anteile zeigen');
   await device.see(name+' · '+quantity+' Glas · Anteile');
 }
 try {
@@ -84,6 +83,8 @@ try {
   await Promise.all([a.login(member.email,member.password),b.login(admin.email,admin.password)]);
   await Promise.all([a.list(),b.list()]);
   await Promise.all([showAndroidGroup(a,'Oliven',2),showAndroidGroup(b,'Oliven',2)]);
+  snapshot(a,'iteration-8-karten-mitglied');
+  snapshot(b,'iteration-8-karten-admin');
   console.log('PC und beide Android-Instanzen zeigen zwei Gläser; beide Körbe sind unbegonnen.');
 
   a.offline();
@@ -102,8 +103,7 @@ try {
   await a.fill('Menge im Korb','1'); await a.press('Änderung speichern'); await a.see('im eigenen Korb: 1');
   console.log('Flugmodus und Prozessstopp auf A: Brot, beide Empfänger, lokaler Name und Haken erhalten; Mengen 0,5 und 1 gespeichert.');
 
-  await summary.click();
-  await summary.locator('..').getByRole('button',{name:'Gemeinsame Bezeichnung ändern'}).click();
+  await summary.locator('..').getByRole('button',{name:'Bezeichnung ändern · Oliven'}).click();
   await input('Gemeinsame Bezeichnung','Marktoliven'); await button('Änderung speichern');
   await expect(page.locator('summary').filter({hasText:'Marktoliven'})).toHaveText(/2 Glas/);
   await button('Einkauf starten');
@@ -119,11 +119,11 @@ try {
   const glassTrip=(await member.call('GET',trips)).find(t=>t.mine);
   assert.deepEqual(glassTrip.items.map(i=>[i.itemId,i.quantity]),[[second.id,1]]);
   await a.press('Zur Übersicht');
-  await a.list(); await a.press('Einkäufe öffnen'); await a.press('Einkauf abschließen'); await a.press('Fertig');
+  await a.list(); await a.press('Einkauf abschließen'); await a.press('Fertig');
   await a.see('Dein Einkauf ist abgeschlossen.');
-  await a.press('Positionen und Anteile zeigen'); await a.see('Marktoliven · 1 Glas · Anteile');
+  await a.see('Marktoliven · 1 Glas · Anteile');
   b.cold(); await b.list(); await showAndroidGroup(b,'Marktoliven',1);
-  await pcShared(); await expect(page.locator('summary')).toHaveCount(1); await expect(page.locator('summary')).toHaveText(/Marktoliven · 1 Glas/);
+  await pcShared(); await expect(page.locator('summary')).toHaveCount(1); await expect(page.locator('summary')).toHaveText(/Marktoliven.*1 Glas/);
   if (evidence) await page.locator('summary').screenshot({path:join(evidence,'pc','iteration-8-pc-rest.png')});
   const ownedBread=await admin.call('GET',trips+'/'+breadTrip.id), ownedGlass=await member.call('GET',trips+'/'+glassTrip.id);
   assert.equal(ownedBread.status,'COMPLETED'); assert.equal(ownedGlass.status,'COMPLETED');

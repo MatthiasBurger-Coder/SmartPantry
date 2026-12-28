@@ -25,12 +25,16 @@ const paths = {
   settings: 'M10 2h4l1 3 3 1 2-1 2 4-2 2v3l2 2-2 3-3-1-2 1-1 3h-4l-1-3-3-1-2 1-2-3 2-2v-3L2 9l2-4 3 1 2-1Z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   upload: 'M12 16V2m-6 6 6-6 6 6 M2 15v4q0 2 2 2h16q2 0 2-2v-4',
   plus: 'M4 12h16 M12 4v16',
+  pencil: 'm4 16 11-11 4 4L8 20l-5 1z M13 7l4 4',
+  trash: 'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
+  warning: 'm12 3 10 18H2z M12 9v5 M12 17v.2',
+  user: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M3 21c0-8 18-8 18 0',
   arrow: 'M4 12h16m-7-7 7 7-7 7',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6',
   bell: 'M4 17q2-3 2-8a6 6 0 0 1 12 0q0 5 2 8Z M10 20q2 3 4 0'
 };
 
-function Icon({ name }) {
+export function Icon({ name }) {
   return <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none"
     stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
     <path d={paths[name]} />

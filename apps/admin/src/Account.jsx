@@ -4,8 +4,9 @@ import { InvitationEntry } from './InvitationEntry';
 import { Notifications } from './Notifications';
 import { Profile } from './Profile';
 import { CommunityPanel } from './CommunityPanel';
-import { DashboardDemo, DemoNavigation, DemoSettings, DemoTools, DemoContent } from './DashboardDemo';
+import { DashboardDemo, DemoNavigation, DemoSettings, DemoTools, DemoContent, Icon } from './DashboardDemo';
 import './style.css';
+import './household.css';
 
 const storage = {
   get: async key => localStorage.getItem(key),
@@ -44,7 +45,7 @@ function Dashboard({ state, model, title, initialPanel }) {
             <div><strong>{name}</strong><small>Benutzerkonto</small></div>
           </div>
           <button type="button" aria-current={profile ? 'page' : undefined} disabled={busy && !profile}
-            onClick={() => { setPanel(null); if (profile) title.current.focus(); else model.act('profile'); }}>Mein Profil</button>
+            onClick={() => { setPanel(null); if (profile) title.current.focus(); else model.act('profile'); }}><Icon name="user" />Mein Profil</button>
           <DemoSettings />
           <button type="button" disabled={busy && !profile} onClick={() => model.act('logout')}>
             <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none"

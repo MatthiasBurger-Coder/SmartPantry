@@ -33,7 +33,10 @@ export function Administration() {
           ready ? 'sp-badge--success' : 'sp-badge--error'}`}>
           {statusText(ready)}
         </p>
-        <button ref={retry} className="sp-button" disabled={ready === null} onClick={check}>Erneut prüfen</button>
+        <div className="profile-actions">
+          <button ref={retry} className="sp-button" disabled={ready === null} onClick={check}>Erneut prüfen</button>
+          <button type="button" className="sp-button" onClick={() => window.location.assign('/')}>Zurück zur Anmeldung</button>
+        </div>
       </section>
     </main>
   );

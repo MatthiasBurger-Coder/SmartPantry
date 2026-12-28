@@ -10,7 +10,9 @@ PC und Android unterstützen parallele Einkäufe und den Abschluss einzelner Men
 
 Alle aktiven Mitglieder dürfen „Für alle“ bearbeiten. Einen persönlichen Anteil können die zugeordnete Person und der Admin ändern. Beim freiwilligen Austritt und bei Entfernung erhält die Person ihre eigenen offenen, noch nicht abgehakten Mengen genau einmal privat. Der Admin kann die gemeinsamen Mengen prüfen. Vor der Haushaltsauflösung entscheidet er ausdrücklich über die offenen Einkäufe. [Anteilsrechte](docs/sprint-8-anteilsrechte.md) · [Austritt und Auflösung](docs/sprint-8-austritt-aufloesung.md)
 
-Die Verbindungsprüfung ist über „Verbindung prüfen“ erreichbar. Die Android-App hat zusätzlich einen Demo-Modus. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md) · [Sprint 4 und Abnahme](docs/sprint-4.md) · [Sprint 5 und Prüfnachweise](docs/sprint-5.md) · [Sprint 6 und Profilprüfung](docs/sprint-6.md)
+In der gemeinsamen Einkaufsliste lassen sich Artikel suchen und nach Personen oder „Für alle“ filtern. Die Karten zeigen alle Anteile und die noch offenen Mengen. Mit dem Häkchen wählst du aus, für wen du etwas einkaufst. [Prüfbericht und Bildschirmbilder](docs/iteration-8/README.md)
+
+Über „Verbindung prüfen“ öffnest du den Serverstatus. „Zurück zur Anmeldung“ führt auch während der Prüfung zum Kontoeinstieg. Die Android-App hat zusätzlich einen Demo-Modus. Der separate React-Prototyp für den PC liegt außerhalb dieses Repositories. [Sprint 1](docs/sprint-1.md) · [Sprint 2 und Testnachweise](docs/sprint-2.md) · [Sprint 3](docs/sprint-3.md) · [Sprint 4 und Abnahme](docs/sprint-4.md) · [Sprint 5 und Prüfnachweise](docs/sprint-5.md) · [Sprint 6 und Profilprüfung](docs/sprint-6.md)
 
 ## Lokal entwickeln
 

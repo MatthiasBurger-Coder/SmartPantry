@@ -342,7 +342,8 @@ abstract class PrivateShoppingListCases {
         String house = id(call(mvc, alex, post("/api/v1/me/household").header("Idempotency-Key", UUID.randomUUID())
                 .content("{\"name\":\"Zuhause\"}"), 201));
         String lisaId = id(call(mvc, lisa, get("/api/v1/session"), 200));
-        db.update("INSERT INTO household_member(user_id,household_id,role,personal_name) VALUES (?,?,'MEMBER','Unsere WG')",
+        UUID membership = UUID.randomUUID();
+        db.update("INSERT INTO household_member(membership_id,user_id,household_id,role,personal_name) VALUES (?,?,?,'MEMBER','Unsere WG')", membership,
                 UUID.fromString(lisaId), UUID.fromString(house));
         String coffee = id(call(mvc, alex, post(ITEMS).content(COFFEE), 201));
         String milk = id(call(mvc, lisa, post(ITEMS).content("""
@@ -358,6 +359,11 @@ abstract class PrivateShoppingListCases {
         OpenApiResponse.assertMatches(SHARED, "get", alexList);
         var sharedMilk = JsonInput.JSON.readTree(alexList.getContentAsByteArray()).required(0);
         assertEquals(milk, sharedMilk.required("id").asString());
+        assertEquals(membership.toString(), sharedMilk.required("membershipId").asString());
+        var positions = call(mvc, lisa, get(POSITIONS, house), 200);
+        OpenApiResponse.assertMatches(POSITIONS, "get", positions);
+        assertEquals(membership.toString(), JsonInput.JSON.readTree(positions.getContentAsByteArray())
+                .required(0).required("shares").required(0).required("membershipId").asString());
         assertEquals("Lisa", sharedMilk.required("ownerName").asString());
         assertEquals("MEMBER", sharedMilk.required("recipient").asString());
         assertFalse(alexList.getContentAsString().contains("privateNote"));
@@ -382,6 +388,7 @@ abstract class PrivateShoppingListCases {
         call(mvc, outsider, post(SHARED, house).header("Idempotency-Key", key).content(all), 404);
         var common = call(mvc, lisa, post(SHARED, house).header("Idempotency-Key", key).content(all), 201);
         OpenApiResponse.assertMatches(SHARED, "post", common);
+        assertTrue(JsonInput.JSON.readTree(common.getContentAsByteArray()).required("membershipId").isNull());
         assertTrue(JsonInput.JSON.readTree(common.getContentAsByteArray()).required("ownerName").isNull());
         assertEquals("ALL", JsonInput.JSON.readTree(common.getContentAsByteArray()).required("recipient").asString());
         call(mvc, lisa, delete(SHARING, house, id(common)), 404);

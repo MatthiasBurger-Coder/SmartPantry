@@ -39,18 +39,22 @@ test('Eigener gemeinsamer Artikel bleibt persönlich, „Für alle“ wird getre
   request.mockResolvedValueOnce(json([personal]));
   await press('Zur Einkaufsliste');
   await screen.findByText('Nur privat');
-  request.mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json([own]));
+  const milk = {...own, shares:[own]};
+  request.mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json([milk])).mockResolvedValueOnce(json([]));
   await press('Gemeinschaftsliste öffnen');
-  await screen.findByText('Milch · 1 Liter');
+  await screen.findByLabelText('Milch · 1 Liter · Anteile');
+  await press('Artikel hinzufügen');
   expect(screen.queryByText('Nur privat')).toBeNull();
   await fill('Artikel', 'Wasser');
   await fireEvent.press(screen.getByRole('checkbox', {name: /Für alle/}));
-  request.mockResolvedValueOnce(json({id:'water',name:'Wasser',quantity:1,unit:'Stück',recipient:'ALL',ownerName:null}, 201));
+  const water = {id:'water',name:'Wasser',quantity:1,unit:'Stück',recipient:'ALL',ownerName:null};
+  request.mockResolvedValueOnce(json(water, 201)).mockResolvedValueOnce(json(home))
+    .mockResolvedValueOnce(json([milk,{...water,shares:[water]}])).mockResolvedValueOnce(json([]));
   await press('Gemeinsam hinzufügen');
-  await screen.findByText('Wasser · 1 Stück');
-  expect(JSON.parse(request.mock.lastCall[1].body).recipient).toBe('ALL');
-  await press('Zurück auf meine private Liste');
-  request.mockResolvedValueOnce(empty()).mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json([]));
+  await screen.findByLabelText('Wasser · 1 Stück · Anteile');
+  expect(JSON.parse(request.mock.calls.find(([,opts]) => opts.method === 'POST')![1].body).recipient).toBe('ALL');
+  await press('Auf private Liste · Milch für Alex');
+  request.mockResolvedValueOnce(empty()).mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json([])).mockResolvedValueOnce(json([]));
   await press('Bestätigen');
   await screen.findByText('Die gemeinsame Liste ist leer.');
   expect(request.mock.calls.some(([url, opts]) => url.endsWith('/milk/sharing') && opts.method === 'DELETE')).toBe(true);
@@ -58,13 +62,14 @@ test('Eigener gemeinsamer Artikel bleibt persönlich, „Für alle“ wird getre
 
 test('F06 · Für Lisa erfassen sendet ihre konkrete Mitgliedschaft', async () => {
   const home = {id:'h',name:'Zuhause',role:'MEMBER'};
-  const model = {getHousehold:jest.fn().mockResolvedValue(home),getSharedItems:jest.fn().mockResolvedValue([]),
+  const model = {getHousehold:jest.fn().mockResolvedValue(home),getShoppingPositions:jest.fn().mockResolvedValue([]),getShoppingTrips:jest.fn().mockResolvedValue([]),
     getHouseholdMembers:jest.fn().mockResolvedValue({...home,membershipId:'writer',members:[
       {id:'writer',displayName:'Alex',role:'MEMBER'}, {id:'lisa',displayName:'Lisa',role:'MEMBER'}]}),
     sharedItemCreation:jest.fn(() => async () => ({id:'i',name:'Glas',unit:'Stück',quantity:1,recipient:'MEMBER',ownerName:'Lisa'}))
   } as unknown as CommunityModel;
   await render(<CommunityScreen model={model} initialShared household={false} close={jest.fn()} headingRef={null} />);
   await screen.findByText('Die gemeinsame Liste ist leer.');
+  await press('Gemeinsamen Artikel hinzufügen');
   await fill('Artikel','Glas');
   await press('Mitglied auswählen');
   await press('Für Lisa');
@@ -82,22 +87,22 @@ test('F06 · der Erfasser bearbeitet gemeinsame Mengen, Admins auch fremde Antei
     {id:'a',name:'Glas',quantity:1,unit:'Stück',recipient:'ALL' as const,ownerName:null}]};
   const panel = (admin:boolean) => <ShoppingPositions model={model} admin={admin} home="h" positions={[sample]} refresh={jest.fn()} />;
   const view = await render(panel(false));
-  await press('Glas · 2 Stück · Anteile');
-  expect(screen.queryByRole('button',{name:'Offene Menge für Lisa ändern'})).toBeNull();
-  expect(screen.queryByRole('button',{name:'Position entfernen'})).toBeNull();
-  await press('Offene Menge für alle ändern');
+  expect(screen.getByLabelText('Glas · 2 Stück · Anteile')).toBeExpanded();
+  expect(screen.queryByRole('button',{name:'Glas für Lisa · offene Menge ändern'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Entfernen · Glas'})).toBeNull();
+  await press('Glas für alle · offene Menge ändern');
   await fill('Neue offene Menge','0');
   await press('Änderung speichern');
   expect(model.setOwnOpenQuantity).toHaveBeenCalledWith('h','a',0,undefined);
   await view.rerender(panel(true));
-  await press('Offene Menge für Lisa ändern');
+  await press('Glas für Lisa · offene Menge ändern');
   await fill('Neue offene Menge','3');
   await press('Änderung speichern');
   expect(model.setOwnOpenQuantity).toHaveBeenCalledWith('h','l',3,undefined);
-  await press('Position entfernen');
+  await press('Entfernen · Glas');
   await press('Änderung verwerfen');
   expect(model.removeShoppingPosition).not.toHaveBeenCalled();
-  await press('Position entfernen');
+  await press('Entfernen · Glas');
   await press('Entfernen bestätigen');
   expect(model.removeShoppingPosition).toHaveBeenCalledWith('h','glass');
 });
@@ -153,9 +158,10 @@ test('Gleiche Gläser werden erst nach ausdrücklicher Auswahl zusammengefasst',
   const position = { id: 'position', name: 'Oliven', unit: 'Glas', quantity: 1, shares: [glass] };
   request.mockResolvedValueOnce(json([]));
   await press('Zur Einkaufsliste');
-  request.mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json([glass]));
+  request.mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json([position])).mockResolvedValueOnce(json([]));
   await press('Gemeinschaftsliste öffnen');
-  await screen.findByText('Oliven · 1 Glas');
+  await screen.findByLabelText('Oliven · 1 Glas · Anteile');
+  await press('Artikel hinzufügen');
   await fill('Artikel', 'Oliven');
   await fill('Einheit', 'Glas');
   request.mockResolvedValueOnce(json({code: 'MATCH_FOUND'}, 409)).mockResolvedValueOnce(json([position]));
@@ -167,21 +173,19 @@ test('Gleiche Gläser werden erst nach ausdrücklicher Auswahl zusammengefasst',
   request.mockResolvedValueOnce(json({code: 'MATCH_FOUND'}, 409)).mockResolvedValueOnce(json([position]));
   await press('Gemeinsam hinzufügen');
   await press('Zusammenfassen mit Oliven · 1 Glas (Position 1)');
-  request.mockResolvedValueOnce(json(own, 201));
+  request.mockResolvedValueOnce(json(own, 201)).mockResolvedValueOnce(json(home))
+    .mockResolvedValueOnce(json([{...position, quantity: 2, shares: [glass, own]}])).mockResolvedValueOnce(json([]));
   await press('Gemeinsam hinzufügen');
-  await screen.findByText('Artikel gespeichert.');
-  expect(JSON.parse(request.mock.lastCall[1].body)).toMatchObject({placement: 'COMBINE', positionId: 'position'});
-  request.mockResolvedValueOnce(json([{...position, quantity: 2, shares: [glass, own]}]));
-  await press('Positionen und Anteile zeigen');
-  request.mockResolvedValueOnce(json([]));
-  await press('Oliven · 2 Glas · Anteile');
-  await screen.findByText('Lisa · 1 Glas offen');
-  await screen.findByText('Alex · 1 Glas offen');
-  await press('Eigene offene Menge ändern');
+  await screen.findByLabelText('Oliven · 2 Glas · Anteile');
+  const create = request.mock.calls.filter(([,opts]) => opts.method === 'POST').at(-1)!;
+  expect(JSON.parse(create[1].body)).toMatchObject({placement: 'COMBINE', positionId: 'position'});
+  await screen.findByLabelText('Oliven für Lisa · 1 Glas offen');
+  await screen.findByLabelText('Oliven für Alex · 1 Glas offen');
+  await press('Oliven für Alex · offene Menge ändern');
   await fill('Meine offene Menge', '0');
-  request.mockResolvedValueOnce(empty()).mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json([glass]));
+  request.mockResolvedValueOnce(empty()).mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json([position])).mockResolvedValueOnce(json([]));
   await press('Änderung speichern');
-  await screen.findByText('Oliven · 1 Glas');
+  await screen.findByLabelText('Oliven · 1 Glas · Anteile');
   const edit = request.mock.calls.find(([url]) => url.endsWith('/alex/open-quantity'));
   expect(edit?.[1].body).toBe(JSON.stringify({quantity: 0}));
 });
@@ -196,6 +200,16 @@ test('Admin kann die personalisierte Einladung teilen, ersetzen und widerrufen',
   request.mockResolvedValueOnce(json(home)).mockResolvedValueOnce(json(details)).mockResolvedValueOnce(json([]));
   await press('Gemeinschaften');
   await screen.findByText('Mitglieder (1)');
+  expect(screen.getByRole('button', { name: 'Gemeinschaften', selected: true })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Zur Gemeinschaftsliste' })).toBeVisible();
+  expect(screen.queryByLabelText('E-Mail-Adresse der eingeladenen Person')).toBeNull();
+  await press('Gemeinsamen Namen ändern');
+  await fill('Gemeinsamer Name', 'Entwurf');
+  await press('Abbrechen');
+  await press('Gemeinsamen Namen ändern');
+  expect(screen.getByLabelText('Gemeinsamer Name')).toHaveDisplayValue('Zuhause');
+  await press('Abbrechen');
+  await press('Mitglied einladen');
   await fill('E-Mail-Adresse der eingeladenen Person', inv.email);
   request.mockResolvedValueOnce(json({ invitation: inv, linkPath: '/invite#' + token }, 201))
     .mockResolvedValueOnce(json(details)).mockResolvedValueOnce(json([inv]));
@@ -316,4 +330,60 @@ test('Private Liste lädt nach Antwortverlust und wiederholt nur manuell mit dem
   await press('Neu laden');
   expect(await screen.findByRole('button', { name: 'Anmelden' })).toBeVisible();
   expect(screen.queryByText('Nur für Alex')).toBeNull();
+});
+
+test('#95 · ganze Karten filtern, Abbruch und einzelne Reservierung mit beiden Hinzufügen-Einstiegen', async () => {
+  const olive = {name:'Marktoliven',unit:'Glas',quantity:1};
+  const lisa = {...olive,id:'l',recipient:'MEMBER',membershipId:'li',ownerName:'Lisa'};
+  const alex = {...olive,id:'a',recipient:'SELF',membershipId:'al',ownerName:'Alex'};
+  const positions = [
+    {...olive,id:'o',quantity:2,shares:[alex,lisa]},
+    {name:'Brot',id:'b',quantity:1,unit:'Stück',shares:[{...alex,name:'Brot',id:'b1',unit:'Stück'}]},
+    {name:'Milch',id:'m',quantity:1,unit:'Liter',shares:[{name:'Milch',id:'m1',quantity:1,unit:'Liter',recipient:'ALL',ownerName:null}]}
+  ];
+  const trip = {id:'t',mine:true,version:4,items:[]};
+
+  const setTripQuantity = jest.fn(async () => ({...trip,version:5,items:[{...lisa,itemId:lisa.id}]}));
+  const model = {getHousehold:async () => ({id:'home',name:'Zuhause',role:'MEMBER'}),
+    getShoppingPositions:async () => positions, getShoppingTrips:async () => [trip], setTripQuantity} as unknown as CommunityModel;
+  await render(<CommunityScreen model={model} initialShared household={false} close={jest.fn()} headingRef={null} />);
+  for (const action of ['Artikel hinzufügen','Gemeinsamen Artikel hinzufügen']) {
+    await press(action);
+    expect(screen.getAllByLabelText('Artikel')).toHaveLength(1);
+    await press('Abbrechen');
+  }
+  await press('Für Lisa');
+  await fill('Artikel suchen',' OLIV ');
+  await press('Marktoliven · 2 Glas · Anteile');
+  expect(screen.queryByLabelText('Marktoliven für Alex · 1 Glas offen')).toBeNull();
+  await press('Marktoliven · 2 Glas · Anteile');
+  expect(screen.getByLabelText('Marktoliven für Alex · 1 Glas offen')).toBeVisible();
+  expect(screen.queryByLabelText('Marktoliven für Lisa erhöhen')).toBeNull();
+  await fireEvent.press(screen.getByRole('checkbox'));
+  await press('Abbrechen');
+  expect(setTripQuantity).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('checkbox'));
+  expect(screen.queryByRole('button',{name:'Menge speichern'})).toBeNull();
+  await press('Marktoliven für Lisa auswählen');
+  await press('Menge speichern');
+  expect(setTripQuantity).toHaveBeenCalledWith('home','t','l',1,4);
+  expect(await screen.findByLabelText('Marktoliven · 1 Glas · Anteile')).toBeVisible();
+  await press('Für alle');
+  expect(screen.getByText('Keine passenden Artikel.')).toBeVisible();
+  await fill('Artikel suchen','');
+  expect(screen.getByLabelText('Milch · 1 Liter · Anteile')).toBeVisible();
+});
+
+test('#95 · bei zwei Brotkarten nur den zweiten eigenen Anteil verringern', async () => {
+  const positions = ['eins','zwei'].map(id => ({
+    id,name:'Brot',quantity:2,unit:'Stück',
+    shares:[{id:id+'-ich',name:'Brot',recipient:'SELF' as const,membershipId:'me',ownerName:'Alex',quantity:2,unit:'Stück'}]
+  }));
+  const model = {setOwnOpenQuantity:jest.fn()} as unknown as CommunityModel;
+  const refresh = jest.fn();
+  await render(<ShoppingPositions model={model} home="h" admin={false} positions={positions} refresh={refresh} />);
+  await fireEvent.press(screen.getAllByLabelText('Brot für Alex verringern')[1]);
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(model.setOwnOpenQuantity).toHaveBeenCalledTimes(1);
+  expect(model.setOwnOpenQuantity).toHaveBeenCalledWith('h','zwei-ich',1,undefined);
 });
