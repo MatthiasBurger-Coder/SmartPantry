@@ -187,6 +187,8 @@ test('Kaltstart ohne vorherigen Einkauf behält die ganze Liste, Haken und Korre
   model.syncShoppingField.mockResolvedValue({status:'CONFLICT',version:2});
   await act(() => restarted.connectivity(true));
   expect(screen.getByText(/Verworfener Wert: Offlineoliven/)).toBeVisible();
+  expect(screen.getByText(/Abgleich abgeschlossen/)).toHaveStyle({color:'#166534',backgroundColor:'#dcfce7'});
+  expect(screen.getByText(/Verworfener Wert: Offlineoliven/)).toHaveStyle({color:'#004C87'});
   expect(screen.getByText('Oliven für alle · offen: 2,5 Glas · im eigenen Korb: 0,5')).toBeVisible();
   await act(() => restarted.open());
   expect(model.shoppingTripCreation.mock.calls).toEqual([['home',key]]);

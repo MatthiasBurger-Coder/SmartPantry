@@ -119,7 +119,8 @@ export function ShoppingTrips({ model, home, items: listItems, refreshItems }: P
   return <View style={{ gap: 8 }}>
     <Text accessibilityRole="header" style={{ color: c.text, fontSize: 20 }}>Einkäufe</Text>
     {!!message && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>{message}</Text>}
-    {!!cart?.notice && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>{cart.notice}</Text>}
+    {!!cart?.notice && <Text accessibilityLiveRegion="polite" style={cart.notice.startsWith('Abgleich abgeschlossen.') ?
+      {color:c['success-text'],backgroundColor:c['success-bg']} : {color:c.text}}>{cart.notice}</Text>}
     {cart?.offline && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>Offline · Änderungen bleiben auf diesem Gerät.</Text>}
     {!!cart?.changes.length && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>Ausstehende Änderungen: {cart.changes.length}</Text>}
     {cart?.changes.filter(change => change.conflict).map(change => {

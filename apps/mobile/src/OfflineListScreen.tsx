@@ -56,7 +56,8 @@ export function OfflineListScreen({cache, close, logout, reconnect}: {
     <Text accessibilityRole="header" style={{...text,fontSize:24}}>Gemeinschaftsliste</Text>
     {!!view.name && <Text style={text}>{view.name}</Text>}
     {view.offline && <Text accessibilityLiveRegion="polite" style={text}>Offline · Letzte synchronisierte Liste</Text>}
-    {!!view.notice && <Text accessibilityLiveRegion="polite" style={text}>{view.notice}</Text>}
+    {!!view.notice && <Text accessibilityLiveRegion="polite" style={view.notice.startsWith('Abgleich abgeschlossen.') ?
+      {color:colors['success-text'],backgroundColor:colors['success-bg']} : text}>{view.notice}</Text>}
     {count > 0 && <Text accessibilityLiveRegion="polite" style={orange}>{'Ausstehende Änderungen: ' + count}</Text>}
     <ShoppingSyncNotice cache={cache} />
     {!view.positions.length && !view.revoked && !!view.home && <Text style={text}>Die Gemeinschaftsliste ist leer.</Text>}
