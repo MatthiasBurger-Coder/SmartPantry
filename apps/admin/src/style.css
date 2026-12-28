@@ -27,7 +27,15 @@ main {
 .account [role=alert] { padding: .8rem; background: var(--sp-active); border-radius: .5rem; }
 .account strong { overflow-wrap: anywhere; }
 
-.account.profile { max-width: 46rem; }
+.dashboard > .profile {
+  grid-column: 2 / -1;
+  grid-row: 1 / -1;
+  min-width: 0;
+  max-width: none;
+  margin: 1.75rem 0;
+  font-size: 1rem;
+}
+.profile h1 { color: light-dark(var(--sp-brand), var(--sp-action)); }
 .profile section { border-top: 1px solid var(--sp-border); padding-top: var(--sp-space-md); }
 .profile-grid {
   display: grid;
@@ -36,7 +44,6 @@ main {
 }
 .profile section .profile-grid { margin-block: var(--sp-space-md); }
 .profile-actions { display: flex; flex-wrap: wrap; gap: var(--sp-space-sm); }
-.profile-actions button:last-child { margin-left: auto; }
 .profile input:read-only { background: var(--sp-background); }
 .profile input[aria-invalid=true] { border-color: var(--sp-error-text); }
 .profile [role=alert] { color: var(--sp-error-text); background: var(--sp-error-bg); }
@@ -105,7 +112,11 @@ main {
   cursor: pointer;
 }
 .dashboard-sidebar section button:last-child { border-color: transparent; }
-.dashboard-sidebar section button:hover { background: var(--sp-active); }
+.dashboard-sidebar section button:hover,
+.dashboard-sidebar section button[aria-current] { background: var(--sp-active); color: var(--sp-action-hover); }
+@media (min-width: 46.01rem) {
+  .dashboard-sidebar { position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+}
 @media (max-width: 70rem) {
   .dashboard {
     grid-template-areas: "sidebar greeting" "sidebar tools" "sidebar content";

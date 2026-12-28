@@ -12,26 +12,30 @@ const storage = {
 const titles = { login: 'Anmelden', register: 'Konto erstellen', verify: 'E-Mail bestätigen',
   profile: 'Mein Profil', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
 
-function Dashboard({ name, message, title, busy, onProfile, onLogout }) {
+function Dashboard({ state, model, title }) {
+  const { name, message, busy } = state;
+  const profile = state.screen === 'profile';
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('');
-  return <DashboardDemo>
+  return <DashboardDemo page={state.screen}>
     <main className="dashboard">
-      <header className="dashboard-greeting">
+      {!profile && <header className="dashboard-greeting">
         <h1 tabIndex={-1} ref={title}>Guten Morgen, {name}!</h1>
         <p>Das ist deine Übersicht für heute.</p>
         {message && <div role="alert">{message}</div>}
-      </header>
+      </header>}
       <aside className="dashboard-sidebar">
         <div className="sp-brand">SmartPantry</div>
-        <DemoNavigation />
+        <DemoNavigation onOverview={profile ? () => model.act('cancelProfile') : undefined}
+          disabled={profile && busy} />
         <section aria-label="Benutzerkonto">
           <div className="dashboard-identity">
             <span aria-hidden="true">{initials}</span>
             <div><strong>{name}</strong><small>Benutzerkonto</small></div>
           </div>
-          <button type="button" disabled={busy} onClick={onProfile}>Mein Profil</button>
+          <button type="button" aria-current={profile ? 'page' : undefined} disabled={busy && !profile}
+            onClick={() => profile ? title.current.focus() : model.act('profile')}>Mein Profil</button>
           <DemoSettings />
-          <button type="button" disabled={busy} onClick={onLogout}>
+          <button type="button" disabled={busy && !profile} onClick={() => model.act('logout')}>
             <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <path d="M10 3H4v18h6 M9 12h12m-5-5 5 5-5 5" />
@@ -39,8 +43,16 @@ function Dashboard({ name, message, title, busy, onProfile, onLogout }) {
           </button>
         </section>
       </aside>
-      <DemoTools />
-      <DemoContent />
+      {profile ? <div className="account profile">
+        <form className="sp-card" noValidate onSubmit={event => {
+          event.preventDefault();
+          if (state.profile && !state.reloadProfile && !busy) model.act('saveProfile');
+        }}>
+          <h1 tabIndex={-1} ref={title}>{titles.profile}</h1>
+          {message && !state.profileError && <div role="alert">{message}</div>}
+          <Profile state={state} model={model} />
+        </form>
+      </div> : <><DemoTools /><DemoContent /></>}
     </main>
   </DashboardDemo>;
 }
@@ -100,19 +112,13 @@ export function Account() {
   const register = s.screen === 'register';
   const verify = s.screen === 'verify';
   const login = s.screen === 'login';
-  const profile = s.screen === 'profile';
-  if (s.screen === 'account') {
-    return <Dashboard name={s.name} message={s.message} title={title} busy={s.busy}
-      onProfile={() => model.act('profile')} onLogout={() => model.act('logout')} />;
+  if (s.screen === 'account' || s.screen === 'profile') {
+    return <Dashboard state={s} model={model} title={title} />;
   }
-  return <main className={profile ? 'account profile' : 'account'}>
+  return <main className="account">
     <header className="sp-brand">SmartPantry</header>
     <form className="sp-card" noValidate onSubmit={async event => {
       event.preventDefault();
-      if (profile) {
-        if (s.profile && !s.reloadProfile) model.act('saveProfile');
-        return;
-      }
       await model.act('submit');
       if (login && model.snapshot().screen === 'account') {
         // Der Sitzungscookie hat sich auch für andere Tabs geändert.
@@ -139,7 +145,6 @@ export function Account() {
       {login && button('Konto erstellen', 'register')}
       {login && button('E-Mail bestätigen', 'verify')}
       {(verify || register) && button('Zur Anmeldung', 'login')}
-      {profile && <Profile state={s} model={model} />}
       {s.screen === 'pending' && button('Abmeldung wiederholen', 'logout', 0, true)}
     </form>
     {login && <a href="/diagnose">Verbindung prüfen</a>}

@@ -40,9 +40,10 @@ function Icon({ name }) {
 const Demo = createContext(null);
 
 // Im Kontorahmen je Sitzung neu einhängen. Die Demo benötigt keine Kontodaten.
-export function DashboardDemo({ children }) {
+export function DashboardDemo({ children, page }) {
   const [notice, setNotice] = useState(null);
   const closeButton = useRef(null);
+  useEffect(() => { setNotice(null); }, [page]);
 
   function dismiss() {
     setNotice(null);
@@ -73,10 +74,11 @@ export function DashboardDemo({ children }) {
   </Demo.Provider>;
 }
 
-export function DemoNavigation() {
+export function DemoNavigation({ onOverview, disabled }) {
   const { show, overview } = useContext(Demo);
   return <nav className="demo-nav" aria-label="Hauptnavigation">
-    <button type="button" aria-current="page" onClick={overview}><Icon name="home" />Übersicht</button>
+    <button type="button" aria-current={onOverview ? undefined : 'page'} disabled={disabled}
+      onClick={onOverview ?? overview}><Icon name="home" />Übersicht</button>
     {cards.slice(0, 3).map(({ title, icon }) =>
       <button key={title} type="button" onClick={show(title)}><Icon name={icon === 'list' ? 'cart' : icon} />{title}</button>)}
   </nav>;
