@@ -338,3 +338,80 @@ Der gezielte Gradle-Lauf `pitShoppingSync` erkannte alle 15 erzeugten
 Mutationen der Zeit- und Reihenfolgeregel. Die Tests schließen beide
 Fünf-Minuten-Grenzen, mehrere Stunden Offlinezeit und den Vergleich zweier
 Zeitstempel innerhalb derselben Millisekunde ein.
+
+## Gemeinsame Schlussprüfung von #85 und #89
+
+Am 28. Dezember 2026 lief der Einkauf gegen ein isoliertes Spring-Boot-Backend
+mit Java 25, PostgreSQL 18 und Mailpit. Zwei installierte Android-13-Instanzen
+(API 33, x86_64, 720 × 1280) verwendeten dasselbe signierte Test-APK.
+Chromium öffnete die PC-Administration über deren Vite-Proxy. Der Backendstand
+und die Clientintegration sind in `4c8c745`, die lokale Einkaufslogik in
+`ce75b5f` enthalten. SHA-256-Präfixe der geprüften Binärdateien sind
+`6338fa948d6e` für das APK und `5d8729384a26` für das JAR.
+
+1. **Gründung und Zugriff (#89 A1).** Drei bestätigte synthetische Konten
+   übernahmen die Rollen Admin, Mitglied und Außenstehender. Der Admin gründete
+   den Haushalt in Chromium. Zwei persönliche Einladungen bestanden gleichzeitig.
+   QA Lisa nahm ihre an. Das außenstehende Konto erhielt HTTP 404 auf die Liste.
+   Die Ablaufgrenze von 24 Stunden, die Entwertung weiterer Links für dieselbe
+   Adresse und zwei konkurrierende Beitritte sind separat mit kontrollierten
+   Zeitpunkten und unabhängigen PostgreSQL-Sitzungen geprüft.
+2. **Offline einkaufen (#85 A1, #89 A2).** Beide Android-Geräte und Chromium
+   zeigten die ausdrücklich zusammengefasste Position „Oliven · 2 Glas“.
+   Zu Beginn gab es keinen offenen Einkauf. Android A schaltete in den
+   Flugmodus und trennte die USB-API-Verbindung, hakte das Glas für QA Lisa ab und änderte den
+   gemeinsamen Namen auf „Ladenoliven“. Nach `am force-stop` und dem Start
+   eines neuen Prozesses zeigte die App beide namentlichen Anteile, Brot,
+   ein Glas im eigenen Korb und zwei ausstehende Änderungen in Orange mit
+   Text. A korrigierte die Hakenmenge im Flugmodus auf 0,5 und wieder auf 1.
+   [Vollständige Liste nach dem Kaltstart](../e2e/android/iteration-8-kaltstart-liste.png)
+3. **Automatischer Abgleich (#85 A2, #89 A2).** Der Admin benannte genau
+   dieselbe Position später in Chromium in „Marktoliven“ um und schloss
+   seinen getrennten Einkauf über ein Brot ab. Nach Wiederverbindung von A
+   stand ohne erneutes Speichern ein Glas im eigenen Korb. Die Liste zeigte
+   den neueren Namen, ein verbleibendes Glas für QA Alex und den verworfenen
+   lokalen Namen „Ladenoliven“ in Blau. Nach Lisas Abschluss zeigten A, B und
+   Chromium ein Glas Marktoliven. Die API lieferte jedem Konto genau sein
+   eigenes abgeschlossenes Archiv mit jeweils einer Zeile. Beide Zugriffe
+   auf das fremde Archiv ergaben HTTP 404. [Geräteabgleich](../e2e/android/iteration-8-konflikt-abgleich.png)
+   · [Restmenge in Chromium](../e2e/pc/iteration-8-pc-rest.png)
+4. **Entzug (#85 A3).** A hakte den verbleibenden Bedarf in einem neuen
+   lokalen Einkauf ab und öffnete ihn nach Prozessstopp wieder im Flugmodus.
+   Der Admin entfernte A auf B. A meldete bei Wiederverbindung das Ende der
+   Mitgliedschaft und entfernte Haushaltsname, Empfänger und Liste aus der
+   Ansicht. Beim nächsten Offline-Kaltstart erschien die Anmeldung.
+   PostgreSQL enthielt weiterhin nur die zwei früher abgeschlossenen Einkäufe
+   und ein unverändertes Glas. Der Nachweis zum Kontowechsel mit einem
+   wartenden Haken ist im vorherigen Geräteabschnitt dokumentiert.
+   [Entzugsanzeige am Gerät](../e2e/android/iteration-8-kaltstart-entzug.png)
+5. **Statusfarben.** Mit `f9719ed` wurde der bestätigte Abgleich auf grünen
+   Text mit grünem Hintergrund umgestellt. Im separaten Gerätedurchgang mit
+   APK `9eb838231fa4` erschienen nach echter Wiederverbindung das grüne
+   „Abgleich abgeschlossen“ und der blaue verworfene Name gemeinsam.
+   [Grüner Abschluss und blauer Konflikt](../e2e/android/iteration-8-abgleich-farben.png)
+
+Der wiederholbare [Gerätelauf](../scripts/check-shopping-offline.mjs) nutzt
+zwei für den Test reservierte und abgemeldete Emulatoren. Die App erwartet
+die lokalen Testports 48380 und 48373. Der Aufruf richtet die USB-Weiterleitungen
+auf die angegebenen Hostports ein. Es werden ausschließlich synthetische
+Konten angelegt. Anwendung, Chromium, Mailpit und Backend müssen vor dem
+Aufruf verfügbar sein.
+
+```text
+node scripts/check-shopping-offline.mjs emulator-5594 emulator-5592 48880 48873 48825 e2e
+```
+
+Die fokussierten Android-Suiten `OfflineShopping.test.tsx` und
+`Profile.test.tsx` bestanden mit 34 Fällen. Sie prüfen abgelaufene oder
+abweichende lokale Sitzungen, ausgeschlossene Profilinhalte, Wiederholung
+derselben Haken- und Feldaufträge nach Antwortverlust sowie die Reihenfolge
+von Haken und Korrektur der offenen Menge. `npm run typecheck:android` bestand.
+
+Für #89 A3 ergänzen die [getrennten Austritts-, Entfernungs- und Auflösungsfälle](sprint-8-austritt-aufloesung.md)
+die Geräteprüfung. Sie prüfen unter anderem die einmalige Privatkopie beim
+freiwilligen Austritt und den vollständigen Rollback bei Löschfehler.
+Für A4 führt die [aktuelle Matrix F01–F24](iteration-8-fachregeln.md) Soll,
+PC-/Backend- und Android-Beobachtung je Regel auf. Die Abnahme verwendet
+Emulatoren und synthetische Daten. Bei F04 bleibt das fehlende Profilbildfeld
+sichtbar, bei F11 die spätere vollständige Kontolöschung aus #1. Die
+separaten TalkBack-Nachweise sind im Gerätebericht von #86/#88 dokumentiert.
