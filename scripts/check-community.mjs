@@ -155,12 +155,14 @@ try {
   await expect(page.getByText('Die Gemeinschaftsliste ist leer.')).toBeVisible();
 
   async function addShared(name, recipient) {
+    const matches = page.getByRole('listitem').filter({hasText:name});
+    const previousCount = await matches.count();
     await button('Gemeinsamen Artikel hinzufügen');
     await field('Artikelname', name);
     await field('Einheit', 'Stück');
     await page.getByRole('combobox', {name:'Bedarf', exact:true}).selectOption(recipient);
     await button('Hinzufügen');
-    await expect(page.getByRole('listitem').filter({hasText:name})).toHaveCount(1);
+    await expect(matches).toHaveCount(previousCount + 1);
   }
   await addShared('Brot', 'SELF');
   await addShared('Milch', 'ALL');
@@ -188,6 +190,71 @@ try {
   await button('Persönlich');
   await expect(page.getByRole('listitem')).toContainText('Mahlgrad prüfen');
   await expect(page.getByText('Privat',{exact:true})).toBeVisible();
+  async function sharedList() {
+    await button('Gemeinschaften');
+    await button('Zur Gemeinschaftsliste');
+    await expect(page.getByRole('heading', {name:'Einkäufe'})).toBeVisible();
+  }
+  const selectDemand = (name, owner) => page.getByRole('combobox', {name:'Artikel und Empfänger'})
+    .selectOption({label:name + ' · für ' + owner + ' · 1 Stück'});
+  await sharedList();
+  await addShared('Glas', 'SELF');
+  page = memberPage;
+  await sharedList();
+  await addShared('Glas', 'SELF');
+  await button('Einkauf starten');
+  await selectDemand('Brot', 'Lisa');
+  await button('Menge im Korb speichern');
+  await expect(page.getByText('Brot · 1 Stück für Lisa · von dir abgehakt')).toBeVisible();
+  page = adminPage;
+  await sharedList();
+  await expect(page.getByText('Brot · 1 Stück für Lisa · von Lisa abgehakt')).toBeVisible();
+  await button('Einkauf starten');
+  await selectDemand('Glas', 'Lisa');
+  await button('Menge im Korb speichern');
+  await button('Haken zurücknehmen');
+  await expect(page.getByText('Dein Korb ist leer.')).toBeVisible();
+  await button('Menge im Korb speichern');
+  await expect(page.getByText('Glas · 1 Stück für Lisa · von dir abgehakt')).toBeVisible();
+  page = memberPage;
+  await selectDemand('Glas', 'Lisa');
+  await button('Menge im Korb speichern');
+  await expect(page.getByRole('alert')).toContainText('belegt');
+  await expect(page.getByText('Glas · 1 Stück für Lisa · von Alex abgehakt')).toBeVisible();
+  page = adminPage;
+  await button('Gemeinschaften');
+  await button('Haushalt auflösen');
+  await expect(page.getByText(/Abgehakte Anteile in offenen Einkäufen: 2/)).toBeVisible();
+  await expect(page.getByRole('button',{name:'Auflösung bestätigen'})).toHaveCount(0);
+  await button('Abbrechen');
+  await button('Zur Gemeinschaftsliste');
+  await button('Einkauf abschließen');
+  await expect(page.getByRole('group',{name:'Auswahl prüfen'})).toBeVisible();
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), []);
+  await button('Abbrechen');
+  await button('Einkauf abschließen');
+  let firstCompletion;
+  await page.route('**/shopping-trips/*/complete', async route => {
+    const response = await route.fetch();
+    assert.equal(response.status(),200);
+    firstCompletion = (await response.json()).id;
+    await route.abort();
+  }, {times:1});
+  await button('Fertig');
+  await expect(page.getByRole('alert')).toBeVisible();
+  const repeated = page.waitForResponse(response => response.url().endsWith('/complete'));
+  await button('Fertig');
+  assert.equal((await (await repeated).json()).id, firstCompletion);
+  await expect(page.getByText('Dein Einkauf ist abgeschlossen.')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({hasText:'Glas'})).toHaveCount(1);
+  await expect(page.getByRole('listitem').filter({hasText:'Glas'})).toContainText('Für Alex');
+  await expect(page.getByText('Brot · 1 Stück für Lisa · von Lisa abgehakt')).toBeVisible();
+  page = memberPage;
+  await sharedList();
+  await button('Einkauf verwerfen');
+  await button('Verwerfen bestätigen');
+  await expect(page.getByText('Einkauf verworfen. Die Mengen stehen wieder zur Verfügung.')).toBeVisible();
+  page = adminPage;
   await button('Gemeinschaften');
   await button('Lisa entfernen');
   await button('Entfernen bestätigen');
@@ -213,7 +280,19 @@ try {
   await button('Zurück');
   await button('Abmelden');
   await expect(page.getByRole('heading', {name: 'Anmelden'})).toBeVisible();
-  console.log('Haushaltsnamen und Rollen, Einladungsbeitritt, Privat-/Gemeinschaftslisten, Kontotrennung, Entfernung und Austritt in Chromium geprüft.');
+  page = adminPage;
+  await button('Neu laden');
+  await button('Haushalt auflösen');
+  await button('Abbrechen');
+  await expect(page.getByRole('heading',{name:'Wohnung'})).toBeVisible();
+  await button('Haushalt auflösen');
+  await button('Auflösung bestätigen');
+  await expect(page.getByText('Du gehörst noch keinem Haushalt an.')).toBeVisible();
+  await button('Einkaufsliste');
+  await expect(page.getByRole('listitem').filter({hasText:'Kaffee'})).toContainText('Mahlgrad prüfen');
+  await expect(page.getByRole('listitem').filter({hasText:'Glas'})).toContainText('Privat');
+  await expect(page.getByRole('listitem').filter({hasText:'Milch'})).toHaveCount(0);
+  console.log('Haushalt und Einladungen, Privat-/Gemeinschaftslisten, parallele Einkäufe, Abschluss mit Antwortverlust, Entfernung, Austritt und Auflösung in Chromium geprüft.');
 } finally {
   await browser.close();
 }

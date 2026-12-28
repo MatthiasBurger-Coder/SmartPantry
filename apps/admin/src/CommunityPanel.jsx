@@ -76,7 +76,8 @@ export function CommunityPanel({ page, model, title, onSharedList }) {
       {data !== undefined && (household ? (
         data ? <><div><h2>{data.name}</h2><p>Deine Rolle: {data.role === 'ADMIN' ? 'Admin' : 'Mitglied'}</p></div>
           <button className="sp-button" type="button" onClick={onSharedList}>Zur Gemeinschaftsliste</button>
-          <HouseholdDetails key={data.id} household={data} model={model} onChanged={setData} onLeft={() => setData(null)} /></> :
+          <HouseholdDetails key={data.id} household={data} model={model} onChanged={setData}
+            onLeft={() => setData(null)} onSharedList={onSharedList} /></> :
           <p>Du gehörst noch keinem Haushalt an.</p>
       ) : !creating && <ShoppingLists model={model} items={data} setItems={setData}
         initialShared={page === 'list-shared'} onCreate={() => setCreating(true)} />)}

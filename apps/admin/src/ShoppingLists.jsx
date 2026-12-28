@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ShoppingTrips } from './ShoppingTrips';
 
 export function ShoppingLists({ model, items, setItems, onCreate, initialShared }) {
   const [household, setHousehold] = useState(undefined);
@@ -121,5 +122,11 @@ export function ShoppingLists({ model, items, setItems, onCreate, initialShared 
     </form> : <button type="button" className="sp-button" disabled={busy || (showShared && !household)}
       onClick={showShared ? () => {setAdding(true); setError(''); setNotice('');} : onCreate}>
       {showShared ? 'Gemeinsamen Artikel hinzufügen' : 'Privaten Artikel hinzufügen'}</button>}
+    {showShared && household && shared && <ShoppingTrips model={model} householdId={household.id} items={shared}
+      refreshLists={async () => {
+        const [personal, common] = await Promise.all([model.getPrivateItems(), model.getSharedItems(household.id)]);
+        setItems(personal);
+        setShared(common);
+      }} />}
   </>;
 }

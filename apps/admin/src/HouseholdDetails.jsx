@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { HouseholdDissolution } from './HouseholdDissolution';
 
 function InviteManagement({ model }) {
   const [items, setItems] = useState(null);
@@ -98,7 +99,7 @@ function InviteManagement({ model }) {
   </section>;
 }
 
-export function HouseholdDetails({ household, model, onChanged, onLeft }) {
+export function HouseholdDetails({ household, model, onChanged, onLeft, onSharedList }) {
   const [details, setDetails] = useState(null);
   const [editing, setEditing] = useState(null);
   const [error, setError] = useState('');
@@ -191,6 +192,7 @@ export function HouseholdDetails({ household, model, onChanged, onLeft }) {
         </section>}
       </section>
       {admin && <InviteManagement model={model} />}
+      {admin && <HouseholdDissolution model={model} onDissolve={onLeft} onSharedList={onSharedList} />}
     </>}
   </>;
 }
