@@ -39,11 +39,14 @@ test('HH-01/02 · Abbruch schreibt nichts, Wiederholung gründet mit derselben A
   request.mockRejectedValueOnce(Error('Verbindung verloren'));
   fireEvent.click(button('Gründen'));
   await screen.findByRole('alert');
-  request.mockResolvedValueOnce(Response.json({id, name: 'Zuhause', role: 'ADMIN'}));
+  const home = {id, name: 'Zuhause', role: 'ADMIN'};
+  request.mockResolvedValueOnce(Response.json(home))
+    .mockResolvedValueOnce(Response.json({...home, personalName:null, members:[]}))
+    .mockResolvedValueOnce(Response.json([]));
   fireEvent.click(button('Gründen'));
   await screen.findByRole('heading', {name: 'Zuhause'});
   expect(screen.getByText('Deine Rolle: Admin')).toBeTruthy();
-  const [first, retry] = request.mock.calls.slice(-2).map(([, options]) => options);
+  const [first, retry] = request.mock.calls.filter(([, options]) => options.method === 'POST').map(([, options]) => options);
   expect(JSON.parse(first.body)).toEqual({name: 'Zuhause'});
   expect(first.headers['Idempotency-Key']).toBeTruthy();
   expect(retry.headers['Idempotency-Key']).toBe(first.headers['Idempotency-Key']);
@@ -59,13 +62,15 @@ test('HH-04 · privater Artikel bleibt am Konto, ein verspäteter Abruf erschein
   change('Einheit', 'kg');
   change('Private Notiz (optional)', 'Mahlgrad prüfen');
   const input = {name: 'Kaffee', quantity: 0.5, unit: 'kg', privateNote: 'Mahlgrad prüfen'};
-  request.mockResolvedValueOnce(Response.json({...input, id}, {status: 201}));
+  request.mockResolvedValueOnce(Response.json({...input, id}, {status: 201}))
+    .mockResolvedValueOnce(new Response(null, {status: 204}));
   fireEvent.click(button('Hinzufügen'));
   const list = await screen.findByRole('list');
   expect(within(list).getByText('Kaffee')).toBeTruthy();
   expect(list.textContent).toContain('0,5 kg');
   expect(list.textContent).toContain('Mahlgrad prüfen');
-  expect(JSON.parse(request.mock.lastCall[1].body)).toEqual(input);
+  const post = request.mock.calls.find(([, options]) => options.method === 'POST');
+  expect(JSON.parse(post[1].body)).toEqual(input);
   const late = Promise.withResolvers();
   request.mockReturnValueOnce(late.promise);
   fireEvent.click(button('Neu laden'));

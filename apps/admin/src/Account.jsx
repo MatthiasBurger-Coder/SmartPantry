@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { createAccount } from '@smartpantry/api';
+import { createAccount, invitationAppUrl, invitationTokenFromPath } from '@smartpantry/api';
+import { InvitationEntry } from './InvitationEntry';
 import { Profile } from './Profile';
 import { CommunityPanel } from './CommunityPanel';
 import { DashboardDemo, DemoNavigation, DemoSettings, DemoTools, DemoContent } from './DashboardDemo';
@@ -13,9 +14,9 @@ const storage = {
 const titles = { login: 'Anmelden', register: 'Konto erstellen', verify: 'E-Mail bestätigen',
   profile: 'Mein Profil', pending: 'Abmeldung ausstehend', checking: 'Sitzung wird geprüft …' };
 
-function Dashboard({ state, model, title }) {
+function Dashboard({ state, model, title, initialPanel }) {
   const { name, message, busy } = state;
-  const [panel, setPanel] = useState(null);
+  const [panel, setPanel] = useState(initialPanel);
   const profile = state.screen === 'profile';
   function navigate(next) {
     if (profile) model.act('cancelProfile');
@@ -60,7 +61,8 @@ function Dashboard({ state, model, title }) {
           {message && !state.profileError && <div role="alert">{message}</div>}
           <Profile state={state} model={model} />
         </form>
-      </div> : panel ? <CommunityPanel key={panel} page={panel} model={model} title={title} /> :
+      </div> : panel ? <CommunityPanel key={panel} page={panel} model={model} title={title}
+        onSharedList={() => navigate('list-shared')} /> :
         <><DemoTools /><DemoContent /></>}
     </main>
   </DashboardDemo>;
@@ -70,6 +72,34 @@ export function Account() {
   const [model] = useState(() => createAccount({ request: fetch, uuid: () => crypto.randomUUID(), storage }));
   const s = useSyncExternalStore(model.subscribe, model.snapshot);
   const title = useRef(null);
+  const readInvitation = () => window.location.pathname === '/invite'
+    ? { token: invitationTokenFromPath(window.location.pathname + window.location.hash) } : null;
+  const [invitation, setInvitation] = useState(readInvitation);
+  const [initialPanel, setInitialPanel] = useState(null);
+  function closeInvitation(joined = false) {
+    setInvitation(null);
+    setInitialPanel(joined ? 'household' : null);
+    if (window.location.pathname === '/invite') window.history.replaceState(null, '', '/');
+  }
+  useEffect(() => {
+    function scrub() {
+      if (window.location.pathname === '/invite' && window.location.hash) {
+        window.history.replaceState(null, '', '/invite');
+      }
+    }
+    function readNavigation() {
+      if (window.location.pathname === '/invite' && !window.location.hash) return;
+      setInvitation(readInvitation());
+      scrub();
+    }
+    scrub();
+    window.addEventListener('popstate', readNavigation);
+    window.addEventListener('hashchange', readNavigation);
+    return () => {
+      window.removeEventListener('popstate', readNavigation);
+      window.removeEventListener('hashchange', readNavigation);
+    };
+  }, []);
   const [now, time] = useState(Date.now);
   useEffect(() => {
     const start = () => model.act('start');
@@ -96,7 +126,10 @@ export function Account() {
       window.removeEventListener('storage', invalidate);
     };
   }, [model]);
-  useEffect(() => { title.current.focus(); }, [s.screen]);
+  useEffect(() => { title.current?.focus(); }, [s.screen, invitation]);
+  useEffect(() => {
+    if (s.screen === 'login' || s.screen === 'pending') setInitialPanel(null);
+  }, [s.screen]);
   useEffect(() => {
     if (now >= Math.max(s.retryAt, s.resendAt) && s.screen !== 'pending') return;
     const timer = setTimeout(() => {
@@ -122,7 +155,10 @@ export function Account() {
   const verify = s.screen === 'verify';
   const login = s.screen === 'login';
   if (s.screen === 'account' || s.screen === 'profile') {
-    return <Dashboard state={s} model={model} title={title} />;
+    if (invitation && s.screen === 'account') return <InvitationEntry key={invitation.token}
+      token={invitation.token} model={model} title={title}
+      onClose={() => closeInvitation()} onJoin={() => closeInvitation(true)} />;
+    return <Dashboard state={s} model={model} title={title} initialPanel={initialPanel} />;
   }
   return <main className="account">
     <header className="sp-brand">SmartPantry</header>
@@ -136,6 +172,13 @@ export function Account() {
       }
     }}>
       <h1 tabIndex={-1} ref={title}>{titles[s.screen]}</h1>
+      {invitation && (login || register || verify) && <section aria-label="Einladung zum Haushalt">
+        <p>{invitation.token ? 'Nach der Anmeldung kannst du deine Einladung prüfen.' :
+          'Dieser Einladungslink ist ungültig. Bitte fordere einen neuen Link an.'}</p>
+        {invitation.token && <a href={invitationAppUrl(invitation.token)}>In Android-App öffnen</a>}
+        <button type="button" className="sp-button sp-button--secondary" onClick={() => closeInvitation()}>
+          Einladung verwerfen</button>
+      </section>}
       {s.message && !s.profileError && <div role="alert">{s.message}</div>}
       {register && field('displayName', 'Anzeigename', 'text', { autoComplete: 'nickname' })}
       {(login || register || verify) && field('email', 'E-Mail-Adresse', 'email', { autoComplete: 'username' })}

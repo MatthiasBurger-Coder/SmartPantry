@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { HouseholdDetails } from './HouseholdDetails';
+import { ShoppingLists } from './ShoppingLists';
 
-export function CommunityPanel({ page, model, title }) {
+export function CommunityPanel({ page, model, title, onSharedList }) {
   const household = page === 'household';
   const [data, setData] = useState(undefined);
   const [error, setError] = useState('');
@@ -72,16 +74,12 @@ export function CommunityPanel({ page, model, title }) {
       {error && <p role="alert">{error}</p>}
       {data === undefined && !error && <p role="status">Wird geladen …</p>}
       {data !== undefined && (household ? (
-        data ? <div><h2>{data.name}</h2><p>Deine Rolle: {data.role === 'ADMIN' ? 'Admin' : 'Mitglied'}</p></div> :
+        data ? <><div><h2>{data.name}</h2><p>Deine Rolle: {data.role === 'ADMIN' ? 'Admin' : 'Mitglied'}</p></div>
+          <button className="sp-button" type="button" onClick={onSharedList}>Zur Gemeinschaftsliste</button>
+          <HouseholdDetails key={data.id} household={data} model={model} onChanged={setData} onLeft={() => setData(null)} /></> :
           <p>Du gehörst noch keinem Haushalt an.</p>
-      ) : <>
-        <h2>Persönliche Artikel</h2>
-        {data.length === 0 ? <p>Deine persönliche Einkaufsliste ist leer.</p> :
-          <ul>{data.map(item => <li key={item.id}>
-            <strong>{item.name}</strong> · {item.quantity.toLocaleString('de-DE')} {item.unit}
-            {item.privateNote && <p>Private Notiz: {item.privateNote}</p>}
-          </li>)}</ul>}
-      </>)}
+      ) : !creating && <ShoppingLists model={model} items={data} setItems={setData}
+        initialShared={page === 'list-shared'} onCreate={() => setCreating(true)} />)}
       {data !== undefined && (!household || data === null) && (creating ?
         <form onSubmit={save} onChange={() => { intention.current = null; setError(''); }}>
           <fieldset disabled={saving}>
@@ -100,8 +98,8 @@ export function CommunityPanel({ page, model, title }) {
               <button className="sp-button sp-button--secondary" type="button" onClick={cancel}>Abbrechen</button>
             </div>
           </fieldset>
-        </form> : <button className="sp-button" type="button" onClick={() => setCreating(true)}>
-          {household ? 'Haushalt gründen' : 'Privaten Artikel hinzufügen'}
+        </form> : household && <button className="sp-button" type="button" onClick={() => setCreating(true)}>
+          Haushalt gründen
         </button>)}
       {((data !== undefined && !creating) || error) && <button className="sp-button sp-button--secondary" type="button"
         disabled={saving} onClick={() => { cancel(); setAttempt(n => n + 1); }}>Neu laden</button>}
