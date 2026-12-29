@@ -10,7 +10,16 @@ export function fixtureId(value) {
 export function shoppingFixtures(api,mail) {
   for (const root of [api,mail]) assert.match(root,/^http:\/\/127\.0\.0\.1:\d{1,5}\/api\/v1\/$/);
   async function request(method,path,body,headers,expected) {
-    const res=await fetch(api+path,{method,redirect:'error',headers:{'Content-Type':'application/json',...headers},
+    const url=new URL(api);
+    const [route,...query]=path.split('?');
+    for (const part of route.split('/')) assert.match(part,/^[a-z0-9-]+$/i);
+    url.pathname+=route;
+    if (query.length) {
+      assert.equal(query.length,1);
+      assert.match(query[0],/^version=\d+$/);
+      url.search=query[0];
+    }
+    const res=await fetch(url,{method,redirect:'error',headers:{'Content-Type':'application/json',...headers},
       body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
     if (expected !== undefined) { assert.equal(res.status,expected,method+' '+path); return; }
     assert.ok(res.ok,method+' '+path+' HTTP '+res.status);
