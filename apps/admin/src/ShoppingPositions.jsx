@@ -1,9 +1,10 @@
+import { ArticleSummary, ListHeader } from './ShoppingCardParts';
 import React, { useRef, useState } from 'react';
 
 import { shoppingCards, stepQuantity } from '@smartpantry/api';
 import { Icon } from './DashboardDemo';
 
-export function ShoppingPositions({ title, add, trips = [], pick, locked, positions, model, homeId, admin, onWithdraw, reload }) {
+export function ShoppingPositions({ title, add, trips = [], pick, locked, positions, model, homeId, admin, onWithdraw, reload, failed, offline }) {
   const [edit, setEdit] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -12,10 +13,13 @@ export function ShoppingPositions({ title, add, trips = [], pick, locked, positi
   function finish() {
     setError('');
     setEdit(null);
-    requestAnimationFrame(() => (trigger.current?.isConnected ? trigger.current : positionRow.current)?.focus());
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) (trigger.current?.isConnected ? trigger.current : positionRow.current)?.focus();
+    });
   }
   async function save(event) {
     event.preventDefault();
+    if (offline || busy) return;
     const value = new FormData(event.currentTarget).get('value');
     setBusy(true);
     setError('');
@@ -25,7 +29,7 @@ export function ShoppingPositions({ title, add, trips = [], pick, locked, positi
       else await model.setOwnOpenQuantity(homeId, edit.id, Number(value), edit.context);
       await reload();
       finish();
-    } catch (reason) {setError(reason.message || 'Die Position konnte nicht geändert werden.');}
+    } catch (reason) { await failed?.(reason); setError(reason.message || 'Die Position konnte nicht geändert werden.');}
     finally {setBusy(false);}
   }
   function start(button, change) {
@@ -37,36 +41,26 @@ export function ShoppingPositions({ title, add, trips = [], pick, locked, positi
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('');
   const {cards, filters} = shoppingCards(positions, trips ?? [], query, filter);
-  const disabled = busy || locked || !trips || !!edit;
+  const disabled = offline || busy || locked || !trips || !!edit;
   async function step(row, delta, context) {
     setBusy(true);
     setError('');
     try {
       await model.setOwnOpenQuantity(homeId, row.id, stepQuantity(row.open, delta), context);
       await reload();
-    } catch (reason) { setError(reason.message || 'Menge konnte nicht geändert werden.'); }
+    } catch (reason) { await failed?.(reason); setError(reason.message || 'Menge konnte nicht geändert werden.'); }
     finally { setBusy(false); }
   }
   return <>
-    <div className="list-heading">
-      <div><h2>{title}</h2><span role="status">Gemeinsame Einkaufsliste · {cards.length} Artikel</span></div>
-      {add}
-    </div>
-    <div className="list-tools">
-      <input className="sp-input" type="search" aria-label="Artikel suchen" placeholder="Artikel suchen …"
-        value={query} onChange={event => setQuery(event.target.value)} />
-      {filters.map(([id,label]) => <button key={id} type="button" aria-pressed={filter === id}
-        onClick={() => setFilter(id)}>{label}</button>)}
-    </div>
+    <ListHeader title={title} description="Gemeinsame Einkaufsliste" count={cards.length} add={add}
+      query={query} setQuery={setQuery} filters={filters} filter={filter} setFilter={setFilter} />
     {error && !edit && <p role="alert">{error}</p>}
-    {!positions.length ? <p>Die Gemeinschaftsliste ist leer.</p> : !cards.length && <p>Keine passenden Artikel.</p>}
+    {!positions.length ? <p>Die Gemeinschaftsliste ist leer.</p> : !cards.length && <p>{query || filter ? 'Keine passenden Artikel.' : 'Alles liegt im Korb.'}</p>}
     {trips && cards.map(position => <article className="shopping-card" key={position.id} aria-label={position.name}>
       <input type="checkbox" checked={position.checked} disabled={disabled}
-        aria-label={position.name + ' · Anteil für meinen Einkauf auswählen'} onChange={() => pick(position)} />
+        aria-label={position.name + ' · ' + position.open.toLocaleString('de-DE') + ' ' + position.unit + ' in den Einkaufskorb legen'} onChange={() => pick(position)} />
       <details open>
-        <summary><Icon name="cart" /> <strong>{position.name}</strong>
-          <span className="quantity-badge">{position.open.toLocaleString('de-DE')} {position.unit}</span>
-        </summary>
+        <ArticleSummary name={position.name} quantity={position.open} unit={position.unit} />
         {position.shares.map(row => {
           const who = row.ownerName ?? 'alle';
           const label = position.name + ' für ' + who;
@@ -106,7 +100,7 @@ export function ShoppingPositions({ title, add, trips = [], pick, locked, positi
           min="0" max="999999999.999" step=".001" /></label>
           <p>Mit 0 entfällt der offene Bedarf. Abgehakte Mengen bleiben im Einkauf.</p></>}
       {error && <p role="alert">{error}</p>}
-      <div className="profile-actions"><button type="submit" className="sp-button">{edit.type === 'remove' ? 'Entfernen bestätigen' : 'Änderung speichern'}</button>
+      <div className="profile-actions"><button type="submit" disabled={offline} className="sp-button">{edit.type === 'remove' ? 'Entfernen bestätigen' : 'Änderung speichern'}</button>
         <button type="button" autoFocus={edit.type === 'remove'} onClick={finish}>Abbrechen</button></div>
     </fieldset></form>}
   </>;

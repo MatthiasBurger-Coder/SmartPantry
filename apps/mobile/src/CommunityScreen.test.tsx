@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { BackHandler, Linking, Share } from 'react-native';
+import { BackHandler, Dimensions, Linking, Share } from 'react-native';
 import { Account } from './Account';
 import { ShoppingPositions } from './ShoppingPositions';
 import { CommunityScreen, type CommunityModel } from './CommunityScreen';
 
+// Diese Tests isolieren die Formulare vom SQLite-Speicher. OfflineShopping.test prüft den Cache.
+jest.mock('./ShoppingCache',()=>({...jest.requireActual('./ShoppingCache'),useShoppingCache:()=>({cache:null,view:null})}));
 jest.mock('expo-network', () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
 jest.mock('expo-secure-store', () => ({
   getItemAsync: async (key: string) => key === 'sp-token' ? 'test-session' : null,
@@ -332,7 +334,7 @@ test('Private Liste lädt nach Antwortverlust und wiederholt nur manuell mit dem
   expect(screen.queryByText('Nur für Alex')).toBeNull();
 });
 
-test('#95 · ganze Karten filtern, Abbruch und einzelne Reservierung mit beiden Hinzufügen-Einstiegen', async () => {
+test('#95 · ganze Karten filtern, Übernahme aller Anteile mit beiden Hinzufügen-Einstiegen', async () => {
   const olive = {name:'Marktoliven',unit:'Glas',quantity:1};
   const lisa = {...olive,id:'l',recipient:'MEMBER',membershipId:'li',ownerName:'Lisa'};
   const alex = {...olive,id:'a',recipient:'SELF',membershipId:'al',ownerName:'Alex'};
@@ -343,9 +345,9 @@ test('#95 · ganze Karten filtern, Abbruch und einzelne Reservierung mit beiden 
   ];
   const trip = {id:'t',mine:true,version:4,items:[]};
 
-  const setTripQuantity = jest.fn(async () => ({...trip,version:5,items:[{...lisa,itemId:lisa.id}]}));
+  const applyShoppingCard=jest.fn();
   const model = {getHousehold:async () => ({id:'home',name:'Zuhause',role:'MEMBER'}),
-    getShoppingPositions:async () => positions, getShoppingTrips:async () => [trip], setTripQuantity} as unknown as CommunityModel;
+    getShoppingPositions:async () => positions, getShoppingTrips:async () => [trip], applyShoppingCard,getShoppingSyncState:async()=>({membershipId:'al'})} as unknown as CommunityModel;
   await render(<CommunityScreen model={model} initialShared household={false} close={jest.fn()} headingRef={null} />);
   for (const action of ['Artikel hinzufügen','Gemeinsamen Artikel hinzufügen']) {
     await press(action);
@@ -360,14 +362,10 @@ test('#95 · ganze Karten filtern, Abbruch und einzelne Reservierung mit beiden 
   expect(screen.getByLabelText('Marktoliven für Alex · 1 Glas offen')).toBeVisible();
   expect(screen.queryByLabelText('Marktoliven für Lisa erhöhen')).toBeNull();
   await fireEvent.press(screen.getByRole('checkbox'));
-  await press('Abbrechen');
-  expect(setTripQuantity).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByRole('checkbox'));
   expect(screen.queryByRole('button',{name:'Menge speichern'})).toBeNull();
-  await press('Marktoliven für Lisa auswählen');
-  await press('Menge speichern');
-  expect(setTripQuantity).toHaveBeenCalledWith('home','t','l',1,4);
-  expect(await screen.findByLabelText('Marktoliven · 1 Glas · Anteile')).toBeVisible();
+  await waitFor(()=>expect(applyShoppingCard).toHaveBeenCalledWith('home',expect.objectContaining({
+    expected:[{itemId:'a',quantity:1},{itemId:'l',quantity:1}]
+  })));
   await press('Für alle');
   expect(screen.getByText('Keine passenden Artikel.')).toBeVisible();
   await fill('Artikel suchen','');
@@ -386,4 +384,12 @@ test('#95 · bei zwei Brotkarten nur den zweiten eigenen Anteil verringern', asy
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   expect(model.setOwnOpenQuantity).toHaveBeenCalledTimes(1);
   expect(model.setOwnOpenQuantity).toHaveBeenCalledWith('h','zwei-ich',1,undefined);
+});
+
+test('#103 · bei großer Schrift hat der Listentitel über der Aktion eine eigene Zeile',async()=>{
+  jest.spyOn(Dimensions,'get').mockReturnValue({width:320,height:560,scale:2,fontScale:1.5});
+  await render(<ShoppingPositions model={{} as CommunityModel} home="h" title="Testmarkt"
+    admin positions={[]} refresh={jest.fn()} add={jest.fn()} />);
+  expect(screen.getByText('Testmarkt').parent).toHaveStyle({width:'100%'});
+  expect(screen.getByRole('button',{name:'Artikel hinzufügen'})).toBeEnabled();
 });

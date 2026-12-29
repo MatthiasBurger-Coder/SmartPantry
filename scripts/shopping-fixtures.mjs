@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {setTimeout as pause} from 'node:timers/promises';
+
+export function shoppingFixtures(api,mail) {
+  async function request(method,path,body,headers,expected) {
+    const res=await fetch(api+path,{method,headers:{'Content-Type':'application/json',...headers},
+      body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+    if (expected !== undefined) { assert.equal(res.status,expected,method+' '+path); return; }
+    assert.ok(res.ok,method+' '+path+' HTTP '+res.status);
+    return res.status===204?null:res.json();
+  }
+  async function account(displayName,terms) {
+    const email=randomUUID()+'@example.invalid', password=randomUUID().replaceAll('-','');
+    await request('POST','users',{displayName,email,password,termsAccepted:true},{'Terms-Version':terms,'Idempotency-Key':randomUUID()});
+    let code;
+    for (let i=0;i<30 && !code;i++) {
+      const inbox=await(await fetch(mail+'messages?limit=100')).json();
+      const found=inbox.messages.find(m=>m.To.some(p=>p.Address===email));
+      if (found) code=(await(await fetch(mail+'message/'+found.ID)).json()).Text.match(/\b\d{8}\b/)?.[0];
+      if (!code) await pause(500);
+    }
+    assert.ok(code,'Bestätigungsmail fehlt.');
+    await request('POST','email-verifications',{email,code});
+    const {token}=await request('POST','session',{email,password},{'X-Client':'android'});
+    const call=(method,path,body,key=false,status)=>request(method,path,body,{'X-Client':'android',
+      Authorization:'Bearer '+token,...(key?{'Idempotency-Key':randomUUID()}:{})},status);
+    return {email,password,call};
+  }
+  return {request,account};
+}

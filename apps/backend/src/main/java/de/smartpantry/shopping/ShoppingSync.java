@@ -18,7 +18,7 @@ public class ShoppingSync {
                          long baseVersion, Instant anchorTime, Instant changedAt) {}
     public record Result(String status, long version) {}
     public record Snapshot(List<JdbcShoppingLists.Position> positions, Map<String,Long> versions,
-                           Instant serverTime, UUID membershipId) {}
+                           Instant serverTime, UUID membershipId, List<JdbcShoppingTrips.Trip> trips, long revision) {}
     public record EditContext(UUID membershipId, Instant serverTime, Map<String,Long> versions) {}
     public record EditablePosition(UUID id, String name, String unit, BigDecimal quantity,
                                    List<JdbcShoppingLists.HouseholdItem> shares, EditContext editContext) {}
@@ -26,7 +26,29 @@ public class ShoppingSync {
     private final JdbcTemplate db;
     private final JdbcShoppingLists lists;
 
-    public ShoppingSync(JdbcTemplate db, JdbcShoppingLists lists) { this.db=db; this.lists=lists; }
+    private final JdbcShoppingTrips trips;
+
+    public ShoppingSync(JdbcTemplate db, JdbcShoppingLists lists, JdbcShoppingTrips trips) {
+        this.db=db;
+        this.lists=lists;
+        this.trips=trips;
+    }
+
+    static void changed(JdbcTemplate db, UUID home) {
+        db.update("""
+                INSERT INTO shopping_revision(household_id,revision) VALUES (?,1)
+                ON CONFLICT (household_id) DO UPDATE SET revision=shopping_revision.revision+1
+                """, home);
+    }
+
+    public long revision(UUID actor, UUID home, UUID member) {
+        if (!membership(actor,home).equals(member)) throw new JdbcShoppingLists.NotFound();
+        return current(home);
+    }
+
+    private long current(UUID home) {
+        return db.queryForObject("SELECT COALESCE(MAX(revision),0) FROM shopping_revision WHERE household_id=?", Long.class,home);
+    }
 
     private UUID membership(UUID actor, UUID home) {
         lists.lockPositions(actor, home);
@@ -50,7 +72,7 @@ public class ShoppingSync {
             copyVersion(versions, visible, Field.NAME, position.id());
             for (var share : position.shares()) copyVersion(versions, visible, Field.OPEN_QUANTITY, share.id());
         }
-        return new Snapshot(positions,visible,now,member);
+        return new Snapshot(positions,visible,now,member,trips.open(actor,home),current(home));
     }
 
     private static void copyVersion(Map<String,Long> all, Map<String,Long> result, Field field, UUID id) {

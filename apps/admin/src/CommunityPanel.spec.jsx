@@ -72,8 +72,9 @@ test('HH-04 · privater Artikel bleibt am Konto, ein verspäteter Abruf erschein
   const post = request.mock.calls.find(([, options]) => options.method === 'POST');
   expect(JSON.parse(post[1].body)).toEqual(input);
   const late = Promise.withResolvers();
+  fireEvent.click(button('Übersicht'));
   request.mockReturnValueOnce(late.promise);
-  fireEvent.click(button('Neu laden'));
+  fireEvent.click(button('Einkaufsliste'));
   request.mockResolvedValueOnce(new Response(null, {status: 204}));
   fireEvent.click(button('Abmelden'));
   await screen.findByRole('heading', {name: 'Anmelden'});

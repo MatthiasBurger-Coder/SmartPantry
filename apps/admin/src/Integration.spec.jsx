@@ -36,7 +36,7 @@ test('HH-04 · fehlgeschlagene Privatliste lässt sich ohne Beispieldaten neu la
   fireEvent.click(screen.getByRole('button',{name:'Einkaufsliste',exact:true}));
   expect((await screen.findByRole('alert')).textContent).toBe('Die Daten konnten nicht geladen werden.');
   expect(screen.queryByText('14 Produkte')).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'Neu laden'}));
+  fireEvent.click(screen.getByRole('button',{name:'Erneut versuchen'}));
   await screen.findByText('Deine persönliche Einkaufsliste ist leer.');
   expect(lists).toBe(2);
   expect(screen.queryByRole('alert')).toBeNull();

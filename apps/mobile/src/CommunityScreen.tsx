@@ -65,14 +65,13 @@ export function CommunityScreen({ model, household, initialShared = false, openS
           if (active) setHome(value);
           if (value && cache?.snapshot().revoked) await cache.open(value.id);
           if (shared) {
-            const [rows, trips] = value ? await Promise.all([
-              model.getShoppingPositions(value.id), model.getShoppingTrips(value.id)
-            ]) : [[], []];
-            if (active) {
-              setPositions(rows);
-              setInitialTrips(trips);
+            if (value && cache) {
+              await cache.open(value.id);
+              if (active) setPositions(cache.snapshot().positions);
+            } else if (value) {
+              const [rows,trips]=await Promise.all([model.getShoppingPositions(value.id),model.getShoppingTrips(value.id)]);
+              if (active) {setPositions(rows); setInitialTrips(trips);}
             }
-            if (value && active && cache) await cache.open(value.id).catch(() => {});
           }
         } else {
           const values = await model.getPrivateItems();
@@ -90,8 +89,10 @@ export function CommunityScreen({ model, household, initialShared = false, openS
   }, [model, household, shared, reload, cache]);
 
   function refresh() {
-    setPositions(undefined);
-    setPhase('loading');
+    if (!shared || !positions) {
+      setPositions(undefined);
+      setPhase('loading');
+    } else setPhase('ready');
     setReload(value => value + 1);
   }
 
@@ -265,7 +266,10 @@ export function CommunityScreen({ model, household, initialShared = false, openS
     setTransfer(next);
     setMessage('');
   }
-  if (shared && !household && cache && cart?.offline && cart.home)
+  if (shared && !household && cart?.revoked) return <View style={{padding:20}}>
+    <Text style={{color:c.text}}>{cart.notice}</Text><HouseholdButton label="Zur Übersicht" icon="list" press={close} />
+  </View>;
+  if (shared && !household && !positions && cache && cart?.offline && cart.home)
     return <OfflineListScreen cache={cache} close={close} />;
   const fields = <>
       {matches && <View>
@@ -355,8 +359,6 @@ export function CommunityScreen({ model, household, initialShared = false, openS
     {(shared || household) && cart?.revoked && <Text accessibilityLiveRegion="polite" style={text}>{cart.notice}</Text>}
     {(phase === 'unavailable' || phase === 'loading') && !household && !shared && cart?.offline &&
       button('Letzten Einkauf öffnen', switchList)}
-    {(phase === 'unavailable' || phase === 'loading') && shared && cache && cart?.offline && <ShoppingTrips key={cart.home}
-      model={model} home={cart.home} items={cart.items} refreshItems={async () => {}} />}
     {!!message && <Text accessibilityLiveRegion="polite" style={text}>{message}</Text>}
     {ready && household && (home ? <>
       {openSharedList && <HouseholdButton label="Zur Gemeinschaftsliste" icon="list" tone="primary" press={openSharedList} />}
@@ -380,13 +382,14 @@ export function CommunityScreen({ model, household, initialShared = false, openS
       {shared && (home ? <>
         {cache && !!cart?.rejected.length && <ShoppingSyncNotice cache={cache} />}
         {positions && <ShoppingTrips key={home.id} model={model} home={home.id} initialTrips={initialTrips}
-          items={positions.flatMap(row => row.shares)} refreshItems={async () => {
+          positions={positions} refreshItems={async () => {
+            if (cache) return cache.open(home.id);
             const rows = await model.getShoppingPositions(home.id);
             if (mounted.current) setPositions(rows);
           }}>
           {(trips,pick,locked) => <ShoppingPositions model={model} home={home.id} title={home.name}
-            admin={home.role === 'ADMIN'} positions={positions} trips={trips} pick={pick}
-            locked={locked || phase === 'saving'} add={() => setAdding(true)}
+            admin={home.role === 'ADMIN'} positions={cart?.home===home.id ? cart.positions : positions} trips={trips} pick={pick}
+            locked={locked || phase === 'saving'} add={cart?.offline ? undefined : () => setAdding(true)}
             withdraw={item => chooseTransfer({...item,householdId:home.id})}
             refresh={refresh} />}
         </ShoppingTrips>}
@@ -395,10 +398,11 @@ export function CommunityScreen({ model, household, initialShared = false, openS
       {form}
     </>}
     {phase === 'saving' && <Text accessibilityLiveRegion="polite" style={text}>Wird gespeichert …</Text>}
-    {(phase === 'ready' || phase === 'unavailable') && button('Neu laden', refresh)}
+    {!shared && (phase === 'ready' || phase === 'unavailable') && button('Neu laden', refresh)}
+    {shared && phase === 'unavailable' && button('Erneut versuchen',refresh)}
     {!(household && home && ready) && button('Zur Übersicht', close, phase === 'saving')}
   </ScrollView>
-    {showList && <View style={{padding:8,backgroundColor:c.surface}}>
+    {showList && !cart?.offline && <View style={{padding:8,backgroundColor:c.surface}}>
       <HouseholdButton label="Gemeinsamen Artikel hinzufügen" icon="plus" tone="primary"
         disabled={phase === 'saving'} press={() => setAdding(true)} />
     </View>}

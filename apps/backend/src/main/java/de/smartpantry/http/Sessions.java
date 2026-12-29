@@ -103,7 +103,7 @@ class Sessions {
                     token = cookie.getValue();
                 }
             String key = AccessLimits.hash(token == null ? "" : token);
-            return tx.execute(status -> use(key, android, logout, action));
+            return tx.execute(status -> use(key, android, logout, action, request.getRequestURI().contains("/shopping-list/sync/changes/")));
         } catch (Registration.InvalidInput invalid) { return denied(); }
         catch (JsonInput.Invalid e) { return JsonInput.error(e.status); }
         catch (RuntimeException failure) { return JsonInput.error(503); }
@@ -149,7 +149,7 @@ class Sessions {
     }
 
     private ResponseEntity<?> use(String key, boolean android, boolean logout,
-                                  BiFunction<UUID, Instant, ResponseEntity<?>> action) {
+                                  BiFunction<UUID, Instant, ResponseEntity<?>> action, boolean heartbeat) {
         String transport = android ? "android" : "web";
         if (logout) {
             db.update("DELETE FROM account_session WHERE digest=? AND transport=?", key, transport);
@@ -174,9 +174,11 @@ class Sessions {
                 ? ResponseEntity.ok(Map.of("id", row.get("id"), "displayName", row.get("display_name")))
                 : action.apply((UUID) row.get("id"), now);
         if (result.getStatusCode().is2xxSuccessful()) {
-            db.update("UPDATE account_session SET touched=? WHERE digest=?", Timestamp.from(now), key);
+            if (!heartbeat) db.update("UPDATE account_session SET touched=? WHERE digest=?", Timestamp.from(now), key);
             Instant end = ((Timestamp) row.get("created")).toInstant().plusSeconds(policy.absolute());
-            long remaining = Math.min(policy.idle() * 1000L, Duration.between(now, end).toMillis());
+            Instant last = heartbeat ? ((Timestamp) row.get("touched")).toInstant() : now;
+            long remaining = Math.min(Duration.between(now,last.plusSeconds(policy.idle())).toMillis(),
+                    Duration.between(now, end).toMillis());
             return ResponseEntity.status(result.getStatusCode()).headers(result.getHeaders())
                     .header(REMAINING, Long.toString(remaining)).body(result.getBody());
         }

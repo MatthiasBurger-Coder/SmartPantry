@@ -2,14 +2,10 @@
 import React from 'react';
 import {afterEach, expect, test, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
-import {ShoppingLists as Lists} from './ShoppingLists';
+import {ShoppingLists} from './ShoppingLists';
 import {ShoppingPositions} from './ShoppingPositions';
 
 afterEach(cleanup);
-function ShoppingLists({initialShared = false, ...props}) {
-  const [selection, select] = React.useState({showShared:initialShared});
-  return <Lists {...props} {...selection} selectList={(showShared,selectedHome) => select({showShared,selectedHome})} />;
-}
 const home = {id:'h',name:'Zuhause',role:'MEMBER'};
 const privateGlass = {id:'mine',name:'Glas',unit:'Stück',quantity:1,privateNote:'Nur privat'};
 const existing = {id:'p',name:'Glas',unit:'Stück',quantity:1,
@@ -74,7 +70,7 @@ test('F07 · Rücknahme verwendet beim Wiederholen dieselbe Absicht', async () =
   expect(intent).toHaveBeenCalledTimes(2);
 });
 
-test('#95 · Filtern weist nichts zu, Auswahl und Reservierung gelten nur für den gewählten Anteil', async () => {
+test('#95 · Filtern weist nichts zu, der Haken übernimmt alle offenen Anteile', async () => {
   const olive = {name:'Marktoliven',unit:'Glas',quantity:1};
   const lisa = {...olive,id:'l',recipient:'MEMBER',membershipId:'li',ownerName:'Lisa'};
   const alex = {...olive,id:'a',recipient:'SELF',membershipId:'al',ownerName:'Alex'};
@@ -85,8 +81,11 @@ test('#95 · Filtern weist nichts zu, Auswahl und Reservierung gelten nur für d
   ];
   const trip = {id:'t',mine:true,version:4,items:[]};
 
-  const model = {getHousehold:async () => home, getShoppingPositions:async () => positions,
-    getShoppingTrips:async () => [trip], setTripQuantity:vi.fn(async () => ({...trip,version:5,items:[{...lisa,itemId:lisa.id}]}))};
+  const state={positions,trips:[],membershipId:'al',revision:0};
+  const model = {getHousehold:async () => home, getShoppingSyncState:async()=>state,
+    shoppingRevision:async()=>state,applyShoppingCard:vi.fn(async () => {
+      state.trips=[{...trip,shopperName:'Alex',items:[{...alex,itemId:'a'},{...lisa,itemId:'l'}]}];
+    })};
   render(<ShoppingLists initialShared model={model} items={[]} setItems={vi.fn()} />);
   const find = await screen.findByRole('searchbox');
   fireEvent.change(find,{target:{value:' OLIV '}});
@@ -95,17 +94,12 @@ test('#95 · Filtern weist nichts zu, Auswahl und Reservierung gelten nur für d
   expect(screen.getByText('2 Glas')).toBeTruthy();
   expect(screen.getByText(/Alex · Offene Menge/)).toBeTruthy();
   fireEvent.click(screen.getByRole('checkbox'));
-  fireEvent.click(button('Abbrechen'));
-  expect(model.setTripQuantity).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('checkbox'));
-  const select = screen.getByRole('combobox');
-  expect(select.value).toBe('');
-  expect(Array.from(select.options,o=>o.value)).toEqual(['','a','l']);
-  fireEvent.change(select,{target:{value:'l'}});
-  fireEvent.click(button('Menge im Korb speichern'));
-  await screen.findByText('1 Glas');
-  expect(model.setTripQuantity).toHaveBeenCalledWith('h','t','l',1,4);
-  expect(screen.getByRole('checkbox').checked).toBe(true);
+  await screen.findByText('Im Korb von Alex');
+  expect(model.applyShoppingCard).toHaveBeenCalledWith('h',expect.objectContaining({
+    expected:[{itemId:'a',quantity:1},{itemId:'l',quantity:1}]
+  }));
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(find.value).toBe(' OLIV ');
   fireEvent.click(button('Für alle'));
   expect(screen.getByText('Keine passenden Artikel.')).toBeTruthy();
   fireEvent.change(find,{target:{value:''}});
@@ -133,7 +127,7 @@ test('#95 · Plus trifft nur den persönlichen Anteil des gewählten Brots', asy
 test('#95 · gemeinsamer Dialog trennt Auswahl und Anlage und öffnet nach Abbruch ohne Vorbelegung', async () => {
   const members = [{id:'m',displayName:'Alex'},{id:'l',displayName:'Lisa'}];
   const create = vi.fn(async () => ({}));
-  const model = {getHousehold:async () => home, getShoppingPositions:async () => [], getShoppingTrips:async () => [],
+  const model = {getHousehold:async () => home, getShoppingSyncState:async()=>({positions:[],trips:[]}),
     getPrivateItems:async () => [], getHouseholdMembers:async () => ({...home,membershipId:'m',members}),
     sharedItemCreation:vi.fn(() => create)};
   render(<ShoppingLists initialShared model={model} items={[]} setItems={vi.fn()} />);
@@ -170,7 +164,7 @@ test('#95 · reservierter Eigenanteil kann erst nach Freigabe zurück auf die pr
     onWithdraw={withdraw} homeId="h" reload={vi.fn()} />;
   const view = render(panel([{mine:false,items:[{itemId:'ich',quantity:1}]}]));
   expect(screen.queryByText('Auf private Liste')).toBeNull();
-  expect(button('Glas für Alex verringern').disabled).toBe(true);
+  expect(screen.queryByRole('checkbox')).toBeNull();
   view.rerender(panel([]));
   fireEvent.click(button('Glas für Alex verringern'));
   expect((await screen.findByRole('alert')).textContent).toBe('Konflikt');
@@ -180,4 +174,52 @@ test('#95 · reservierter Eigenanteil kann erst nach Freigabe zurück auf die pr
   fireEvent.change(screen.getByLabelText('Gemeinsame Bezeichnung'),{target:{value:' Oliven '}});
   fireEvent.click(button('Änderung speichern'));
   await vi.waitFor(() => expect(model.renameShoppingPosition).toHaveBeenCalledWith('h','p','Oliven',undefined));
+});
+
+test('Persönliche Karten zeigen Menge, Notiz und getrennte Filter für private und geteilte Artikel', async () => {
+  const shared = {id:'two',name:'Kaffee',unit:'kg',quantity:0.5,householdId:home.id,householdName:home.name};
+  const model = {getHousehold:async () => home};
+  render(<ShoppingLists model={model} items={[privateGlass,shared]} />);
+  await screen.findByRole('button',{name:'Alle (2)'});
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  fireEvent.click(button('Geteilt'));
+  expect(screen.getByRole('listitem').querySelector('summary').textContent).toContain('0,5 kg');
+  expect(screen.getByText('Zuhause')).toBeTruthy();
+  const search = screen.getByRole('searchbox',{name:'Artikel suchen'});
+  fireEvent.change(search,{target:{value:' GLA '}});
+  expect(screen.getByText('Keine passenden Artikel.')).toBeTruthy();
+  fireEvent.click(button('Privat'));
+  expect(screen.getByText('Private Notiz: Nur privat')).toBeTruthy();
+  const card = screen.getByRole('listitem');
+  fireEvent.click(card.querySelector('summary'));
+  expect(card.querySelector('details').open).toBe(false);
+  fireEvent.click(card.querySelector('summary'));
+  expect(card.querySelector('details').open).toBe(true);
+  fireEvent.click(button('Alle (2)'));
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+});
+
+test('#103 · Netzverlust sperrt Schreiben, Abgleich bewahrt den Entwurf und Entzug entfernt die Liste',async()=>{
+  const state={positions:[existing],trips:[],membershipId:'me',revision:1,versions:{}};
+  const next=Promise.withResolvers();
+  const model={getHousehold:async()=>home,getShoppingSyncState:vi.fn().mockResolvedValueOnce(state)
+    .mockReturnValueOnce(next.promise).mockRejectedValue({status:404}),
+    shoppingRevision:async()=>({revision:1}),renameShoppingPosition:vi.fn()};
+  render(<ShoppingLists initialShared model={model} items={[]} setItems={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button',{name:'Bezeichnung ändern · Glas'}));
+  const draft=screen.getByLabelText('Gemeinsame Bezeichnung');
+  fireEvent.change(draft,{target:{value:'Flasche'}});
+  fireEvent(window,new Event('offline'));
+  expect(button('Änderung speichern').disabled).toBe(true);
+  fireEvent(window,new Event('online'));
+  expect(button('Änderung speichern').disabled).toBe(true);
+  next.resolve({...state,revision:2,positions:[{...existing,name:'Dose'}]});
+  await screen.findByRole('article',{name:'Dose'});
+  expect(draft.value).toBe('Flasche');
+  expect(button('Änderung speichern').disabled).toBe(false);
+  expect(model.renameShoppingPosition).not.toHaveBeenCalled();
+  fireEvent(window,new Event('online'));
+  await screen.findByText('Die Gemeinschaftsliste ist nicht mehr verfügbar.');
+  expect(screen.queryByRole('article')).toBeNull();
+  expect(screen.queryByDisplayValue('Flasche')).toBeNull();
 });

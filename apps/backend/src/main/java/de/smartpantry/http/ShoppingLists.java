@@ -162,6 +162,13 @@ final class ShoppingLists {
 
     private static final String SYNC = "/households/{householdId}/shopping-list/sync";
 
+    @GetMapping(SYNC + "/changes/{membershipId}")
+    ResponseEntity<?> changes(@PathVariable String householdId, @PathVariable String membershipId,
+                              HttpServletRequest request, HttpServletResponse response) {
+        return authenticated(request,response,(actor,now) -> ResponseEntity.ok(Map.of("revision",
+                sync.revision(actor,JsonInput.pathId(householdId),JsonInput.pathId(membershipId)))));
+    }
+
     @GetMapping(SYNC)
     ResponseEntity<?> snapshot(@PathVariable String householdId, HttpServletRequest request, HttpServletResponse response) {
         return authenticated(request,response,(actor,now) -> ResponseEntity.ok(sync.snapshot(actor,JsonInput.pathId(householdId),now)));

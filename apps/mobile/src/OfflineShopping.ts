@@ -1,8 +1,9 @@
-import type { SharedItem, ShoppingFieldChange, ShoppingPosition, ShoppingTrip } from '@smartpantry/api';
+import type { ShoppingSyncState, CardInput, ShoppingCardAction, TripQuantity, SharedItem, ShoppingFieldChange, ShoppingPosition, ShoppingTrip } from '@smartpantry/api';
 import type { CommunityModel } from './CommunityScreen';
 
 type LocalOrder = {order?: number; attempted?: boolean};
 type Change = LocalOrder & { itemId: string; quantity: number; version: number; eventId?: string; conflict?: boolean };
+type PendingCard = LocalOrder & { action: ShoppingCardAction; targets: TripQuantity[]; name:string };
 type Group = { id: string; name: string; unit: string; shares: string[] };
 type Field = 'NAME' | 'OPEN_QUANTITY';
 export type ListChange = ShoppingFieldChange & LocalOrder;
@@ -11,6 +12,7 @@ export type SavedCart = {
   trip: ShoppingTrip; available: SharedItem[]; groups?: Group[]; changes: Change[]; syncConfirmed?: boolean;
   positions?: ShoppingPosition[]; others?: ShoppingTrip[]; startKey?: string; admin?: boolean;
   fields?: ListChange[]; rejected?: ListChange[]; versions?: Record<string, number>;
+  cards?: PendingCard[]; conflicts?: string[]; revision?: number;
   serverTime?: string; offset?: number;
 };
 export type CartStorage = {
@@ -18,10 +20,10 @@ export type CartStorage = {
 };
 type View = {
   home: string; name: string; trips: ShoppingTrip[]; items: SharedItem[];
-  groups: Group[]; offline: boolean; changes: Change[]; notice: string; selectionNotice?: string; revoked: boolean;
+  pendingCards:number; conflicts:string[]; groups: Group[]; offline: boolean; changes: Change[]; notice: string; revoked: boolean;
   positions: ShoppingPosition[]; fields: ListChange[]; rejected: ListChange[]; admin: boolean;
 };
-const empty: View = { home: '', name: '', trips: [], items: [], groups: [], positions: [], fields: [], rejected: [], admin: false,
+const empty: View = { pendingCards:0, conflicts:[],  home: '', name: '', trips: [], items: [], groups: [], positions: [], fields: [], rejected: [], admin: false,
   offline: false, changes: [], notice: '', revoked: false };
 const revoked = 'Deine frühere Mitgliedschaft ist beendet. Der lokale Einkaufsstand wurde entfernt.';
 const unavailable = 'Der Einkauf ist beendet. Offene Änderungen konnten nicht übernommen werden.';
@@ -38,7 +40,7 @@ function availableRows(items: SharedItem[], trips: ShoppingTrip[]) {
 }
 function preview(cart: SavedCart) {
   const items = [...cart.trip.items];
-  for (const change of cart.changes) {
+  for (const change of reservations(cart)) {
     if (change.conflict) continue;
     const row = cart.available.find(row => row.id === change.itemId);
     const index = items.findIndex(line => line.itemId === change.itemId);
@@ -48,8 +50,12 @@ function preview(cart: SavedCart) {
   }
   return { ...cart.trip, items };
 }
+function reservations(cart: SavedCart): Change[] {
+  return operations(cart).flatMap(op => 'field' in op ? [] : 'action' in op
+    ? op.targets.map(line => ({...line,version:0})) : [op]);
+}
 function operations(saved: SavedCart) {
-  return [...saved.changes,...(saved.fields ?? [])].sort((a,b)=>(a.order ?? 0)-(b.order ?? 0));
+  return [...saved.changes,...(saved.cards ?? []),...(saved.fields ?? [])].sort((a,b)=>(a.order ?? 0)-(b.order ?? 0));
 }
 function nextOrder(saved: SavedCart) {
   return (operations(saved).at(-1)?.order ?? 0)+1;
@@ -63,7 +69,13 @@ function offlinePositions(saved: SavedCart) {
     if (trip.mine) mine.set(row.itemId,n);
   }
   for (const op of operations(saved)) {
-    if ('itemId' in op) {
+    if ('action' in op) {
+      for (const line of op.targets) {
+        const n=Math.round(1000*line.quantity);
+        held.set(line.itemId,(held.get(line.itemId) ?? 0)-(mine.get(line.itemId) ?? 0)+n);
+        mine.set(line.itemId,n);
+      }
+    } else if ('itemId' in op) {
       if (op.conflict) continue;
       const n=Math.round(1000*op.quantity);
       held.set(op.itemId,(held.get(op.itemId) ?? 0) - (mine.get(op.itemId) ?? 0) + n);
@@ -85,11 +97,25 @@ export class OfflineShopping {
   private queue = Promise.resolve();
   private generation = 0;
   private trusted = '';
+  private revision?: number;
+  async checkRevision(home:string) {
+    if (!this.connected || !this.trusted || home !== this.view.home || this.model.snapshot().screen !== 'account') return;
+    const session = this.session();
+    try {
+      const hint = await this.model.shoppingRevision(home,this.trusted);
+      session.check();
+      if (this.view.offline || hint.revision !== this.revision) await this.open(home);
+    } catch (error) {
+      session.check();
+      if ([403,404].includes((error as {status:number}).status)) return this.clear(true);
+      this.show({...this.view,offline:true});
+    }
+  }
   private connected = true;
   private retry = false;
   private view = empty;
   private listeners = new Set<() => void>();
-  constructor(private model: CommunityModel, private storage: CartStorage, private uuid = () => globalThis.crypto.randomUUID() as string) {}
+  constructor(readonly model: CommunityModel, private storage: CartStorage, private uuid = () => globalThis.crypto.randomUUID() as string) {}
   snapshot = () => this.view;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private show(view: View) { this.view = view; this.listeners.forEach(listener => listener()); }
@@ -120,7 +146,7 @@ export class OfflineShopping {
     const rows = saved.positions ? positions.flatMap(p => p.shares) : saved.available;
     this.show({ ...empty, home: saved.home, name: saved.name, trips: [preview({...saved, available: rows}), ...(saved.others ?? [])],
       items: rows, positions, offline: true, groups: saved.groups ?? [], fields: saved.fields ?? [], rejected: saved.rejected ?? [],
-      changes: saved.changes, admin: !!saved.admin, notice: 'Letzter geladener Einkaufsstand.' });
+      pendingCards:saved.cards?.length ?? 0, conflicts:saved.conflicts ?? [], changes: saved.changes, admin: !!saved.admin, notice: 'Offline · Letzter geladener Einkaufsstand.' });
   }
   retryIfNeeded() {
     if (!this.retry || !this.connected || this.model.snapshot().screen !== 'account') return Promise.resolve();
@@ -196,6 +222,36 @@ export class OfflineShopping {
       if (home || saved) await this.refresh(session, home ?? saved!.home, saved);
     });
   }
+  async card(input:CardInput) {
+    const session=this.session();
+    return this.serial(async () => {
+      const saved=await this.storage.read();
+      session.check();
+      if (!saved || saved.owner!==session.owner || saved.membership!==this.trusted || !this.trusted)
+        throw new Error('Zugehörigkeit nicht bestätigt.');
+      const name=this.view.positions.find(row=>row.id===input.positionId)?.name ?? 'Artikel';
+      const cards=saved.cards ??= [];
+      const own=preview(saved).items;
+      const targets=input.corrected ?? input.expected.map(row=>({
+        itemId:row.itemId, quantity:(Math.round(1000*row.quantity)+
+          Math.round(1000*(own.find(line=>line.itemId===row.itemId)?.quantity ?? 0)))/1000
+      }));
+      const same=cards.filter(row=>row.action.positionId===input.positionId);
+      const unsent=same.length && same.every(row=>!row.attempted) &&
+        !saved.trip.items.some(line=>targets.some(row=>row.itemId===line.itemId));
+      if (unsent && input.corrected && targets.every(row=>!row.quantity)) {
+        saved.cards=cards.filter(row=>!same.includes(row));
+      } else {
+        const action={...input,eventId:this.uuid(),membershipId:saved.membership};
+        cards.push({action,targets,name,order:nextOrder(saved)});
+      }
+      saved.syncConfirmed=false;
+      saved.conflicts=saved.conflicts?.filter(row=>row!==name);
+      await this.storage.write(saved);
+      session.check();
+      await this.refresh(session,saved.home,saved);
+    });
+  }
   async change(home: string, trip: ShoppingTrip, item: string, quantity: number) {
     const session = this.session();
     return this.serial(async () => {
@@ -234,13 +290,22 @@ export class OfflineShopping {
   private async loadState(home: string, membership: string, session: ReturnType<OfflineShopping['session']>) {
     const sent=Date.now();
     const state=await this.model.getShoppingSyncState(home);
-    const received=Date.now();
     session.check();
+    return this.stateData(state,membership,sent);
+  }
+  private stateData(state: ShoppingSyncState, membership:string, sent:number) {
+    const received=Date.now();
     if (state.membershipId!==membership) throw Object.assign(new Error(revoked),{status:403});
     const groups=state.positions.filter(p=>p.shares.length>1).map(p=>({
       id:p.id,name:p.name,unit:p.unit,shares:p.shares.map(r=>r.id)
     }));
-    return {positions:state.positions,groups,versions:state.versions,serverTime:state.serverTime,
+    const positions=state.positions.map(position=>{
+      const versions:Record<string,number>={};
+      const keys=['NAME:'+position.id,...position.shares.map(row=>'OPEN_QUANTITY:'+row.id)];
+      for (const key of keys) versions[key]=state.versions[key] ?? 0;
+      return {...position,editContext:{membershipId:membership,serverTime:state.serverTime,receivedAt:received,versions}};
+    });
+    return {remote:state.trips,revision:state.revision,positions,groups,versions:state.versions,serverTime:state.serverTime,
       offset:Date.parse(state.serverTime)-(sent+received)/2};
   }
   private async sendField(saved: SavedCart, change: ListChange, session: ReturnType<OfflineShopping['session']>) {
@@ -258,12 +323,19 @@ export class OfflineShopping {
       result={status:'CONFLICT',version:change.baseVersion};
     }
     // Stammdaten vor dem Quittieren aktualisieren. Geht die Antwort verloren, wird dieselbe ID wiederholt.
-    const state=await this.loadState(saved.home,saved.membership,session);
+    const {remote,...state}=await this.loadState(saved.home,saved.membership,session);
     Object.assign(saved,state);
-    saved.available=availableRows(state.positions.flatMap(p=>p.shares),saved.others ?? []);
     if (result.status==='CONFLICT') (saved.rejected ??= []).push(change);
     else this.advanceFields(saved,change.field,change.targetId,change.baseVersion,result.version,order ?? 0);
     saved.fields=saved.fields?.filter(f=>f.eventId!==change.eventId);
+    return remote;
+  }
+  private updateTrips(saved:SavedCart,remote:ShoppingTrip[]) {
+    const current=remote.find(t=>t.mine);
+    saved.startKey=current ? undefined : saved.startKey ?? this.uuid();
+    saved.trip=current ?? {...saved.trip,id:'local-'+saved.startKey,version:0,items:[]};
+    saved.others=remote.filter(t=>!t.mine);
+    saved.available=availableRows(saved.positions!.flatMap(p=>p.shares),remote);
   }
   private advanceFields(saved: SavedCart, field: Field, target: string, before: number, after: number, order: number) {
     for (const next of saved.fields ?? []) if ((next.order ?? 0)>order && !next.attempted &&
@@ -271,8 +343,7 @@ export class OfflineShopping {
   }
   private async refresh(session: ReturnType<OfflineShopping['session']>, home: string, saved: SavedCart | null) {
     let notice = '';
-    let quantityNotice = '';
-    const recovering = (!!saved?.changes.length || !!saved?.fields?.length) && (this.view.offline || !this.trusted || this.retry);
+    const recovering = (!!saved?.changes.length || !!saved?.fields?.length || !!saved?.cards?.length) && (this.view.offline || !this.trusted || this.retry);
     const forget = async () => {
       session.check();
       this.trusted = '';
@@ -288,7 +359,8 @@ export class OfflineShopping {
         await forget();
         return;
       }
-      const [remoteTrips,state] = await Promise.all([this.model.getShoppingTrips(home),this.loadState(home,details.membershipId,session)]);
+      const {remote,...state}=await this.loadState(home,details.membershipId,session);
+      let remoteTrips=remote ?? await this.model.getShoppingTrips(home);
       const remoteItems = state.positions.flatMap(position => position.shares);
       session.check();
       this.retry = false;
@@ -316,20 +388,63 @@ export class OfflineShopping {
       saved = { owner: session.owner, home, name: details.name, membership: details.membershipId, trip, startKey: key,
         ...state, available: availableRows(remoteItems, remoteTrips), admin: details.role === 'ADMIN',
         others: remoteTrips.filter(t => !t.mine), changes, fields:saved?.fields, rejected: saved?.rejected,
-        syncConfirmed: saved?.syncConfirmed };
+        cards:saved?.cards,conflicts:saved?.conflicts,syncConfirmed: saved?.syncConfirmed };
       this.trusted = saved.membership;
       await this.storage.write(saved);
       await this.model.bindShoppingScope(home, saved.membership);
       for (const change of operations(saved)) {
         session.check();
+        if ('action' in change) {
+          if (!saved.cards?.includes(change)) continue;
+          const {action}=change;
+          if (!change.attempted && action.tripId?.startsWith('local-') && !saved.startKey)
+            action.tripId=saved.trip.id;
+          let conflict=!!action.tripId?.startsWith('local-');
+          let confirmed:ShoppingSyncState | undefined;
+          let applied=false;
+          const sent=Date.now();
+          if (!conflict) {
+            change.attempted=true;
+            await this.storage.write(saved);
+            session.check();
+            try {
+              const response=await this.model.applyShoppingCard(home,action);
+              confirmed=response?.state;
+              applied=response?.code==='APPLIED';
+            } catch (error) {
+              if ((error as {status:number}).status!==409) throw error;
+              confirmed=(error as {state?:ShoppingSyncState}).state;
+              conflict=true;
+            }
+          }
+          session.check();
+          const {remote,...fresh}=confirmed ? this.stateData(confirmed,saved.membership,sent)
+            : await this.loadState(home,saved.membership,session);
+          if (applied) for (const row of action.expected) {
+            const key='OPEN_QUANTITY:'+row.itemId;
+            if (confirmed && fresh.versions[key] && (saved.versions?.[key] ?? 0)<fresh.versions[key])
+              this.advanceFields(saved,'OPEN_QUANTITY',row.itemId,saved.versions?.[key] ?? 0,fresh.versions[key],change.order ?? 0);
+          }
+          remoteTrips=remote;
+          Object.assign(saved,fresh);
+          this.updateTrips(saved,remote);
+          if (conflict) (saved.conflicts ??= []).push(change.name);
+          saved.cards=saved.cards.filter(row=>row!==change && (!conflict || row.action.positionId!==action.positionId));
+          await this.storage.write(saved);
+          continue;
+        }
         if ('field' in change) {
-          await this.sendField(saved,change,session);
+          const updated=await this.sendField(saved,change,session);
+          if (updated) {
+            remoteTrips=updated;
+            this.updateTrips(saved,updated);
+          }
           await this.storage.write(saved);
           continue;
         }
         const quantity = saved.trip.items.find(line => line.itemId === change.itemId)?.quantity ?? 0;
         if (quantity === change.quantity && !change.attempted) {
-          quantityNotice = change.quantity ? 'Diese Menge ist bereits in deinem Korb.' : 'Haken zurückgenommen.';
+          notice = change.quantity ? 'Diese Menge ist bereits in deinem Korb.' : 'Haken zurückgenommen.';
         } else {
           if (change.conflict || (!change.attempted && (saved.trip.version !== change.version ||
               !saved.available.some(row => row.id === change.itemId && row.quantity >= change.quantity)))) {
@@ -355,7 +470,7 @@ export class OfflineShopping {
               this.advanceFields(saved,'OPEN_QUANTITY',change.itemId,transition.previousVersion,transition.version,change.order ?? 0);
             }
             saved.trip = result;
-            quantityNotice = result.notice === 'ALREADY_MARKED' ? 'Diese Menge ist bereits in deinem Korb.' :
+            notice = result.notice === 'ALREADY_MARKED' ? 'Diese Menge ist bereits in deinem Korb.' :
               change.quantity ? 'Menge im eigenen Korb gespeichert.' : 'Haken zurückgenommen.';
           } catch (error) {
             if (![404, 409].includes((error as {status?: number})?.status ?? 0)) throw error;
@@ -371,19 +486,18 @@ export class OfflineShopping {
         await this.storage.write(saved);
       }
       if (recovering && !saved.changes.length) saved.syncConfirmed = true;
-      const syncStatus = saved.syncConfirmed ? 'Abgleich abgeschlossen.' : '';
-      // Beim Öffnen einer Karte gilt nur der allgemeine Status, auch wenn dieser leer ist.
-      const selectionNotice = [notice, syncStatus].filter(Boolean).join(' ');
-      const cartNotice = notice ? selectionNotice : [syncStatus, quantityNotice].filter(Boolean).join(' ');
+      if (saved.syncConfirmed) notice = ('Abgleich abgeschlossen. ' + notice).trimEnd();
       await this.storage.write(saved);
       session.check();
-      this.show({ ...empty, home, name: saved.name, trips: remoteTrips.map(t => t.id === trip.id ? saved!.trip : t),
+      this.revision=saved.revision;
+      this.show({ ...empty, home, name: saved.name, conflicts:saved.conflicts ?? [],
+        trips: remoteTrips.map(t => t.id === saved!.trip.id ? saved!.trip : t),
         items: saved.positions!.flatMap(p=>p.shares), groups:saved.groups ?? [], positions:saved.positions!,
-        admin: !!saved.admin, changes: saved.changes, rejected: saved.rejected ?? [], notice: cartNotice, selectionNotice });
+        admin: !!saved.admin, changes: saved.changes, rejected: saved.rejected ?? [], notice });
     } catch (error) {
       session.check();
       if ([403, 404].includes((error as {status?: number})?.status ?? 0)) { await forget(); return; }
-      this.retry = !!saved?.fields?.length || !!saved?.changes.some(change => !change.conflict);
+      this.retry = !!saved?.cards?.length || !!saved?.fields?.length || !!saved?.changes.some(change => !change.conflict);
       if (!connection(error) || !saved || this.trusted !== saved.membership || saved.home !== home) throw error;
       this.offline(saved);
     }

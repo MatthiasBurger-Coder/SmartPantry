@@ -1,10 +1,20 @@
-import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { ArticleSummary, ListHeader } from './ShoppingCardParts';
+import { Icon } from './DashboardDemo';
+import React, { useEffect, useRef, useState } from 'react';
+import { useShoppingState } from './useShoppingState';
 import { ShoppingTrips } from './ShoppingTrips';
 import { MatchChoice, ShoppingPositions } from './ShoppingPositions';
 
-export function ShoppingLists({ model, items, setItems, onCreate, showShared, selectedHome, selectList }) {
+export function ShoppingLists({ model, items, setItems, onCreate, initialShared, showShared: sharedView, selectedHome, selectList }) {
   const [household, setHousehold] = useState(undefined);
-  const [shared, setShared] = useState(null);
+  const [localShared, setShowShared] = useState(initialShared);
+  const showShared = sharedView ?? localShared;
+  const {state,offline,reload:sync,failed} = useShoppingState(model,showShared && household?.id,() => {
+    setHousehold(null);
+    choose(false);
+    setError('Die Gemeinschaftsliste ist nicht mehr verfügbar.');
+  });
+  const shared = state?.positions;
   const [target, setTarget] = useState(null);
   const [match, setMatch] = useState(null);
   const [adding, setAdding] = useState(false);
@@ -16,41 +26,21 @@ export function ShoppingLists({ model, items, setItems, onCreate, showShared, se
   const intent = useRef(null);
   const moveTrigger = useRef(null);
   const addTrigger = useRef(null);
-  const receiveHousehold = useEffectEvent(value => {
-    setHousehold(value);
-    if (!showShared) return;
-    if (!value || (selectedHome && selectedHome !== value.id)) selectList(false);
-    else if (!selectedHome) selectList(true, value.id);
-  });
-  function denied() {
-    setHousehold(null);
-    setShared(null);
-    selectList(false);
-    setError('Die Gemeinschaftsliste ist nicht mehr verfügbar.');
-  }
-  const rejectLoad = useEffectEvent((reason, message) => {
-    if ([403,404].includes(reason.status)) denied();
-    else setError(message);
-  });
   useEffect(() => {
     let active = true;
     model.getHousehold().then(value => {
-      if (active) receiveHousehold(value);
-    }).catch(reason => { if (active) rejectLoad(reason, 'Der Haushaltszustand konnte nicht geladen werden.'); });
+      if (active) {
+        if (selectedHome && selectedHome !== value?.id) return choose(false);
+        setHousehold(value);
+        if (!value) choose(false);
+        else if (showShared) selectList?.(true,value.id);
+      }
+    }).catch(() => { if (active) setError('Der Haushaltszustand konnte nicht geladen werden.'); });
     return () => { active = false; };
   }, [model]);
-  useEffect(() => {
-    if (!household || !showShared || selectedHome !== household.id) return;
-    let active = true;
-    setShared(null);
-    model.getShoppingPositions(household.id).then(value => {
-      if (active) setShared(value);
-    }).catch(reason => { if (active) rejectLoad(reason, 'Die Gemeinschaftsliste konnte nicht geladen werden.'); });
-    return () => { active = false; };
-  }, [model, household, showShared, selectedHome]);
   function choose(sharedView) {
-    if (!sharedView) setShared(null);
-    selectList(sharedView, sharedView ? household.id : undefined);
+    selectList?.(sharedView,sharedView ? household.id : undefined);
+    setShowShared(sharedView);
     setAdding(false);
     setAssigned(false);
     setTarget(null);
@@ -60,9 +50,8 @@ export function ShoppingLists({ model, items, setItems, onCreate, showShared, se
     intent.current = null;
   }
   async function reload() {
-    const [personal, common] = await Promise.all([model.getPrivateItems(), model.getShoppingPositions(household.id)]);
+    const [personal] = await Promise.all([model.getPrivateItems(),sync()]);
     setItems(personal);
-    setShared(common);
   }
   function prepareMove(item, back) {
     moveTrigger.current = document.activeElement;
@@ -80,7 +69,7 @@ export function ShoppingLists({ model, items, setItems, onCreate, showShared, se
     requestAnimationFrame(() => (moveTrigger.current?.isConnected ? moveTrigger.current : addTrigger.current)?.focus());
   }
   async function commit(input, source, choice) {
-    if (busy) return;
+    if (busy || offline) return;
     setBusy(true);
     setError('');
     try {
@@ -98,6 +87,7 @@ export function ShoppingLists({ model, items, setItems, onCreate, showShared, se
       setNotice(source?.back ? 'Offener Anteil privat übernommen.' :
         source ? 'Der Artikel wurde geteilt.' : 'Artikel in der Gemeinschaftsliste gespeichert.');
     } catch (reason) {
+      await failed(reason);
       if (reason.code === 'MATCH_FOUND') {
         intent.current = null;
         try {
@@ -144,27 +134,22 @@ export function ShoppingLists({ model, items, setItems, onCreate, showShared, se
       <button type="button" aria-pressed={showShared} disabled={busy} onClick={() => choose(true)}>Gemeinschaftsliste</button>
     </div>}
     {error && (!adding || match) && <p role="alert">{error}</p>}
+    {offline && !adding && <p role="alert">Kein Abgleich. Änderungen sind gesperrt. <button onClick={sync}>Erneut versuchen</button></p>}
     {notice && <p role="status">{notice}</p>}
-    {!showShared && <h2>Persönliche Artikel</h2>}
-    {!visible ? <p role="status">Liste wird geladen …</p> : !showShared && (visible.length === 0 ?
-      <p>Deine persönliche Einkaufsliste ist leer.</p> : <ul>{visible.map(item => <li key={item.id}>
-        <strong>{item.name}</strong> · {item.quantity.toLocaleString('de-DE')} {item.unit}
-        <p>{item.householdName ?? 'Privat'}</p>
-        {item.privateNote && <p>Private Notiz: {item.privateNote}</p>}
-        {household && <button type="button" disabled={busy} onClick={() => prepareMove(item,Boolean(item.householdId))}>
-          {item.householdId ? 'Zurück auf meine private Liste' : 'Auf die Gemeinschaftsliste verschieben'}</button>}
-      </li>)}</ul>)}
-    {match && <MatchChoice match={match} busy={busy} onChoose={choice => commit(match.input, match.source, choice)}
+    {!visible ? <p role="status">Liste wird geladen …</p> : !showShared &&
+      <PersonalItems items={items} household={household} locked={busy || !!target || !!match}
+        onCreate={onCreate} onMove={prepareMove} />}
+    {match && <MatchChoice match={match} busy={busy || offline} onChoose={choice => commit(match.input, match.source, choice)}
       onCancel={cancelMove} />}
     {!match && target && <section aria-label="Verschieben bestätigen"><h3>{target.name}</h3>
       <p>{target.back ? 'Diesen eigenen Anteil zurück in deine private Liste verschieben?' :
         'Diesen Artikel mit „' + household.name + '“ teilen? Deine private Notiz bleibt bei dir.'}</p>
       <p>{target.quantity.toLocaleString('de-DE')} {target.unit}</p>
-      <div className="profile-actions"><button className="sp-button" disabled={busy}
+      <div className="profile-actions"><button className="sp-button" disabled={busy || offline}
         onClick={() => commit(target,target)}>Verschieben bestätigen</button>
         <button autoFocus disabled={busy} onClick={cancelMove}>Abbrechen</button></div>
     </section>}
-    {!match && (adding ? <dialog className="shared-dialog" aria-label="Gemeinsamen Artikel hinzufügen"
+    {!match && adding && <dialog className="shared-dialog" aria-label="Gemeinsamen Artikel hinzufügen"
       ref={node => {
         if (!node || node.open) return;
         if (node.showModal) node.showModal();
@@ -172,6 +157,7 @@ export function ShoppingLists({ model, items, setItems, onCreate, showShared, se
       }}
       onCancel={event => {event.preventDefault(); if (!busy) cancelMove();}}>
       {error && <p role="alert">{error}</p>}
+      {offline && <p role="alert">Kein Abgleich. Entwurf bleibt erhalten. <button onClick={sync}>Erneut versuchen</button></p>}
       <form onSubmit={addShared} onChange={() => {intent.current = null; setError('');}}>
       <fieldset disabled={busy}><legend>Gemeinsamen Artikel hinzufügen</legend>
         <label>Artikelname<input autoFocus className="sp-input" name="name" required /></label>
@@ -187,19 +173,52 @@ export function ShoppingLists({ model, items, setItems, onCreate, showShared, se
           <option value="">{recipients?.length === 0 ? 'Keine weiteren Mitglieder' : 'Mitglied auswählen'}</option>
           {recipients?.map(member => <option key={member.id} value={member.id}>{member.displayName}</option>)}
         </select></label>}
-        <div className="profile-actions"><button className="sp-button" type="submit" disabled={assigned && !recipients?.length}>Hinzufügen</button>
+        <div className="profile-actions"><button className="sp-button" type="submit" disabled={offline || (assigned && !recipients?.length)}>Hinzufügen</button>
           <button type="button" onClick={cancelMove}>Abbrechen</button></div>
       </fieldset>
-    </form></dialog> : !showShared && <button type="button" className="sp-button" disabled={busy} onClick={onCreate}>
-      Privaten Artikel hinzufügen</button>)}
-    {showShared && household && shared && <ShoppingTrips key={household.id} model={model} householdId={household.id} onDenied={denied}
-      items={shared.flatMap(position => position.shares)} refreshLists={reload}>
+    </form></dialog>}
+    {showShared && household && shared && <ShoppingTrips key={household.id} model={model} householdId={household.id}
+      state={state} reload={sync} failed={failed} offline={offline}>
       {(trips, pick, locked) => <ShoppingPositions positions={shared} model={model} homeId={household.id}
         title={household.name} trips={trips} pick={pick} locked={locked || busy || adding || !!target || !!match}
-        admin={household.role === 'ADMIN'} onWithdraw={item => prepareMove(item,true)} reload={reload}
-        add={<button type="button" ref={addTrigger} className="sp-button" disabled={busy || adding || !!target || !!match}
+        admin={household.role === 'ADMIN'} onWithdraw={item => prepareMove(item,true)} reload={sync} failed={failed} offline={offline}
+        add={<button type="button" ref={addTrigger} className="sp-button" disabled={offline || busy || adding || !!target || !!match}
           onClick={event => {moveTrigger.current = event.currentTarget; setAssigned(false); setAdding(true); setError(''); setNotice('');}}>
           <span aria-hidden="true">+ </span>Gemeinsamen Artikel hinzufügen</button>} />}
     </ShoppingTrips>}
+  </>;
+}
+
+function PersonalItems({ items, household, locked, onCreate, onMove }) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('');
+  const needle = query.trim().toLocaleLowerCase('de-DE');
+  const cards = items.filter(item => (!filter || filter === (item.householdId ? 'shared' : 'private'))
+    && item.name.toLocaleLowerCase('de-DE').includes(needle));
+  const filters = household ? [['', 'Alle (' + items.length + ')'], ['private', 'Privat'], ['shared', 'Geteilt']] : [];
+  return <>
+    <ListHeader title="Persönliche Artikel" description="Persönliche Einkaufsliste" count={cards.length}
+      query={query} setQuery={setQuery} filters={filters} filter={filter} setFilter={setFilter}
+      add={<button type="button" className="sp-button" disabled={locked} onClick={onCreate}>
+        <span aria-hidden="true">+ </span>Privaten Artikel hinzufügen</button>} />
+    {!items.length ? <p>Deine persönliche Einkaufsliste ist leer.</p> :
+      !cards.length ? <p>Keine passenden Artikel.</p> :
+      <ul className="personal-cards" role="list">{cards.map(item =>
+        <li key={item.id} className="shopping-card">
+          <details open>
+            <ArticleSummary name={item.name} quantity={item.quantity} unit={item.unit} />
+            <div className="share-line">
+              <span className="share-avatar" aria-hidden="true"><Icon name={item.householdId ? 'people' : 'user'} /></span>
+              <span>{item.householdName ?? 'Privat'}</span>
+            </div>
+            {item.privateNote && <p className="private-note">Private Notiz: {item.privateNote}</p>}
+            {household && <footer className="profile-actions">
+              <button type="button" disabled={locked} onClick={() => onMove(item, Boolean(item.householdId))}>
+                <Icon name={item.householdId ? 'user' : 'people'} />
+                {item.householdId ? 'Zurück auf meine private Liste' : 'Auf die Gemeinschaftsliste verschieben'}
+              </button>
+            </footer>}
+          </details>
+        </li>)}</ul>}
   </>;
 }

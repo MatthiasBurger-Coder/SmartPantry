@@ -40,4 +40,4 @@ export { createAccount } from './account.js';
 export { invitationTokenFromPath, invitationAppUrl } from './invitations.js';
 export { profileLabels } from './profile.js';
 export { purchaseDecision, purchaseNotice } from './purchases.js';
-export { shoppingCards, stepQuantity } from './shoppingCards.js';
+export { shoppingCards, stepQuantity, takeCard, correctCard } from './shoppingCards.js';

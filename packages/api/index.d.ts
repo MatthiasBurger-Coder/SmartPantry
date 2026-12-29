@@ -28,7 +28,7 @@ export type SharedItemInput = { name: string; quantity: number; unit: string } &
 export type SharedItem = Omit<SharedItemInput, 'recipient' | 'membershipId'> & { id: string; membershipId?: string | null; recipient: 'SELF' | 'MEMBER' | 'ALL'; ownerName: string | null };
 export type ShoppingEditContext = { membershipId: string; serverTime: string; receivedAt: number; versions: Record<string,number> };
 export type ShoppingPosition = { id: string; name: string; quantity: number; unit: string; shares: SharedItem[]; editContext?: ShoppingEditContext };
-export type ShoppingSyncState = { positions: ShoppingPosition[]; versions: Record<string,number>; serverTime: string; membershipId: string };
+export type ShoppingSyncState = { revision: number; trips: ShoppingTrip[]; positions: ShoppingPosition[]; versions: Record<string,number>; serverTime: string; membershipId: string };
 export type ShoppingFieldChange = { eventId: string; membershipId: string; targetId: string; baseVersion: number;
   anchorTime: string | null; changedAt: string | null } & ({field: 'NAME'; value: string} | {field: 'OPEN_QUANTITY'; value: number});
 export type ShoppingSyncResult = { status: 'APPLIED' | 'CONFLICT'; version: number };
@@ -87,6 +87,8 @@ export function createAccount(options: {
   privateItemCreation(item: PrivateItemInput): () => Promise<PrivateItem>;
   getSharedItems(home: string): Promise<SharedItem[]>;
   getShoppingPositions(home: string): Promise<ShoppingPosition[]>;
+  shoppingRevision(home:string, member:string): Promise<{revision:number}>;
+  applyShoppingCard(home:string, action:ShoppingCardAction): Promise<{code:'APPLIED'|'REPLAY';state:ShoppingSyncState}>;
   getShoppingSyncState(home: string): Promise<ShoppingSyncState>;
   syncShoppingField(home: string, change: ShoppingFieldChange): Promise<ShoppingSyncResult>;
   removeShoppingPosition(home: string, position: string): Promise<void>;
@@ -101,7 +103,7 @@ export function createAccount(options: {
   setTripQuantity(home: string, trip: string, item: string, quantity: number, version?: number, eventId?: string, membershipId?: string):
     Promise<ShoppingTrip & { notice?: 'ALREADY_MARKED'; quantityTransition?: {previousVersion:number; version:number} }>;
   completeTrip(home: string, trip: string, version: number, items: TripQuantity[]): Promise<ShoppingTrip>;
-  discardTrip(home: string, trip: string): Promise<void>;
+  discardTrip(home: string, trip: string, version?: number): Promise<void>;
   dispose(): void;
   act(action: 'start' | 'submit' | 'logout' | 'register' | 'login' | 'verify' | 'resend' |
     'profile' | 'saveProfile' | 'cancelProfile' | 'removeAddress' | 'invalidate' |
@@ -114,5 +116,11 @@ export type ShoppingCard = Omit<ShoppingPosition, 'shares'> & {
   open: number; checked: boolean; shares: (SharedItem & {open: number})[];
 };
 export function shoppingCards(positions: ShoppingPosition[], trips: ShoppingTrip[], query: string, filter: string):
-  {cards: ShoppingCard[]; filters: [string,string][]};
+  {cards: ShoppingCard[]; baskets: Basket[]; filters: [string,string][]};
 export function stepQuantity(open: number, delta: -1 | 1): number;
+
+export type Basket = {position:ShoppingPosition; trip:ShoppingTrip; lines:ShoppingTrip['items']; quantity:number};
+export type CardInput = {positionId:string; expected:TripQuantity[]; tripId?:string; corrected?:TripQuantity[]};
+export type ShoppingCardAction = CardInput & {membershipId:string; eventId:string};
+export function takeCard(card:ShoppingCard):CardInput;
+export function correctCard(basket:Basket, corrected?:TripQuantity[]):CardInput;
