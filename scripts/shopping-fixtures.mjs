@@ -2,9 +2,15 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as pause} from 'node:timers/promises';
 
+export function fixtureId(value) {
+  assert.match(value,/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i);
+  return encodeURIComponent(value);
+}
+
 export function shoppingFixtures(api,mail) {
+  for (const root of [api,mail]) assert.match(root,/^http:\/\/127\.0\.0\.1:\d{1,5}\/api\/v1\/$/);
   async function request(method,path,body,headers,expected) {
-    const res=await fetch(api+path,{method,headers:{'Content-Type':'application/json',...headers},
+    const res=await fetch(api+path,{method,redirect:'error',headers:{'Content-Type':'application/json',...headers},
       body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
     if (expected !== undefined) { assert.equal(res.status,expected,method+' '+path); return; }
     assert.ok(res.ok,method+' '+path+' HTTP '+res.status);
@@ -17,7 +23,7 @@ export function shoppingFixtures(api,mail) {
     for (let i=0;i<30 && !code;i++) {
       const inbox=await(await fetch(mail+'messages?limit=100')).json();
       const found=inbox.messages.find(m=>m.To.some(p=>p.Address===email));
-      if (found) code=(await(await fetch(mail+'message/'+found.ID)).json()).Text.match(/\b\d{8}\b/)?.[0];
+      if (found) code=(await(await fetch(mail+'message/'+encodeURIComponent(found.ID))).json()).Text.match(/\b\d{8}\b/)?.[0];
       if (!code) await pause(500);
     }
     assert.ok(code,'Bestätigungsmail fehlt.');

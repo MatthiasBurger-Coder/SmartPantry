@@ -37,7 +37,7 @@ export function shoppingDevice(adb, serial, apiPort, webPort) {
     let previous = '', direction = true, ends = 0;
     for (let i=0;i<24;i++) {
       const dump=await promisify(execFile)(adb,['-s',serial,'exec-out','uiautomator','dump','/dev/tty'],{timeout:45000,windowsHide:true});
-      const nodes=parseTree(dump.stdout), match=nodes.find(predicate);
+      const nodes=parseTree(dump.stdout), match=nodes.find(node=>predicate(node));
       if (match) return match;
       if (scroll) {
         const key = nodes.map(n=>n.bounds+title(n)).join('|');

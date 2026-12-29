@@ -1,6 +1,6 @@
 // Echter Integrationslauf mit zwei für diesen Test reservierten, abgemeldeten Android-Testgeräten.
 import assert from 'node:assert/strict';
-import {shoppingFixtures} from './shopping-fixtures.mjs';
+import {fixtureId,shoppingFixtures} from './shopping-fixtures.mjs';
 import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium,expect} from '@playwright/test';
@@ -44,9 +44,9 @@ try {
   assert.notEqual(link.invitation.id,spare.invitation.id);
   const token=link.linkPath.split('#')[1];
   await member.call('POST','invitations/accept',{token});
-  const base='households/'+home+'/shopping-list/', trips='households/'+home+'/shopping-trips';
+  const base='households/'+fixtureId(home)+'/shopping-list/', trips='households/'+fixtureId(home)+'/shopping-trips';
   await outsider.call('GET',base+'items',undefined,false,404);
-  await admin.call('DELETE',invites+'/'+spare.invitation.id);
+  await admin.call('DELETE',invites+'/'+fixtureId(spare.invitation.id));
   const first=await admin.call('POST',base+'items',{name:'Oliven',quantity:1,unit:'Glas',recipient:'SELF'},true);
   const position=(await admin.call('GET',base+'positions')).find(p=>p.shares.some(r=>r.id===first.id));
   const second=await member.call('POST',base+'items',{name:'Oliven',quantity:1,unit:'Glas',recipient:'SELF',
@@ -108,12 +108,12 @@ try {
   b.cold(); await b.list(); await showAndroidGroup(b,'Marktoliven',1);
   await pcShared(); await expect(page.locator('summary')).toHaveCount(1); await expect(page.locator('summary')).toHaveText(/Marktoliven.*1 Glas/);
   if (evidence) await page.locator('summary').screenshot({path:join(evidence,'pc','iteration-8-pc-rest.png')});
-  const ownedBread=await admin.call('GET',trips+'/'+breadTrip.id), ownedGlass=await member.call('GET',trips+'/'+glassTrip.id);
+  const ownedBread=await admin.call('GET',trips+'/'+fixtureId(breadTrip.id)), ownedGlass=await member.call('GET',trips+'/'+fixtureId(glassTrip.id));
   assert.equal(ownedBread.status,'COMPLETED'); assert.equal(ownedGlass.status,'COMPLETED');
   assert.deepEqual(ownedBread.items.map(i=>[i.itemId,i.quantity]),[[bread.id,1]]);
   assert.deepEqual(ownedGlass.items.map(i=>[i.itemId,i.quantity]),[[second.id,1]]);
-  await admin.call('GET',trips+'/'+glassTrip.id,undefined,false,404);
-  await member.call('GET',trips+'/'+breadTrip.id,undefined,false,404);
+  await admin.call('GET',trips+'/'+fixtureId(glassTrip.id),undefined,false,404);
+  await member.call('GET',trips+'/'+fixtureId(breadTrip.id),undefined,false,404);
   assert.deepEqual((await admin.call('GET',base+'items')).map(r=>[r.id,r.name,r.quantity]),[[first.id,'Marktoliven',1]]);
   console.log('Drei Oberflächen und PostgreSQL-Abfrage über die API: ein Glas Marktoliven übrig, Brot erledigt; getrennte Archive mit je einer Zeile, fremder Archivzugriff abgewiesen.');
   await checkShoppingRevocation(a,b,evidence && join(evidence,'android','iteration-8-kaltstart-entzug.png'));

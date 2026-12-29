@@ -5,7 +5,7 @@ import {setTimeout as pause} from 'node:timers/promises';
 import {chromium,expect} from '@playwright/test';
 import {createServer} from 'vite';
 import {shoppingDevice} from './android-shopping-device.mjs';
-import {shoppingFixtures} from './shopping-fixtures.mjs';
+import {fixtureId,shoppingFixtures} from './shopping-fixtures.mjs';
 
 const [serial,apiPort,webPort,mailPort,devicePort]=process.argv.slice(2);
 assert.match(serial,/^emulator-\d+$/);
@@ -100,7 +100,7 @@ try {
   const home=await alex.call('POST','me/household',{name:'Testmarkt'},true);
   const invite=await alex.call('POST','me/household/invitations',{email:lisa.email},true);
   await lisa.call('POST','invitations/accept',{token:invite.linkPath.split('#')[1]});
-  await alex.call('POST','households/'+home.id+'/shopping-list/items',{name:'Brot',unit:'Stück',quantity:1,recipient:'ALL'},true);
+  await alex.call('POST','households/'+fixtureId(home.id)+'/shopping-list/items',{name:'Brot',unit:'Stück',quantity:1,recipient:'ALL'},true);
   await page.goto(url(webPort));
   await page.getByLabel('E-Mail-Adresse').fill(alex.email);
   await page.getByLabel('Passwort',{exact:true}).fill(alex.password);
@@ -135,7 +135,7 @@ try {
     await expect(page.getByRole('checkbox',{name:/Vollkornbrot/})).toBeVisible();
     await expect(draft).toHaveValue('Entwurf');
     await expect(button('Änderung speichern')).toBeEnabled();
-    assert.equal((await alex.call('GET','households/'+home.id+'/shopping-list/positions'))[0].name,'Vollkornbrot');
+    assert.equal((await alex.call('GET','households/'+fixtureId(home.id)+'/shopping-list/positions'))[0].name,'Vollkornbrot');
     console.log('Dasselbe Konto auf PC und Android: Rückgabe, Schreibsperre, aktueller Artikel und ungesendeter Entwurf geprüft.');
   } else {
     const empty=(await frame()).pixels;
