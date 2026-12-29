@@ -1,6 +1,8 @@
 package de.smartpantry.http;
 
 import de.smartpantry.shopping.JdbcShoppingTrips;
+import de.smartpantry.shopping.CardAction;
+import de.smartpantry.shopping.ShoppingSync;
 import de.smartpantry.shopping.PrivateListItem;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -19,7 +21,46 @@ import tools.jackson.databind.JsonNode;
 final class ShoppingTrips {
     private final Sessions sessions;
     private final JdbcShoppingTrips trips;
-    ShoppingTrips(Sessions sessions, JdbcShoppingTrips trips) { this.sessions = sessions; this.trips = trips; }
+    private final ShoppingSync sync;
+
+    ShoppingTrips(Sessions sessions, JdbcShoppingTrips trips, ShoppingSync sync) {
+        this.sessions = sessions;
+        this.trips = trips;
+        this.sync = sync;
+    }
+
+    private static Map<UUID,BigDecimal> amounts(JsonNode items, boolean zero) {
+        if (!items.isArray() || items.isEmpty()) throw new JsonInput.Invalid(400);
+        Map<UUID,BigDecimal> result = new HashMap<>();
+        for (var line : items) {
+            if (!line.isObject() || line.size()!=2) throw new JsonInput.Invalid(400);
+            UUID id = JsonInput.pathId(line.path("itemId").asString(""));
+            if (result.put(id,quantity(line.path("quantity"),zero).stripTrailingZeros())!=null)
+                throw new JsonInput.Invalid(400);
+        }
+        return result;
+    }
+
+    @PostMapping("/cards")
+    ResponseEntity<?> card(@PathVariable String householdId, HttpServletRequest request, HttpServletResponse response) {
+        return sessions.authenticated(request,response,(actor,now) -> {
+            var body = JsonInput.read(request);
+            boolean correction = body.has("tripId");
+            if (body.size()!=(correction ? 6 : 4)) throw new JsonInput.Invalid(400);
+            var home = JsonInput.pathId(householdId);
+            var action = new CardAction(JsonInput.pathId(body.path("membershipId").asString("")),
+                    JsonInput.pathId(body.path("eventId").asString("")),JsonInput.pathId(body.path("positionId").asString("")),
+                    amounts(body.path("expected"),false),correction ? JsonInput.pathId(body.path("tripId").asString("")) : null,
+                    correction ? amounts(body.path("corrected"),true) : Map.of());
+            try {
+                String code = trips.card(actor,home,action);
+                return ResponseEntity.status(Set.of("APPLIED","REPLAY").contains(code) ? 200 : 409)
+                        .body(Map.of("code",code,"state",sync.snapshot(actor,home,now)));
+            } catch (JdbcShoppingTrips.Problem denied) {
+                return ResponseEntity.notFound().build();
+            }
+        });
+    }
 
     private ResponseEntity<?> call(String householdId, HttpServletRequest request, HttpServletResponse response,
             BiFunction<UUID, UUID, ResponseEntity<?>> action) {
@@ -55,7 +96,9 @@ final class ShoppingTrips {
     ResponseEntity<?> discard(@PathVariable String householdId, @PathVariable String tripId,
             HttpServletRequest request, HttpServletResponse response) {
         return call(householdId, request, response, (actor, home) -> {
-            trips.discard(actor, home, JsonInput.pathId(tripId));
+            String raw = request.getParameter("version");
+            if (raw != null && !raw.matches("[0-9]{1,16}")) throw new JsonInput.Invalid(400);
+            trips.discard(actor, home, JsonInput.pathId(tripId), raw == null ? null : Long.valueOf(raw));
             return ResponseEntity.noContent().build();
         });
     }

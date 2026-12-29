@@ -170,6 +170,7 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
         HOUSEHOLD_CLOSED: 'Dieser Haushalt wurde inzwischen aufgelöst.',
         ACTIVE_TRIP: 'Du hast bereits einen offenen Einkauf. Bitte lade ihn erneut.',
         QUANTITY_UNAVAILABLE: 'Diese Menge ist bereits in einem anderen Einkauf belegt.',
+        CARD_CHANGED: 'Menge oder Aufteilung geändert. Prüfe den aktuellen Stand und hake bei Bedarf erneut ab.',
         TRIP_CHANGED: 'Der Einkauf wurde inzwischen geändert. Bitte prüfe die aktuelle Auswahl.',
         TRIP_CLOSED: 'Dieser Einkauf ist bereits beendet.',
         ITEM_RESERVED: 'Dieser Anteil ist bereits für einen Einkauf abgehakt.',
@@ -180,10 +181,10 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
       };
       const code = result.data?.code;
       const message = Object.hasOwn(conflicts, code) ? conflicts[code] : 'Der Vorgang wurde bereits mit anderen Angaben begonnen.';
-      throw Object.assign(new Error(message), { status: 409, code });
+      throw Object.assign(new Error(message), { status: 409, code, state: result.data?.state });
     }
     if (method === 'GET' && [403, 404].includes(result.status) && (path === householdPath + '/details' ||
-      /^households\/[^/]+\/(?:shopping-list\/(?:items|sync)|shopping-trips)$/.test(path))) {
+      /^households\/[^/]+\/(?:shopping-list\/(?:items|sync|sync\/changes\/[^/]+)|shopping-trips)$/.test(path))) {
       if (android) await storage.remove(shoppingScope);
       onHouseholdExit?.();
     }
@@ -461,6 +462,8 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
     privateItemCreation: input => writeIntent(itemsPath, 'POST', input),
     getSharedItems: home => resource(sharedItemsPath(home), 'GET', revision),
     getShoppingPositions: loadEditablePositions,
+    shoppingRevision: (home, member) => resource(syncPath(home) + '/changes/' + encodeURIComponent(member), 'GET', revision),
+    applyShoppingCard: (home, action) => resource(tripsPath(home) + '/cards', 'POST', revision, action),
     getShoppingSyncState: home => resource(syncPath(home), 'GET', revision),
     syncShoppingField: (home, change) => resource(syncPath(home), 'POST', revision, change),
     removeShoppingPosition: (home, position) => resource(positionsPath(home) + '/' + encodeURIComponent(position), 'DELETE', revision),
@@ -477,7 +480,7 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
     setTripQuantity: (home, trip, item, quantity, version, eventId, membershipId) =>
       resource(tripPath(home, trip) + '/items/' + encodeURIComponent(item), 'PUT', revision, { quantity, version, eventId, membershipId }),
     completeTrip: (home, trip, version, items) => resource(tripPath(home, trip) + '/complete', 'POST', revision, { version, items }),
-    discardTrip: (home, trip) => resource(tripPath(home, trip), 'DELETE', revision),
+    discardTrip: (home, trip, version) => resource(tripPath(home, trip) + (version == null ? '' : '?version=' + version), 'DELETE', revision),
     dispose() {
       revision++;
       clearTimeout(timer);

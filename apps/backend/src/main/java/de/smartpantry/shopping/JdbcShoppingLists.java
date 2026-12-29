@@ -178,6 +178,7 @@ public class JdbcShoppingLists {
                     VALUES (?,?,?,?,?,?,?,?)
                     """, input.id(), household, target.id, target.name, input.quantity(), input.unit(), Timestamp.from(now), actor);
         }
+        if (!claim.replay) ShoppingSync.changed(db,household);
         var item = db.query(SHARED + " WHERE id=?", HOUSEHOLD_ITEM, actor, household, household,
                 claim.id).stream().findFirst().orElseThrow(KeyReused::new);
         if (item.recipient() != recipient) throw new KeyReused();
@@ -250,6 +251,7 @@ public class JdbcShoppingLists {
             var target = choose(household, (String)current.get("name"), (String)current.get("unit"), choice);
             db.update("UPDATE private_list_item SET household_id=?,position_id=?,name=? WHERE id=?", household, target.id, target.name, item);
             ShoppingSync.reservationChanged(db,household,item);
+            ShoppingSync.changed(db,household);
             return;
         }
         if (current.get("household_id") != null) {
@@ -265,6 +267,7 @@ public class JdbcShoppingLists {
                 db.update("UPDATE private_list_item SET quantity=? WHERE id=?", reserved, item);
             } else db.update("UPDATE private_list_item SET household_id=NULL,position_id=NULL WHERE id=?", item);
             ShoppingSync.reservationChanged(db,household,item);
+            ShoppingSync.changed(db,household);
         }
         if (withdrawalKey != null) db.update("""
                 INSERT INTO shopping_share_withdrawal(actor_id,creation_key,household_id,item_id) VALUES (?,?,?,?)
@@ -285,6 +288,7 @@ public class JdbcShoppingLists {
         int common = db.update("UPDATE household_common_item SET name=? WHERE household_id=? AND COALESCE(position_id,id)=?",
                 name, household, position);
         if (personal + common == 0) throw new NotFound();
+        ShoppingSync.changed(db,household);
     }
 
     public void requireQuantityEditor(UUID actor, UUID household, UUID item) {
@@ -300,6 +304,7 @@ public class JdbcShoppingLists {
     public void openQuantity(UUID actor, UUID household, UUID item, BigDecimal open) {
         requireQuantityEditor(actor, household, item);
         storeOpen(household, item, open);
+        ShoppingSync.changed(db,household);
     }
 
     private void storeOpen(UUID household, UUID item, BigDecimal open) {
@@ -323,6 +328,7 @@ public class JdbcShoppingLists {
         if (shares.isEmpty()) throw new NotFound();
         // Erst alle Rechte prüfen: NotFound darf in dieser Transaktion ohne Rollback beantwortet werden.
         shares.forEach(item -> requireQuantityEditor(actor,household,item));
+        ShoppingSync.changed(db,household);
         for (UUID item : shares) {
             storeOpen(household,item,BigDecimal.ZERO);
             ShoppingSync.reservationChanged(db,household,item);
@@ -347,6 +353,7 @@ public class JdbcShoppingLists {
 
     /** Der aufrufende Mitgliedschaftsvorgang hält die Zielmitgliedschaft bis zum Commit gesperrt. */
     public void transferDepartingShares(UUID household, UUID departing, UUID admin) {
+        ShoppingSync.changed(db,household);
         db.update("""
                 UPDATE shopping_trip t SET status='CANCELLED',open_slot=NULL,version=version+1
                 WHERE household_id=? AND shopper_id=? AND status='OPEN' AND NOT admin_review

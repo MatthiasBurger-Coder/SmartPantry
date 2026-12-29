@@ -68,11 +68,10 @@ test.each(['gültig','andere Anmeldung','fremde Mitgliedschaft','abgelaufen','Ab
     const req = jest.fn().mockRejectedValue(Error('Offline'));
     await render(<Account request={req} diagnose={jest.fn()} />);
     if (fixture === 'gültig') {
-      expect(await screen.findByText('Testoliven für Alex · offen: 1 Glas · im eigenen Korb: 0')).toBeVisible();
+      expect(await screen.findByLabelText('Testoliven für Alex · 1 Glas offen')).toBeVisible();
       expect(screen.queryByRole('button',{name:'Mein Profil'})).toBeNull();
       expect(screen.queryByRole('button',{name:'Benutzerkonto'})).toBeNull();
-      await press('Haken ändern · Testoliven für Alex');
-      expect(screen.getByLabelText('Menge im Korb')).toBeVisible();
+      expect(screen.getByRole('checkbox',{name:/Testoliven · 1 Glas/})).toBeEnabled();
     } else {
       if (fixture === 'Abmeldung offen') await screen.findByText('Abmeldung ausstehend');
       else await screen.findByRole('button',{name:'Anmelden'});

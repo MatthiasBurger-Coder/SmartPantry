@@ -11,8 +11,7 @@ const home = {id:'h', name:'Zuhause', role:'MEMBER'};
 const bread = {id:'i', name:'Brot', unit:'Stück', quantity:1, recipient:'ALL'};
 const json = HttpResponse.json;
 const session = '*/api/v1/session';
-const positions = '*/h/shopping-list/positions';
-const trips = '*/h/shopping-trips';
+const positions = '*/h/shopping-list/sync';
 const profile = '*/me/profile';
 const server = setupServer(
   http.get(session, () => json(alex)),
@@ -20,8 +19,9 @@ const server = setupServer(
   http.get('*/me/household', () => json(home)),
   http.get('*/me/household/details', () => json({...home,members:[]})),
   http.get('*/me/shopping-list/items', () => json([])),
-  http.get(positions, () => json([{...bread,id:'p',shares:[bread]}])),
-  http.get(trips, () => json([{id:'t',mine:true,version:2,items:[{...bread,itemId:'i'}]}]))
+  http.get(positions, () => json({positions:[{...bread,id:'p',shares:[bread]}],membershipId:'me',revision:1,
+    trips:[{id:'t',mine:true,shopperName:'Alex',version:2,items:[{...bread,itemId:'i'}]}]})),
+  http.get('*/h/shopping-list/sync/changes/me',()=>json({revision:1}))
 );
 beforeAll(() => server.listen({onUnhandledRequest:'error'}));
 afterEach(() => {
@@ -32,7 +32,7 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
-const card = () => screen.findByRole('checkbox',{name:/Brot · Anteil/});
+const card = () => screen.findByRole('article',{name:'Brot im Korb von Alex'});
 const click = async name => fireEvent.click(await screen.findByRole('button',{name,exact:true}));
 function visibility(hidden) {
   vi.spyOn(document,'hidden','get').mockReturnValue(hidden);
@@ -61,7 +61,7 @@ test.each(['Gemeinschaftsliste','Einkaufsliste','Gemeinschaften','Mein Profil'])
   '#98 AC1 · zweimal zurück zu %s ohne Zwischenübersicht', async page => {
     const overview = await open(page);
     async function check() {
-      if (page === 'Gemeinschaftsliste') expect((await card()).checked).toBe(true);
+      if (page === 'Gemeinschaftsliste') expect((await card()).textContent).toContain('1 Stück');
       if (page === 'Einkaufsliste') await screen.findByText('Persönliche Artikel');
       if (page === 'Gemeinschaften') await screen.findByText('Mitglieder (0)');
       if (page === 'Mein Profil') await screen.findByDisplayValue('alex@example.invalid');
@@ -113,7 +113,7 @@ test('#98 AC3 · schnelle Rückkehr überholt verzögerte Sitzungsantwort', asyn
   switchTab();
   await card();
   await old.release();
-  expect((await card()).checked).toBe(true);
+  expect((await card()).textContent).toContain('1 Stück');
   expect(overview).not.toHaveBeenCalled();
 });
 
@@ -142,14 +142,14 @@ test.each([null,{...home,id:'other'}])('#98 AC3 · Haushalt entzogen oder gewech
   await open();
   const read = vi.fn(() => json([]));
   server.use(http.get('*/me/household', () => next ? json(next) : new HttpResponse(null,{status:204})),
-    http.get('*/shopping-list/positions',read));
+    http.get('*/shopping-list/sync',read));
   switchTab();
   await screen.findByText('Persönliche Artikel');
   expect(read).not.toHaveBeenCalled();
   expect(screen.queryByText('Brot')).toBeNull();
 });
 
-test.each([[positions,403],[trips,404]])('#98 AC3 · alte Antwort nach Ablehnung %s', async (path,status) => {
+test.each([[positions,403],[positions,404]])('#98 AC3 · alte Antwort nach Ablehnung %s', async (path,status) => {
   await open();
   const old = hold(positions,[{...bread,id:'old',shares:[bread]}]);
   switchTab();
@@ -160,7 +160,7 @@ test.each([[positions,403],[trips,404]])('#98 AC3 · alte Antwort nach Ablehnung
   await screen.findByText('Persönliche Artikel');
   await old.release();
   expect(screen.queryByText('Brot')).toBeNull();
-  expect(screen.queryByText('Einkäufe')).toBeNull();
+  expect(screen.queryByText('Einkaufskorb')).toBeNull();
 });
 
 test.each([[false,false],[false,true],[true,false],[true,true]])(
@@ -202,7 +202,7 @@ test('#98 I98-2 · erneuter Klick während der Einkaufsprüfung erhält keine en
   await open();
   const waiting = Promise.withResolvers();
   const denied = Promise.withResolvers();
-  server.use(http.get(trips, async () => {
+  server.use(http.get(positions, async () => {
     waiting.resolve();
     await denied.promise;
     return new HttpResponse(null,{status:403});
@@ -214,5 +214,5 @@ test('#98 I98-2 · erneuter Klick während der Einkaufsprüfung erhält keine en
   await screen.findByText('Persönliche Artikel');
   switchTab();
   await screen.findByText('Persönliche Artikel');
-  expect(screen.queryByText('Einkäufe')).toBeNull();
+  expect(screen.queryByText('Einkaufskorb')).toBeNull();
 });

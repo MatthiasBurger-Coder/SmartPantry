@@ -260,3 +260,15 @@ CREATE INDEX IF NOT EXISTS account_notifications_by_recipient ON account_notific
 ALTER TABLE account_notification DROP CONSTRAINT IF EXISTS account_notification_kind_check;
 ALTER TABLE account_notification ADD CONSTRAINT account_notification_kind_check CHECK (kind IN
         ('REVIEW_OPEN_QUANTITIES','SHOPPING_CONFLICT','PURCHASE_BOUGHT','PURCHASE_RELEASED','PURCHASE_PARTLY_BOUGHT'));
+
+CREATE TABLE IF NOT EXISTS shopping_revision (
+    household_id UUID PRIMARY KEY REFERENCES household(id) ON DELETE CASCADE,
+    revision BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shopping_card_action (
+    household_id UUID NOT NULL REFERENCES household(id) ON DELETE CASCADE,
+    membership_id UUID NOT NULL,
+    event_id UUID NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (household_id,membership_id,event_id)
+);

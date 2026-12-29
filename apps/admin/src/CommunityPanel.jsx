@@ -111,8 +111,8 @@ export function CommunityPanel({ page, model, title, onSharedList, view, selectL
         </form> : household && <button className="sp-button" type="button" onClick={() => setCreating(true)}>
           Haushalt gründen
         </button>)}
-      {((data !== undefined && !creating) || error) && <button className="sp-button sp-button--secondary" type="button"
-        disabled={saving} onClick={() => { cancel(); setAttempt(n => n + 1); }}>Neu laden</button>}
+      {((household && data !== undefined && !creating) || error) && <button className="sp-button sp-button--secondary" type="button"
+        disabled={saving} onClick={() => { cancel(); setAttempt(n => n + 1); }}>{household ? 'Neu laden' : 'Erneut versuchen'}</button>}
     </div>
   </section>;
 }

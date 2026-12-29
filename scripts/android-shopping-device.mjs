@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {promisify} from 'node:util';
+import {execFile,execFileSync} from 'node:child_process';
 import {writeFileSync} from 'node:fs';
 import {setTimeout as pause} from 'node:timers/promises';
 
@@ -19,7 +20,9 @@ export function shoppingDevice(adb, serial, apiPort, webPort) {
     catch { throw Error('ADB-Aufruf fehlgeschlagen auf ' + serial + ' (' + args[0] + ')'); }
   }
   function tree() {
-    const raw = run('exec-out','uiautomator','dump','/dev/tty').toString();
+    return parseTree(run('exec-out','uiautomator','dump','/dev/tty').toString());
+  }
+  function parseTree(raw) {
     return [...raw.matchAll(/<node\b([^>]*)>/g)].map(node =>
       Object.fromEntries([...node[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(m=>[m[1],m[2]]))).filter(visible);
   }
@@ -33,12 +36,13 @@ export function shoppingDevice(adb, serial, apiPort, webPort) {
   async function find(name, predicate, scroll = true) {
     let previous = '', direction = true, ends = 0;
     for (let i=0;i<24;i++) {
-      const nodes=tree(), match=nodes.find(predicate);
+      const dump=await promisify(execFile)(adb,['-s',serial,'exec-out','uiautomator','dump','/dev/tty'],{timeout:45000,windowsHide:true});
+      const nodes=parseTree(dump.stdout), match=nodes.find(node=>predicate(node));
       if (match) return match;
       if (scroll) {
         const key = nodes.map(n=>n.bounds+title(n)).join('|');
         if (previous===key) { direction=!direction; ends++; }
-        if (ends>2) break;
+        if (ends>2 && nodes.length) break;
         previous=key; swipe(direction);
       }
       await pause(250);
@@ -51,7 +55,10 @@ export function shoppingDevice(adb, serial, apiPort, webPort) {
     run('shell','input','tap',String(Math.round((x+right)/2)),String(Math.round((y+bottom)/2)));
   }
   async function press(text) {
-    touch(await find(text,n=>n.clickable==='true' && matches(n,text)));
+    touch(await find(text,n=>{
+      const [,top,,bottom]=bounds(n);
+      return n.clickable==='true' && matches(n,text) && bottom-top>=24;
+    }));
     await pause(300);
   }
   async function see(text,scroll=true) {
@@ -68,14 +75,14 @@ export function shoppingDevice(adb, serial, apiPort, webPort) {
     run('shell','input','keyevent','4');
     await pause(350);
   }
-  const start = () => run('shell','am','start','-W','-n',app+'/.MainActivity');
+  const start = () => run('shell','am','start','-W','-n',app+'/de.smartpantry.mobile.MainActivity');
   async function online() {
     run('reverse','tcp:48380','tcp:'+apiPort);
     run('reverse','tcp:48373','tcp:'+webPort);
     run('shell','cmd','connectivity','airplane-mode','disable');
   }
   return {
-    press,see,fill,online,
+    press,see,fill,online,start,
     absent(text) { assert.ok(!tree().some(n=>title(n).includes(text)), serial+' zeigt einen entzogenen Wert'); },
     async login(email,password) {
       await online();
@@ -98,8 +105,7 @@ export function shoppingDevice(adb, serial, apiPort, webPort) {
 // Beide Konten stehen nach dem gemeinsamen Einkaufsabschluss auf der Liste desselben Testhaushalts.
 export async function checkShoppingRevocation(member,admin,evidence) {
   member.offline();
-  await member.press('Haken ändern · Marktoliven für QA Alex');
-  await member.press('Änderung speichern');
+  await member.press('Marktoliven · 1 Glas in den Einkaufskorb legen');
   member.cold();
   await member.see('Offline · Letzte synchronisierte Liste',false);
   await member.see('Ausstehende Änderungen: 1');

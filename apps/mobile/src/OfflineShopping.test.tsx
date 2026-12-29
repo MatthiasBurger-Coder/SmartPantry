@@ -3,7 +3,6 @@ import type { SharedItem, ShoppingTrip } from '@smartpantry/api';
 import { CommunityScreen, type CommunityModel } from './CommunityScreen';
 import { OfflineShopping, type CartStorage, type SavedCart } from './OfflineShopping';
 import { ShoppingCache } from './ShoppingCache';
-import { ShoppingPositions } from './ShoppingPositions';
 import { ShoppingTrips } from './ShoppingTrips';
 import { OfflineListScreen } from './OfflineListScreen';
 
@@ -132,27 +131,24 @@ test('Abgelaufene Sitzung kann keine weiteren lokalen Änderungen speichern', as
   expect((await storage.read())?.changes[0].quantity).toBe(2);
 });
 
-test('Einkaufsansicht zeigt die offline gespeicherte Menge, ausstehende Änderung und gesperrten Abschluss', async () => {
-  const { cache, model } = setup();
-  model.getShoppingPositions.mockResolvedValue([{ ...row, shares: [row, { ...row, id: 'mara', ownerName: 'Mara', quantity: 1 }] }]);
-  await render(<ShoppingCache.Provider value={cache}><ShoppingTrips model={model as unknown as CommunityModel}
-    home="home" items={[row]} refreshItems={async () => {}} /></ShoppingCache.Provider>);
-  const press = async (label: string) => fireEvent.press(await screen.findByRole('button', {name: label}));
-  await press('Einkäufe öffnen');
-  await screen.findByText('Mein Einkauf');
-  await act(() => cache.connectivity(false));
-  await press('Oliven für alle auswählen');
-  await fireEvent.changeText(screen.getByLabelText('Menge im Korb · Oliven für alle'), '2');
-  await press('Menge speichern');
-  await screen.findByText('Ausstehende Änderungen: 1');
-  expect(screen.getByText('Oliven für alle · 2 Glas in meinem Korb')).toBeVisible();
-  expect(screen.getByText('Oliven für alle · noch offen: 1 Glas')).toBeVisible();
-  expect(screen.getByText('Oliven · gemeinsam noch offen: 2 Glas')).toBeVisible();
-  expect(screen.getByRole('button', {name: 'Einkauf abschließen'})).toBeDisabled();
-  await act(() => cache.connectivity(true));
-  expect(screen.queryByText('Ausstehende Änderungen: 1')).toBeNull();
-  expect(screen.getByRole('button', {name: 'Einkauf abschließen'})).toBeEnabled();
-  expect(screen.getByText(/Abgleich abgeschlossen/)).toBeVisible();
+test('Offline-Kaltstart, erster Haken, Korrektur und Rückgabe ohne Serverkauf', async () => {
+  const {cache,create,model,server,storage}=setup();
+  server();
+  await cache.open('home');
+  const restarted=create();
+  await restarted.restoreLocal();
+  await render(<OfflineListScreen cache={restarted} />);
+  await fireEvent.press(screen.getByRole('checkbox',{name:/Oliven · 3 Glas/}));
+  expect(await screen.findByText('Ausstehende Änderungen: 1')).toBeVisible();
+  expect(screen.getByRole('button',{name:'Einkauf abschließen'})).toBeDisabled();
+  await fireEvent.press(screen.getByText('Menge korrigieren · Oliven'));
+  await fireEvent.changeText(screen.getByLabelText('Oliven für alle (Glas)'),'2');
+  await fireEvent.press(screen.getByText('Menge speichern'));
+  expect(await screen.findByRole('checkbox',{name:/Oliven · 1 Glas/})).toBeVisible();
+  await fireEvent.press(screen.getByText('Entfernen aus dem Korb · Oliven'));
+  expect(await screen.findByRole('checkbox',{name:/Oliven · 3 Glas/})).toBeVisible();
+  expect((await storage.read())?.cards).toEqual([]);
+  expect(model.shoppingTripCreation).not.toHaveBeenCalled();
 });
 
 test('Rückkehr zur Einkaufsliste ohne Netz führt im selben Sitzungskontext wieder zum letzten Korb', async () => {
@@ -161,7 +157,7 @@ test('Rückkehr zur Einkaufsliste ohne Netz führt im selben Sitzungskontext wie
   await render(<ShoppingCache.Provider value={cache}><CommunityScreen model={disconnected as unknown as CommunityModel}
     household={false} close={() => {}} headingRef={null} /></ShoppingCache.Provider>);
   await fireEvent.press(await screen.findByRole('button', {name: 'Letzten Einkauf öffnen'}));
-  expect(await screen.findByText('Oliven für alle · offen: 1 Glas · im eigenen Korb: 2')).toBeVisible();
+  expect(await screen.findByLabelText('Oliven für alle · 1 Glas offen')).toBeVisible();
   expect(screen.getByText('Ausstehende Änderungen: 1')).toBeVisible();
 });
 
@@ -179,8 +175,8 @@ test('Kaltstart ohne vorherigen Einkauf behält die ganze Liste, Haken und Korre
   const restarted = create();
   await expect(restarted.restoreLocal()).resolves.toBe(true);
   await render(<OfflineListScreen cache={restarted} />);
-  expect(screen.getByText('Offlineoliven für alle · offen: 2 Glas · im eigenen Korb: 1')).toBeVisible();
-  expect(screen.getByText('Brot für alle · offen: 3 Stück · im eigenen Korb: 0')).toBeVisible();
+  expect(screen.getByLabelText('Offlineoliven für alle · 2 Glas offen')).toBeVisible();
+  expect(screen.getByLabelText('Brot für alle · 3 Stück offen')).toBeVisible();
   expect(screen.getByText('Ausstehende Änderungen: 2')).toBeVisible();
   await act(() => restarted.change('home',localTrip,row.id,0.5));
   expect(model.setTripQuantity).not.toHaveBeenCalled();
@@ -190,7 +186,7 @@ test('Kaltstart ohne vorherigen Einkauf behält die ganze Liste, Haken und Korre
   expect(screen.getByText(/Verworfener Wert: Offlineoliven/)).toBeVisible();
   expect(screen.getByText(/Abgleich abgeschlossen/)).toHaveStyle({color:'#166534',backgroundColor:'#dcfce7'});
   expect(screen.getByText(/Verworfener Wert: Offlineoliven/)).toHaveStyle({color:'#004C87'});
-  expect(screen.getByText('Oliven für alle · offen: 2,5 Glas · im eigenen Korb: 0,5')).toBeVisible();
+  expect(screen.getByLabelText('Oliven für alle · 2,5 Glas offen')).toBeVisible();
   await act(() => restarted.open());
   expect(model.shoppingTripCreation.mock.calls).toEqual([['home',key]]);
   expect(model.setTripQuantity.mock.calls.map(args=>args.slice(0,5))).toEqual([['home','korb','oliven',0.5,1]]);
@@ -238,61 +234,48 @@ test('Verlorene Feldantwort verwendet dieselbe Ereignis-ID, unpassende lokale Mi
   expect((await storage.read())?.fields ?? []).toEqual([]);
 });
 
-test('#99 · Kartendialog übernimmt keine vorherige Mengenbestätigung aus dem Cache', async () => {
-  const { cache, model } = setup();
+test('Milchkonflikt nach Neustart blockiert Brot nicht und wird nicht automatisch wiederholt', async()=>{
+  const {cache,model,create,server,storage}=setup();
+  server();
+  const first={...row,quantity:1};
+  const second={...row,id:'lisa',quantity:3};
+  let shares=[first,second];
+  model.getShoppingPositions.mockImplementation(async()=>[{...row,shares},{...bread,shares:[bread]}]);
+  const sync=model.getShoppingSyncState;
+  model.getShoppingSyncState=async()=>({...await sync(),trips:await model.getShoppingTrips(),revision:2});
+  const applyShoppingCard=jest.fn(async(_home:string,action:{positionId:string})=>{
+    if (action.positionId===row.id) throw Object.assign(Error('Geändert'),{status:409});
+    server({...initial,items:[{...line(3),itemId:bread.id,name:'Brot'}]});
+  });
+  Object.assign(model,{applyShoppingCard});
   await cache.open('home');
-  const service = model as unknown as CommunityModel;
-  const positions = await model.getShoppingPositions();
-  await render(<ShoppingCache.Provider value={cache}>
-    <ShoppingTrips home="home" model={service} items={[row,bread]} initialTrips={[initial]} refreshItems={async () => {}}>
-      {(trips,pick,locked) => <ShoppingPositions home="home" admin={false} model={service} positions={positions}
-        trips={trips} pick={pick} locked={locked} refresh={async () => {}} />}
-    </ShoppingTrips>
-  </ShoppingCache.Provider>);
-  const card = (name:string) => screen.getByRole('checkbox',{name:name+' · Anteil für meinen Einkauf auswählen'});
-  const press = async (name:string) => fireEvent.press(await screen.findByRole('button',{name}));
-  const success = 'Menge im eigenen Korb gespeichert.';
-  await fireEvent.press(card('Oliven'));
-  await press('Oliven für alle auswählen');
-  await press('Menge speichern');
-  expect(await screen.findByText(success)).toBeVisible();
-  expect(card('Oliven')).toBeChecked();
-  for (const name of ['Brot','Oliven']) {
-    await fireEvent.press(card(name));
-    expect(screen.queryByText(success)).toBeNull();
-    await press(name+' für alle auswählen');
-    expect(screen.queryByText(success)).toBeNull();
-    await press('Abbrechen');
-    expect(screen.getByText(success)).toBeVisible();
-    expect(card('Brot')).not.toBeChecked();
-    expect(model.setTripQuantity).toHaveBeenCalledTimes(1);
-  }
-  await fireEvent.press(card('Brot'));
-  await press('Brot für alle auswählen');
-  await press('Menge speichern');
-  expect(card('Brot')).toBeChecked();
-  expect(model.setTripQuantity).toHaveBeenCalledTimes(2);
-  expect(screen.getByText(success)).toBeVisible();
+  await cache.connectivity(false);
+  await cache.card({positionId:row.id,expected:shares.map(r=>({itemId:r.id,quantity:r.quantity}))});
+  await cache.card({positionId:bread.id,expected:[{itemId:bread.id,quantity:3}]});
+  shares=shares.map(r=>({...r,quantity:2}));
+  const next=create();
+  await next.open();
+  expect(next.snapshot().conflicts).toEqual(['Oliven']);
+  expect(next.snapshot().trips[0].items.map(r=>r.itemId)).toEqual(['brot']);
+  expect((await storage.read())?.cards).toEqual([]);
+  await next.open();
+  expect(applyShoppingCard).toHaveBeenCalledTimes(2);
 });
 
-test('#99 · Abgleich und Warnung bleiben von der Mengenbestätigung getrennt', async () => {
-  const { cache } = await queued();
-  await cache.connectivity(true);
-  expect(cache.snapshot().notice).toBe('Abgleich abgeschlossen. Menge im eigenen Korb gespeichert.');
-  expect(cache.snapshot().selectionNotice).toBe('Abgleich abgeschlossen.');
-  await cache.change('home',cache.snapshot().trips[0],row.id,2);
-  expect(cache.snapshot().notice).toBe('Diese Menge ist bereits in deinem Korb.');
-  expect(cache.snapshot().selectionNotice).toBe('');
-  await cache.change('home',cache.snapshot().trips[0],row.id,0);
-  expect(cache.snapshot().notice).toBe('Haken zurückgenommen.');
-  expect(cache.snapshot().selectionNotice).toBe('');
-
-  const ended = await queued();
-  ended.server(undefined);
-  await ended.cache.connectivity(true);
-  const view = ended.cache.snapshot();
-  expect(view.selectionNotice).toContain('Der Einkauf ist beendet.');
-  expect(view.selectionNotice).toContain('Abgleich abgeschlossen.');
-  expect(view.notice).toBe(view.selectionNotice);
-  expect(ended.model.setTripQuantity).not.toHaveBeenCalled();
+test('Verlorene Kartenantwort wird mit derselben ID nach Neustart geprüft',async()=>{
+  const {model,cache,create,server,storage}=setup();
+  const sync=model.getShoppingSyncState;
+  model.getShoppingSyncState=async()=>({...await sync(),trips:await model.getShoppingTrips(),revision:2});
+  const applyShoppingCard=jest.fn().mockImplementationOnce(async()=>{
+    server({...initial,items:[line(3)]});
+    throw missing();
+  }).mockResolvedValueOnce({code:'REPLAY'});
+  Object.assign(model,{applyShoppingCard});
+  await cache.open('home');
+  await cache.card({positionId:row.id,expected:[{itemId:row.id,quantity:3}]});
+  expect((await storage.read())?.cards?.[0].attempted).toBe(true);
+  const next=create();
+  await next.open();
+  expect(applyShoppingCard.mock.calls[0]).toEqual(applyShoppingCard.mock.calls[1]);
+  expect(next.snapshot().trips[0].items).toEqual([line(3)]);
 });

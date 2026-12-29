@@ -118,7 +118,8 @@ async function checkCommunity(browser) {
   await expect(page.getByText('Deine Rolle: Admin')).toBeVisible();
   await button('Einkaufsliste');
   await expect(page.getByRole('listitem')).toHaveCount(1);
-  await expect(page.getByRole('listitem')).toContainText('Kaffee · 0,5 kg');
+  await expect(page.getByRole('listitem').locator('summary')).toContainText('Kaffee');
+  await expect(page.getByRole('listitem').locator('.quantity-badge')).toHaveText('0,5 kg');
   await expect(page.getByRole('listitem')).toContainText('Mahlgrad prüfen');
 
   await button('Gemeinschaften');
@@ -236,7 +237,8 @@ async function checkCommunity(browser) {
   await button('Persönlich');
   await expect(page.getByText('Deine persönliche Einkaufsliste ist leer.')).toBeVisible();
   page = memberPage;
-  await button('Neu laden');
+  await button('Gemeinschaften');
+  await button('Einkaufsliste');
   await expect(page.getByRole('listitem').filter({hasText:'Einmachglas'})).toBeVisible();
   await button('Gemeinschaftsliste');
   await assignedRow().getByRole('button',{name:'Einmachglas für Lisa · offene Menge ändern'}).click();
@@ -282,14 +284,17 @@ async function checkCommunity(browser) {
   await expect(page.getByRole('article')).toHaveCount(2);
   await button('Persönlich');
   await expect(page.getByRole('listitem')).toContainText('Mahlgrad prüfen');
-  await expect(page.getByText('Privat',{exact:true})).toBeVisible();
+  await expect(page.getByRole('listitem').getByText('Privat',{exact:true})).toBeVisible();
   async function sharedList() {
     await button('Gemeinschaften');
     await button('Zur Gemeinschaftsliste');
-    await expect(page.getByRole('heading', {name:'Einkäufe'})).toBeVisible();
+    await expect(page.getByRole('searchbox')).toBeVisible();
   }
-  const selectDemand = (name, owner) => page.getByRole('combobox', {name:'Artikel und Empfänger'})
-    .selectOption({label:name + ' · für ' + owner + ' · 1 Stück'});
+  const take = async name => {
+    const checkbox=page.getByRole('article',{name,exact:true}).getByRole('checkbox');
+    await expect(checkbox).toBeEnabled();
+    await checkbox.press('Space');
+  };
   await sharedList();
   await addShared('Glas', 'SELF');
   page = memberPage;
@@ -305,9 +310,11 @@ async function checkCommunity(browser) {
   await glasses.locator('summary').click();
   await expect(glasses.getByText(/Alex · Offene Menge/)).toBeHidden();
   await glasses.locator('summary').click();
-  await glasses.getByRole('checkbox').click();
-  await button('Abbrechen');
-  await expect(action('Einkauf starten')).toBeVisible();
+  await take('Glas');
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  await expect(page.getByRole('article',{name:'Glas im Korb von Lisa'})).toContainText('2 Stück');
+  await button('Entfernen');
+  await expect(glasses.getByRole('checkbox')).not.toBeChecked();
   await button('Für alle');
   await expect(page.getByText('Keine passenden Artikel.')).toBeVisible();
   await field('Artikel suchen','');
@@ -334,13 +341,8 @@ async function checkCommunity(browser) {
   await field('Gemeinsame Bezeichnung','Glas');
   await button('Änderung speichern');
   await expect(glasses.locator('summary')).toHaveText(/Glas.*2 Stück/);
-  await button('Einkauf starten');
-  const bread = page.getByRole('checkbox',{name:'Brot · Anteil für meinen Einkauf auswählen'});
-  await bread.click();
-  await selectDemand('Brot', 'Lisa');
-  await button('Menge im Korb speichern');
-  await expect(page.getByText('Brot · 1 Stück für Lisa · von dir abgehakt')).toBeVisible();
-  await expect(bread).toBeChecked();
+  await take('Brot');
+  await expect(page.getByRole('article',{name:'Brot im Korb von Lisa'})).toBeVisible();
   {
     // Playwright emuliert den Fokus. Hier den Sichtbarkeitswechsel deterministisch auslösen.
     const visibility = hidden => page.evaluate(value => {
@@ -354,35 +356,24 @@ async function checkCommunity(browser) {
       const session = page.waitForResponse('**/api/v1/session');
       await visibility(false);
       assert.equal((await session).status(),200);
-      await expect(bread).toBeChecked();
+      await expect(page.getByRole('article',{name:'Brot im Korb von Lisa'})).toBeVisible();
     }
-    await bread.click();
-    await selectDemand('Brot', 'Lisa');
-    await button('Haken zurücknehmen');
-    await expect(bread).not.toBeChecked();
-    await button('Einkäufe aktualisieren');
-    await expect(bread).toBeVisible();
-    await expect(bread).not.toBeChecked();
-    await bread.click();
-    await selectDemand('Brot', 'Lisa');
-    await button('Menge im Korb speichern');
-    await expect(bread).toBeChecked();
+    await button('Entfernen');
+    await take('Brot');
+    await expect(page.getByRole('article',{name:'Brot im Korb von Lisa'})).toBeVisible();
   }
   page = adminPage;
-  await sharedList();
-  await expect(page.getByText('Brot · 1 Stück für Lisa · von Lisa abgehakt')).toBeVisible();
-  await button('Einkauf starten');
-  await selectDemand('Glas', 'Lisa');
-  await button('Menge im Korb speichern');
-  await button('Haken zurücknehmen');
-  await expect(page.getByText('Dein Korb ist leer.')).toBeVisible();
-  await button('Menge im Korb speichern');
-  await expect(page.getByText('Glas · 1 Stück für Lisa · von dir abgehakt')).toBeVisible();
+  await expect(page.getByRole('article',{name:'Brot im Korb von Lisa'})).toBeVisible();
+  await take('Glas');
+  await button('Entfernen');
+  await expect(page.getByRole('article',{name:'Glas',exact:true})).toBeVisible();
+  await take('Glas');
+  await button('Menge korrigieren');
+  await field('Glas für Alex (Stück)','0');
+  await button('Menge speichern');
   page = memberPage;
-  await selectDemand('Glas', 'Lisa');
-  await button('Menge im Korb speichern');
-  await expect(page.getByRole('alert')).toContainText('belegt');
-  await expect(page.getByText('Glas · 1 Stück für Lisa · von Alex abgehakt')).toBeVisible();
+  await expect(page.getByRole('article',{name:'Glas im Korb von Alex'})).toContainText('1 Stück');
+  await expect(page.getByRole('article',{name:'Glas',exact:true}).getByRole('checkbox')).not.toBeChecked();
   page = adminPage;
   await button('Gemeinschaften');
   await button('Haushalt auflösen');
@@ -393,12 +384,12 @@ async function checkCommunity(browser) {
   await button('Abbrechen');
   await button('Zur Gemeinschaftsliste');
   await byKeyboard(action('Einkauf abschließen'));
-  await expect(page.getByRole('group',{name:'Auswahl prüfen'})).toBeVisible();
-  await expect(page.getByRole('checkbox',{name:'Glas für Lisa abschließen'})).toBeFocused();
+  await expect(page.getByRole('group',{name:'Einkauf prüfen'})).toBeVisible();
+  await expect(page.getByRole('spinbutton',{name:'Glas für Lisa (Stück)'})).toBeFocused();
   await screenshot('abschlusspruefung.png');
   assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), []);
   await byKeyboard(action('Abbrechen'));
-  await expect(action('Einkauf abschließen')).toBeFocused();
+  await expect(page.getByRole('searchbox')).toBeFocused();
   await byKeyboard(action('Einkauf abschließen'));
   let firstCompletion;
   await page.route('**/shopping-trips/*/complete', async route => {
@@ -408,19 +399,19 @@ async function checkCommunity(browser) {
     await route.abort();
   }, {times:1});
   await byKeyboard(action('Fertig'));
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('alert').first()).toBeVisible();
   const repeated = page.waitForResponse(response => response.url().endsWith('/complete'));
   await button('Fertig');
   assert.equal((await (await repeated).json()).id, firstCompletion);
   await expect(page.getByText('Dein Einkauf ist abgeschlossen.')).toBeVisible();
   await expect(page.getByRole('article').filter({hasText:'Glas'})).toHaveCount(1);
   await expect(page.getByRole('article').filter({hasText:'Glas'})).toContainText('Alex · Offene Menge');
-  await expect(page.getByText('Brot · 1 Stück für Lisa · von Lisa abgehakt')).toBeVisible();
+  await expect(page.getByRole('article',{name:'Brot im Korb von Lisa'})).toBeVisible();
   page = memberPage;
   await sharedList();
-  await button('Einkauf verwerfen');
-  await button('Verwerfen bestätigen');
-  await expect(page.getByText('Einkauf verworfen. Die Mengen stehen wieder zur Verfügung.')).toBeVisible();
+  await button('Korb leeren');
+  await button('Leeren bestätigen');
+  await expect(page.getByText('Korb geleert.')).toBeVisible();
   page = adminPage;
   await button('Gemeinschaften');
   await button('Lisa entfernen');
@@ -431,7 +422,7 @@ async function checkCommunity(browser) {
   await button('Einkaufsliste');
   await expect(page.getByRole('listitem')).toHaveCount(1);
   await expect(page.getByRole('listitem')).toContainText('Brot');
-  await expect(page.getByText('Privat',{exact:true})).toBeVisible();
+  await expect(page.getByRole('listitem').getByText('Privat',{exact:true})).toBeVisible();
   await button('Gemeinschaften');
   await expect(page.getByText('Du gehörst noch keinem Haushalt an.')).toBeVisible();
   page = adminPage;

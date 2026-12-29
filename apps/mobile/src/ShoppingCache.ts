@@ -34,7 +34,7 @@ export function cartStorage(): CartStorage {
       const db = await database();
       if (!cart) await db.runAsync('DELETE FROM cart');
       else await db.runAsync('INSERT OR REPLACE INTO cart(id,owner,waiting,body) VALUES(1,?,?,?)',
-        cart.owner, cart.changes.length + (cart.fields?.length ?? 0), JSON.stringify(cart));
+        cart.owner, cart.changes.length + (cart.cards?.length ?? 0) + (cart.fields?.length ?? 0), JSON.stringify(cart));
     }
   };
 }

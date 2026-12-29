@@ -1,19 +1,25 @@
-import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { AccessibilityInfo, Modal, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Icon } from './Icon';
 import { HouseholdBadge, HouseholdButton } from './HouseholdControls';
 import { shoppingCards, stepQuantity } from '@smartpantry/api';
-import type { SharedItem, ShoppingPosition, ShoppingTrip } from '@smartpantry/api';
+import { useShoppingCache } from './ShoppingCache';
+import type { ShoppingCard, SharedItem, ShoppingPosition, ShoppingTrip } from '@smartpantry/api';
 import type { CommunityModel } from './CommunityScreen';
 import { Action, Entry, useCommunityColors } from './CommunityControls';
 
 type Props = { model: CommunityModel; home: string; admin: boolean; positions: ShoppingPosition[]; refresh: () => void;
-  trips?: ShoppingTrip[]; pick?: (row: ShoppingPosition) => void; withdraw?: (row: SharedItem) => void;
+  trips?: ShoppingTrip[]; pick?: (row: ShoppingCard) => void; withdraw?: (row: SharedItem) => void;
   locked?: boolean; title?: string; add?: () => void };
 type Editor = { kind: 'name' | 'quantity' | 'remove'; id: string; value: string; label?: string; context?: ShoppingPosition['editContext'] };
 const amount = (quantity: number) => quantity.toLocaleString('de-DE', { maximumFractionDigits: 3 });
 export function ShoppingPositions({ model, home, admin, positions, refresh, trips = [], pick, locked, withdraw, title, add }: Props) {
   const c = useCommunityColors();
+  const {width,fontScale}=useWindowDimensions();
+  const stackTitle=width<=320 || fontScale>1.2;
+  const {cache,view}=useShoppingCache();
+  const offline=view?.offline;
+  const search=useRef<React.ComponentRef<typeof TextInput>>(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('');
   const [collapsed, setCollapsed] = useState<string[]>([]);
@@ -30,15 +36,17 @@ export function ShoppingPositions({ model, home, admin, positions, refresh, trip
       } else if (editor.kind === 'name') {
         const name = editor.value.trim();
         if (!name || [...name].length > 120) throw new Error('Gib einen Namen mit höchstens 120 Zeichen ein.');
-        await model.renameShoppingPosition(home, editor.id, name, editor.context);
+        if (offline && cache) await cache.field('NAME',editor.id,name);
+        else await model.renameShoppingPosition(home, editor.id, name, editor.context);
       } else {
         const quantity = Number(editor.value.replace(',', '.'));
         if (!/^\d+(?:[.,]\d{1,3})?$/.test(editor.value) || quantity > 999999999.999)
           throw new Error('Gib eine Menge ab 0 mit höchstens drei Nachkommastellen ein.');
-        await model.setOwnOpenQuantity(home, editor.id, quantity, editor.context);
+        if (offline && cache) await cache.field('OPEN_QUANTITY',editor.id,quantity);
+        else await model.setOwnOpenQuantity(home, editor.id, quantity, editor.context);
       }
       setEditor(undefined);
-      refresh();
+      if (!offline) refresh();
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Speichern fehlgeschlagen.'); }
     finally { setBusy(false); }
   }
@@ -48,14 +56,14 @@ export function ShoppingPositions({ model, home, admin, positions, refresh, trip
   const touch = { minHeight:48, minWidth:44, justifyContent:'center', alignItems:'center' } as const;
   const disabled = busy || !!locked;
   return <View style={{gap:10}}>
-    <View style={{...line, justifyContent:'space-between'}}>
-      <View style={{flexGrow:1,flexShrink:1,flexBasis:120}}>
+    <View style={stackTitle ? {gap:6} : {...line, justifyContent:'space-between'}}>
+      <View style={stackTitle ? {width:'100%'} : {flexGrow:1,flexShrink:1,flexBasis:120}}>
         <Text accessibilityRole="header" style={{...text,fontWeight:'700',fontSize:21}}>{title}</Text>
         <Text accessibilityLiveRegion="polite" style={text}>Gemeinsame Einkaufsliste · {cards.length} Artikel</Text>
       </View>
       {add && <HouseholdButton label="Artikel hinzufügen" icon="plus" tone="primary" press={add} disabled={disabled} />}
     </View>
-    <TextInput value={query} onChangeText={setQuery} accessibilityLabel="Artikel suchen" placeholder="Artikel suchen …"
+    <TextInput ref={search} value={query} onChangeText={setQuery} accessibilityLabel="Artikel suchen" placeholder="Artikel suchen …"
       placeholderTextColor={c.text} style={{...text,borderWidth:1,borderColor:c.border,borderRadius:10,padding:10,minHeight:48}} />
     <View style={line}>{filters.map(([id,label]) => <Pressable key={id} accessibilityRole="button"
       accessibilityLabel={label} accessibilityState={{selected:filter===id}} onPress={() => setFilter(id)}
@@ -65,14 +73,17 @@ export function ShoppingPositions({ model, home, admin, positions, refresh, trip
     </Pressable>)}</View>
     {!!error && <Text style={text} accessibilityLiveRegion="polite">{error}</Text>}
     {!positions.length ? <Text style={text}>Die gemeinsame Liste ist leer.</Text> :
-      !cards.length && <Text style={text}>Keine passenden Artikel.</Text>}
+      !cards.length && <Text style={text}>{query || filter ? 'Keine passenden Artikel.' : 'Alles liegt im Korb.'}</Text>}
     {cards.map(position => {
       const expanded = !collapsed.includes(position.id);
       const total = amount(position.open) + ' ' + position.unit;
       return <View key={position.id} style={{backgroundColor:c.surface,borderRadius:14,borderColor:c.border,borderWidth:1,padding:10,gap:6}}>
         <View style={line}>
-          <Pressable accessibilityRole="checkbox" accessibilityLabel={position.name + ' · Anteil für meinen Einkauf auswählen'}
-            accessibilityState={{checked:position.checked, disabled}} disabled={disabled} style={touch} onPress={() => pick?.(position)}>
+          <Pressable accessibilityRole="checkbox" accessibilityLabel={position.name + ' · ' + total + ' in den Einkaufskorb legen'}
+            accessibilityState={{checked:position.checked, disabled}} disabled={disabled} style={touch} onPress={() => {
+              pick?.(position);
+              if (search.current) AccessibilityInfo.sendAccessibilityEvent(search.current,'focus');
+            }}>
             <Text style={{fontSize:24,color:c.action}}>{position.checked ? '☑' : '☐'}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityState={{expanded}}
@@ -117,7 +128,7 @@ export function ShoppingPositions({ model, home, admin, positions, refresh, trip
                   {step(1)}
                 </View>}
               </View>
-              {row.recipient === 'SELF' && row.open > 0 && <View style={{alignSelf:'flex-end'}}>
+              {withdraw && !offline && row.recipient === 'SELF' && row.open > 0 && <View style={{alignSelf:'flex-end'}}>
                 <HouseholdButton label={'Auf private Liste · ' + label} shortLabel="Auf private Liste" icon="list"
                   disabled={disabled} press={() => withdraw?.(row)} />
               </View>}
@@ -126,7 +137,7 @@ export function ShoppingPositions({ model, home, admin, positions, refresh, trip
           <View style={{...line,borderTopWidth:1,borderColor:c.border,paddingTop:6,justifyContent:'space-between'}}>
             <HouseholdButton icon="pencil" label={'Bezeichnung ändern · ' + position.name} shortLabel="Bezeichnung ändern"
               disabled={disabled} press={() => setEditor({kind:'name',id:position.id,value:position.name,context:position.editContext})} />
-            {(admin || position.shares.every(row => row.recipient !== 'MEMBER')) &&
+            {!offline && (admin || position.shares.every(row => row.recipient !== 'MEMBER')) &&
               <HouseholdButton icon="trash" label={'Entfernen · ' + position.name} shortLabel="Entfernen"
                 disabled={disabled} press={() => setEditor({kind:'remove',id:position.id,value:position.name})} />}
           </View>

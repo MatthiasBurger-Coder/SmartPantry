@@ -176,7 +176,15 @@ test.each([false, true])('Einladungen, Reservierung und Teilabschluss entspreche
   const invite = '/api/v1/invitations/preview';
   const line = {itemId: item, name: 'Milch', quantity: 0.5, unit: 'Liter', ownerName: 'Alex'};
   const opened = {id: trip, shopperName: 'Alex', mine: true, status: 'OPEN', version: 1, items: [line]};
+  const membershipId=crypto.randomUUID();
+  const action={membershipId,eventId:crypto.randomUUID(),positionId:crypto.randomUUID(),expected:[{itemId:item,quantity:0.5}]};
+  const state={revision:1,membershipId,positions:[],trips:[opened],versions:{},serverTime:new Date().toISOString()};
   const operations = [
+    { path: trips+'/cards',method:'post',run:()=>model.applyShoppingCard(home,action),response:{code:'APPLIED',state} },
+    { path: trips+'/cards',method:'post',run:()=>model.applyShoppingCard(home,{...action,eventId:crypto.randomUUID(),
+      tripId:trip,corrected:[{itemId:item,quantity:0}]}),response:{code:'REPLAY',state} },
+    { path:'/api/v1/households/{householdId}/shopping-list/sync/changes/{membershipId}',method:'get',
+      run:()=>model.shoppingRevision(home,membershipId),response:{revision:1} },
     { path: invite, method: 'post', run: () => model.previewInvitation('x'.repeat(43)),
       response: {householdName: 'Zuhause', inviterDisplayName: 'Alex'} },
     { path: trips, method: 'post', run: () => model.shoppingTripCreation(home)(), response: opened },
@@ -190,7 +198,7 @@ test.each([false, true])('Einladungen, Reservierung und Teilabschluss entspreche
       request.mockResolvedValueOnce(Response.json(response));
       const actual = await run();
       const [url, options] = request.mock.lastCall!;
-      expect(url).toBe(path.replace('{householdId}', home).replace('{tripId}', trip).replace('{itemId}', item));
+      expect(url).toBe(path.replace('{householdId}', home).replace('{tripId}', trip).replace('{itemId}', item).replace('{membershipId}',membershipId));
       expect(options.method).toBe(method.toUpperCase());
       const op = api.paths[path][method];
       if (op.requestBody) expect(validator.validate(op.requestBody.content['application/json'].schema,

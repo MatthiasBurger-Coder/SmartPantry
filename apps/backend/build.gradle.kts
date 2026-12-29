@@ -155,6 +155,8 @@ fun validationMutationTest(name: String, report: String, target: String, tests: 
 
 validationMutationTest("pitRegistration", "pit-registration", "RegistrationValidation", "RegistrationServiceTest")
 validationMutationTest("pitProfile", "pit-profile", "Profile", "ProfileTest")
+validationMutationTest("pitShoppingCard", "pit-shopping-card", "CardAction", "CardActionTest",
+    "shopping", "NEGATE_CONDITIONALS,CONDITIONALS_BOUNDARY,TRUE_RETURNS,FALSE_RETURNS,NULL_RETURNS,EMPTY_RETURNS")
 validationMutationTest("pitShoppingSync", "pit-shopping-sync", "ShoppingFieldOrder", "ShoppingSyncTest",
     "shopping", "NEGATE_CONDITIONALS,CONDITIONALS_BOUNDARY,TRUE_RETURNS,FALSE_RETURNS,NULL_RETURNS")
 

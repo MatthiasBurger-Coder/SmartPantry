@@ -33,7 +33,48 @@ public class JdbcShoppingTrips {
     }
     private record Demand(UUID id, BigDecimal quantity, String name, String unit, String ownerName, boolean common) {}
     private final JdbcTemplate db;
-    public JdbcShoppingTrips(JdbcTemplate db) { this.db = db; }
+    private final JdbcShoppingLists lists;
+    public JdbcShoppingTrips(JdbcTemplate db, JdbcShoppingLists lists) { this.db = db; this.lists = lists; }
+
+    public String card(UUID actor, UUID home, CardAction action) {
+        if (!JdbcShoppingLists.lockMember(db,actor,home,true) || !Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM household_member WHERE user_id=? AND household_id=? AND COALESCE(membership_id,user_id)=?)
+                """, Boolean.class,actor,home,action.membershipId()))) throw new Problem("NOT_FOUND");
+        var prior = db.queryForList("""
+                SELECT payload FROM shopping_card_action WHERE household_id=? AND membership_id=? AND event_id=?
+                """, String.class,home,action.membershipId(),action.eventId());
+        if (!prior.isEmpty()) return prior.getFirst().equals(action.payload()) ? "REPLAY" : "KEY_REUSED";
+
+        var position = lists.positions(actor,home).stream().filter(p -> p.id().equals(action.positionId())).findFirst();
+        if (position.isEmpty()) return "CARD_CHANGED";
+        var active = open(actor,home);
+        var own = active.stream().filter(Trip::mine).findFirst().orElse(null);
+        if (action.tripId()!=null && (own==null || !own.id.equals(action.tripId()))) return "TRIP_CHANGED";
+        Map<UUID,BigDecimal> remaining = new LinkedHashMap<>();
+        Map<UUID,BigDecimal> mine = new LinkedHashMap<>();
+        position.get().shares().forEach(row -> remaining.put(row.id(),row.quantity()));
+        for (var trip : active) for (var line : trip.items) {
+            if (!remaining.containsKey(line.itemId)) continue;
+            remaining.compute(line.itemId,(id,n) -> n.subtract(line.quantity));
+            if (trip.mine) mine.put(line.itemId,line.quantity);
+        }
+        remaining.values().removeIf(value -> value.signum()==0);
+        var targets = action.targets(remaining,mine);
+        if (targets.isEmpty()) return "CARD_CHANGED";
+
+        // Ab hier muss auch ein unerwarteter Fehler beim zweiten Anteil alles zurückrollen.
+        try {
+            if (own==null) own=start(actor,home,UUID.randomUUID()).trip;
+            for (var target : targets.entrySet())
+                own=set(actor,home,own.id,target.getKey(),target.getValue(),own.version);
+            db.update("""
+                    INSERT INTO shopping_card_action(household_id,membership_id,event_id,payload) VALUES (?,?,?,?)
+                    """,home,action.membershipId(),action.eventId(),action.payload());
+            return "APPLIED";
+        } catch (Problem failure) {
+            throw new IllegalStateException("Kartenaktion abgebrochen",failure);
+        }
+    }
 
     private void access(UUID actor, UUID household) {
         if (!JdbcShoppingLists.lockMember(db, actor, household)) throw new Problem("NOT_FOUND");
@@ -91,6 +132,7 @@ public class JdbcShoppingTrips {
                 ON CONFLICT DO NOTHING
                 """, id, household, actor, key);
         if (inserted == 0) throw new Problem("ACTIVE_TRIP");
+        ShoppingSync.changed(db,household);
         return new Start(true, load(actor, household, id));
     }
 
@@ -135,6 +177,7 @@ public class JdbcShoppingTrips {
                 """, id, item, value, demand.name, demand.unit, demand.ownerName);
         db.update("UPDATE shopping_trip SET version=version+1 WHERE id=?", id);
         ShoppingSync.reservationChanged(db,household,item);
+        ShoppingSync.changed(db,household);
         return load(actor, household, id);
     }
 
@@ -173,10 +216,12 @@ public class JdbcShoppingTrips {
                 """,Long.class,home,item,home,item);
     }
 
-    public void discard(UUID actor, UUID household, UUID id) {
+    public void discard(UUID actor, UUID household, UUID id, Long version) {
         Trip trip = own(actor, household, id);
         if (trip.status.equals("CANCELLED")) return;
         if (!trip.status.equals("OPEN")) throw new Problem("TRIP_CLOSED");
+        if (version != null && version != trip.version) throw new Problem("TRIP_CHANGED");
+        ShoppingSync.changed(db,household);
         for (Line line : trip.items) ShoppingSync.reservationChanged(db,household,line.itemId);
         db.update("DELETE FROM shopping_trip_item WHERE trip_id=?", id);
         finishStatus(id, "CANCELLED");
@@ -219,6 +264,7 @@ public class JdbcShoppingTrips {
                 db.update("UPDATE shopping_trip_item SET quantity=? WHERE trip_id=? AND item_id=?", value, id, line.itemId);
             }
         }
+        ShoppingSync.changed(db,household);
         finishStatus(id, selected.isEmpty() ? "CANCELLED" : "COMPLETED");
     }
 

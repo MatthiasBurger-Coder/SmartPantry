@@ -35,7 +35,10 @@ test('#95 · fremde und eigene Reservierungen einmal abziehen, nur eigene Haken 
   assert.equal(first.open,1);
   trips.push({mine:true,items:[{itemId:'a',quantity:0.9}]});
   const card = shoppingCards(rows,trips,'','').cards[0];
-  assert.equal(card.checked,true);
+  assert.equal(card.checked,false);
+  assert.deepEqual(shoppingCards(rows,trips,'','one').baskets.map(b=>b.quantity),[1,0.9]);
+  trips[1].items[0].quantity=1;
+  assert.equal(shoppingCards(rows,trips,'oliv','one').cards.length,0);
   assert.equal(card.open,0.1);
   assert.deepEqual(card.shares.map(row=>row.open),[0,0.1]);
   assert.equal(stepQuantity(card.open,-1),0);

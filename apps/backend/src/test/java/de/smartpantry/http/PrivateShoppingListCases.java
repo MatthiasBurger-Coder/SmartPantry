@@ -220,6 +220,90 @@ abstract class PrivateShoppingListCases {
                 JsonInput.JSON.writeValueAsString(java.util.Map.of("name", name, "quantity", quantity, "unit", "Stück", "recipient", "SELF"))), 201));
     }
 
+    private static final String CARDS = TRIPS + "/cards";
+
+    private tools.jackson.databind.node.ObjectNode take(Shoppers s,String actor) throws Exception {
+        var state=syncState(s,actor);
+        var position=state.at("/positions/0");
+        var action=JsonInput.JSON.createObjectNode().put("eventId",UUID.randomUUID().toString())
+                .put("membershipId",state.path("membershipId").asString()).put("positionId",position.path("id").asString());
+        var lines=action.putArray("expected");
+        for (var row : position.path("shares"))
+            lines.addObject().put("itemId",row.path("id").asString()).put("quantity",row.path("quantity").decimalValue());
+        return action;
+    }
+
+    private tools.jackson.databind.JsonNode card(Shoppers s,String actor,tools.jackson.databind.JsonNode action,int status) throws Exception {
+        var response=call(s.mvc,actor,post(CARDS,s.house).content(action.toString()),status);
+        OpenApiResponse.assertMatches(CARDS,"post",response);
+        return JsonInput.JSON.readTree(response.getContentAsByteArray());
+    }
+
+    @Test void cardIsAtomicAndReplayAfterReturnDoesNotTakeAgain() throws Exception {
+        var s=shoppers();
+        String first=item(s,s.alex,"Milch",1);
+        String position=syncState(s,s.alex).at("/positions/0/id").asString();
+        var input=JsonInput.JSON.createObjectNode().put("name","Milch").put("unit","Stück").put("quantity",3)
+                .put("placement","COMBINE").put("positionId",position).put("recipient","SELF");
+        String second=id(call(s.mvc,s.lisa,post(SHARED,s.house).header("Idempotency-Key",UUID.randomUUID()).content(input.toString()),201));
+        var old=take(s,s.alex);
+        for (String id : java.util.List.of(first,second))
+            call(s.mvc,s.alex,put(OWN_QUANTITY,s.house,id).content("{\"quantity\":2}"),204);
+        assertTrue(card(s,s.alex,old,409).at("/state/trips").isEmpty());
+        var action=take(s,s.alex);
+        item(s,s.lisa,"Brot",1);
+        var revision=syncState(s,s.alex).path("revision");
+        var last=java.util.Collections.max(java.util.List.of(UUID.fromString(first),UUID.fromString(second)));
+        db.execute("ALTER TABLE shopping_trip_item ADD CONSTRAINT test_card_failure CHECK (item_id <> '"+last+"')");
+        try {
+            call(s.mvc,s.alex,post(CARDS,s.house).content(action.toString()),503);
+        } finally { db.execute("ALTER TABLE shopping_trip_item DROP CONSTRAINT test_card_failure"); }
+        var rolledBack=syncState(s,s.alex);
+        assertEquals(revision,rolledBack.path("revision"));
+        assertTrue(rolledBack.path("trips").isEmpty());
+        var trip=card(s,s.alex,action,200).at("/state/trips/0");
+        assertEquals(2,trip.path("items").size());
+        var correction=action.deepCopy().put("eventId",UUID.randomUUID().toString()).put("tripId",trip.path("id").asString());
+        var lines=correction.putArray("corrected");
+        for (String id : java.util.List.of(first,second)) lines.addObject().put("itemId",id).put("quantity",0);
+        assertTrue(card(s,s.alex,correction,200).at("/state/trips/0/items").isEmpty());
+        var replay=card(s,s.alex,action,200);
+        assertEquals("REPLAY",replay.path("code").asString());
+        assertTrue(replay.at("/state/trips/0/items").isEmpty());
+        action.put("eventId",UUID.randomUUID().toString());
+        assertEquals(2,card(s,s.alex,action,200).at("/state/trips/0/items").size());
+        call(s.mvc,s.alex,delete(TRIPS+"/{id}",s.house,trip.path("id").asString())
+                .param("version",trip.path("version").asString()),409);
+        assertEquals(2,syncState(s,s.lisa).at("/trips/0/items").size());
+    }
+
+    @Test void lastPackHasOneWinnerAndPrivateWritesDoNotSignal() throws Exception {
+        var s=shoppers();
+        item(s,s.alex,"Brot",1);
+        var a=take(s,s.alex);
+        var b=take(s,s.lisa);
+        var path=SYNC+"/changes/{membershipId}";
+        var member=a.path("membershipId").asString();
+        var before=call(s.mvc,s.alex,get(path,s.house,member),200);
+        OpenApiResponse.assertMatches(path,"get",before);
+        call(s.mvc,s.lisa,get(path,s.house,member),404);
+        call(s.mvc,s.lisa,post(ITEMS).header("Idempotency-Key",UUID.randomUUID()).content(COFFEE),201);
+        assertEquals(before.getContentAsString(),call(s.mvc,s.alex,get(path,s.house,member),200).getContentAsString());
+        try (var pool=Executors.newFixedThreadPool(2)) {
+            var start=new CountDownLatch(1);
+            var results=java.util.List.of(a,b).stream().map(op -> pool.submit(() -> {
+                start.await();
+                return s.mvc.perform(post(CARDS,s.house).secure(true).header("Authorization",op==a?s.alex:s.lisa)
+                        .contentType("application/json").content(op.toString())).andReturn().getResponse().getStatus();
+            })).toList();
+            start.countDown();
+            assertEquals(java.util.Set.of(200,409),java.util.Set.of(results.getFirst().get(10,TimeUnit.SECONDS),
+                    results.getLast().get(10,TimeUnit.SECONDS)));
+        }
+        assertEquals(1,syncState(s,s.alex).path("trips").size());
+        assertNotEquals(before.getContentAsString(),call(s.mvc,s.alex,get(path,s.house,member),200).getContentAsString());
+    }
+
     private String trip(Shoppers s, String actor) throws Exception {
         UUID key = UUID.randomUUID();
         var opened = call(s.mvc, actor, post(TRIPS, s.house).header("Idempotency-Key", key), 201);
