@@ -121,6 +121,7 @@ export function ShoppingTrips({ model, home, items: listItems, refreshItems, ini
     await refreshItems();
   }
   if (!opened) return action('Einkäufe öffnen', () => { setOpened(true); void run(reload); });
+  const notice = scope ? (cart?.selectionNotice ?? cart?.notice) : cart?.notice;
   const controls = <View style={{ gap: 8 }}>
     {scope && <>
       {caption(scope.name + ' · Anteil auswählen')}
@@ -129,8 +130,8 @@ export function ShoppingTrips({ model, home, items: listItems, refreshItems, ini
     <Text accessibilityRole="header" style={{ color: c.text, fontSize: 20 }}>Einkäufe</Text>
     {loaded && !trips.length && caption('Noch keine Einkäufe.')}
     {!!message && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>{message}</Text>}
-    {!!cart?.notice && <Text accessibilityLiveRegion="polite" style={cart.notice.startsWith('Abgleich abgeschlossen.') ?
-      {color:c['success-text'],backgroundColor:c['success-bg']} : {color:c.text}}>{cart.notice}</Text>}
+    {!!notice && <Text accessibilityLiveRegion="polite" style={notice.startsWith('Abgleich abgeschlossen.') ?
+      {color:c['success-text'],backgroundColor:c['success-bg']} : {color:c.text}}>{notice}</Text>}
     {cart?.offline && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>Offline · Änderungen bleiben auf diesem Gerät.</Text>}
     {!!cart?.changes.length && <Text accessibilityLiveRegion="polite" style={{ color: c.text }}>Ausstehende Änderungen: {cart.changes.length}</Text>}
     {cart?.changes.filter(change => change.conflict).map(change => {

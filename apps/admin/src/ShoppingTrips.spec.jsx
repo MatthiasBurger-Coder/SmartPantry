@@ -92,3 +92,23 @@ test('F09 · Gekaufte Teilmenge eines ausgeschiedenen Mitglieds gezielt bestäti
   await screen.findByText('Einkauf geprüft.');
   expect(model.resolvePurchase).toHaveBeenCalledWith({tripId:'trip',version:4,items:[{itemId:'id',quantity:0.5}]});
 });
+
+test('#99 · dieselbe Karte übergibt den Fokus erneut, eine Eingabe behält ihn', async () => {
+  const card = {name:'Glas',shares:items};
+  const model = {getShoppingTrips:async () => [mine],setTripQuantity:vi.fn()};
+  render(<ShoppingTrips model={model} householdId="home" items={items}>
+    {(_,pick) => <input type="checkbox" aria-label="Glas" onChange={() => pick(card)} />}
+  </ShoppingTrips>);
+  const choice = await screen.findByRole('combobox',{name:'Artikel und Empfänger'});
+  const trigger = screen.getByRole('checkbox',{name:'Glas'});
+  for (let i=0;i<2;i++) {
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(document.activeElement).toBe(button('Abbrechen'));
+    expect(choice.value).toBe('');
+    choice.focus();
+    fireEvent.change(choice,{target:{value:'lisa-glass'}});
+    expect(document.activeElement).toBe(choice);
+  }
+  expect(model.setTripQuantity).not.toHaveBeenCalled();
+});
