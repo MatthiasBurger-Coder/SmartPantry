@@ -154,6 +154,12 @@ test.each([false, true])('Haushalt und private Liste verwenden denselben Vertrag
     expect(keys[1]).toBe(keys[2]);
     expect(keys[3]).toBe(keys[4]);
     expect(keys[1]).not.toBe(keys[3]);
+    const overview = { shopping: { total: 0, today: 0, shared: 0, preview: [] }, household: null, notifications: 0 };
+    request.mockResolvedValueOnce(Response.json(overview));
+    expect(await model.getOverview()).toEqual(overview);
+    expect(request.mock.calls.at(-1)?.[0]).toBe('/api/v1/me/overview');
+    expect(validator.validate(api.paths['/api/v1/me/overview'].get.responses[200].content['application/json'].schema,
+      overview)).toBe(true);
     for (const [index, operation] of [[1, household.post], [3, items.post]] as const) {
       expect(validator.validate(operation.parameters[0].schema, keys[index])).toBe(true);
       expect(validator.validate(operation.requestBody.content['application/json'].schema,
@@ -162,7 +168,8 @@ test.each([false, true])('Haushalt und private Liste verwenden denselben Vertrag
     await model.act('invalidate');
     await expect(create()).rejects.toThrow();
     await expect(add()).rejects.toThrow();
-    expect(request).toHaveBeenCalledTimes(7);
+    await expect(model.getOverview()).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(8);
   } finally { model.dispose(); }
 });
 

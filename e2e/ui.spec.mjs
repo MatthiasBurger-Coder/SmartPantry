@@ -1,7 +1,12 @@
 import { writeFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
+import { emptyOverview } from '../apps/admin/src/overviewFixture.js';
 import AxeBuilder from '@axe-core/playwright';
 import { findings } from './accessibility.mjs';
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/me/overview', route => route.fulfill({ json: emptyOverview }));
+});
 
 test.use({ deviceScaleFactor: 1, reducedMotion: 'reduce', locale: 'de-DE', timezoneId: 'Europe/Berlin' });
 test.describe.configure({ timeout: 45000 });

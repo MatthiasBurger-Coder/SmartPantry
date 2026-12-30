@@ -26,13 +26,12 @@ function Dashboard({ state, model, title, view, setPanel, selectList }) {
   }
   useEffect(() => { title.current?.focus(); }, [panel, title]);
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('');
-  return <DashboardDemo page={panel ?? state.screen}
+  return <DashboardDemo model={model} onProfile={() => { setPanel(null); model.act('profile'); }} page={panel ?? state.screen}
     onHousehold={() => navigate('household')} onList={add => navigate(add ? 'list-add' : 'list')}
     onNotifications={() => navigate('notifications')}>
     <main className="dashboard">
       {!profile && !panel && <header className="dashboard-greeting">
         <h1 tabIndex={-1} ref={title}>Guten Morgen, {name}!</h1>
-        <p>Die Kacheln und Vorschauen zeigen Beispieldaten.</p>
         {message && <div role="alert">{message}</div>}
       </header>}
       <aside className="dashboard-sidebar">

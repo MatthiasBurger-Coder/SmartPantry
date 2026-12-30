@@ -4,7 +4,7 @@
 
 SmartPantry soll diese Fragen für einen gemeinsamen Haushalt beantworten. Die App verbindet eine Einkaufsliste auf zwei Handys mit bestätigten Kassenbons, dem aktuellen Vorrat und regionalen Wochenangeboten. Sie soll erklären, wann sich ein Vorratskauf lohnt, wann eine kleine Menge genügt und wann der Haushalt besser wartet.
 
-**Projektstand auf dem Entwicklungszweig `iteration-8`** — Unter „Gemeinschaften“ können Admins persönliche Einladungen erstellen, ersetzen und widerrufen. Mitglieder können einen eigenen Namen für den Haushalt festlegen. Unter „Einkaufsliste“ teilen sie einzelne Bedarfe, während ihre Notizen privat bleiben. Wer einen Artikel „Für alle“ anlegt, weist ihn dem Haushalt zu. Die Zahlen und Vorschauen auf der Übersicht sind Beispieldaten.
+**Projektstand** — Unter „Gemeinschaften“ können Admins persönliche Einladungen erstellen, ersetzen und widerrufen. Mitglieder können einen eigenen Namen für den Haushalt festlegen. Unter „Einkaufsliste“ teilen sie einzelne Bedarfe, während ihre Notizen privat bleiben. Wer einen Artikel „Für alle“ anlegt, weist ihn dem Haushalt zu. PC und Android zeigen in der Übersicht die aktuellen Kontodaten.
 
 PC und Android unterstützen parallele Einkäufe und den Abschluss einzelner Mengen ohne Bon. Android öffnet die zuletzt geladene Haushaltsliste auch nach einem Neustart im Flugmodus, solange die lokal bestätigte Sitzung gültig ist. Mengen, Bezeichnungen und Haken lassen sich weiter bearbeiten. Nach der Wiederverbindung prüft die App die Mitgliedschaft und gleicht Änderungen automatisch ab. Bei widersprüchlichen Änderungen desselben Werts erscheint ein blauer Texthinweis. [Prüfnachweise zur Iteration 8](docs/sprint-8.md)
 
@@ -45,13 +45,11 @@ Backend und PC-Client neu starten. „Konto erstellen“ wählen, eine frische A
 
 Außerhalb isolierter Tests `SMARTPANTRY_LOCAL_TEST` weglassen, HTTPS und ausdrücklich zugelassene Web-Ursprünge verwenden. Die Testbedingungen sind kein freigegebener Rechtstext. Der Versand mit lokaler Absenderadresse ist für Mailpit vorgesehen.
 
-### Mein Profil
+### Live-Daten in der [Übersicht](docs/dashboard-demo.md)
 
-Am PC öffnet sich nach der Anmeldung die [Übersicht](docs/dashboard-demo.md).
-Begrüßung und Benutzerkonto zeigen den bestätigten Anzeigenamen. „Mein Profil“
-und „Abmelden“ stehen unten in der Seitenleiste. Die vier Kacheln und beide
-Vorschauen enthalten feste Beispieldaten. Auch „Familie Alex“ ist ein Beispiel.
-Häkchen gelten nur für die geöffnete Übersicht.
+Am PC und unter Android lädt die Übersicht beim Öffnen und danach alle zehn Sekunden die private Liste mit bis zu vier Artikeln, den Haushalt und die Zahl der Kontohinweise. In der gemeinsamen Kachel für Anzahl und Vorschau steht bei jedem Artikel „Private Liste“ oder „Gemeinschaftsliste“. Eigene geteilte Artikel zählen einmal. „Heute“ beginnt um Mitternacht in der Zeitzone Europe/Berlin. Bei einem Ladefehler lässt sich die Abfrage direkt wiederholen. Die Bonerfassung ist noch nicht verfügbar.
+
+### Mein Profil
 
 Nach der Anmeldung auf dem PC oder unter Android „Mein Profil“ wählen. Ein Haushalt ist dafür nicht erforderlich. Der Anzeigename ist Pflicht, die E-Mail-Adresse ist schreibgeschützt. Vorname, Nachname und Telefonnummer lassen sich einzeln leeren. Die Telefonnummer mit Pluszeichen und Ländervorwahl eingeben.
 

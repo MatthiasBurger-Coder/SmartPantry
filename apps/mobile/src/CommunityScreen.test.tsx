@@ -26,7 +26,9 @@ async function overview() {
   const request = jest.fn().mockResolvedValueOnce(json({
     id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', displayName: 'Alex'
   }));
-  await render(<Account request={request} diagnose={jest.fn()} />);
+  await render(<Account request={(url,options)=>String(url).endsWith('/me/overview')
+    ? Promise.resolve(json({shopping:{total:0,shared:0,today:0,preview:[]},household:null,notifications:0}))
+    : request(url,options)} diagnose={jest.fn()} />);
   expect(await screen.findByRole('header', { name: 'Guten Morgen, Alex!' })).toBeVisible();
   return request;
 }

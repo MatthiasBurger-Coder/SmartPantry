@@ -3,6 +3,7 @@
   "private": true,
   "exports": {
     ".": "./index.css",
+    "./overview": "./overview.ts",
     "./native": "./native.json"
   },
   "dependencies": {

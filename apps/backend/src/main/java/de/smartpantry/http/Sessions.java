@@ -103,7 +103,9 @@ class Sessions {
                     token = cookie.getValue();
                 }
             String key = AccessLimits.hash(token == null ? "" : token);
-            return tx.execute(status -> use(key, android, logout, action, request.getRequestURI().contains("/shopping-list/sync/changes/")));
+            boolean passive = request.getRequestURI().contains("/shopping-list/sync/changes/")
+                    || request.getRequestURI().endsWith(DashboardOverview.PATH);
+            return tx.execute(status -> use(key, android, logout, action, passive));
         } catch (Registration.InvalidInput invalid) { return denied(); }
         catch (JsonInput.Invalid e) { return JsonInput.error(e.status); }
         catch (RuntimeException failure) { return JsonInput.error(503); }

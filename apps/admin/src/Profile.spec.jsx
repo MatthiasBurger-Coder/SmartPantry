@@ -2,6 +2,7 @@
 import React from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { withOverview } from './overviewFixture';
 import { Account } from './Account';
 
 const alex = { id: '550e8400-e29b-41d4-a716-446655440000', displayName: 'Alex' };
@@ -17,12 +18,12 @@ async function overview(name) {
   expect(document.activeElement).toBe(heading);
   const account = screen.getByRole('region', { name: 'Benutzerkonto' });
   expect(within(account).getByText(name)).toBeTruthy();
-  expect(screen.getByText('Familie Alex (3 Mitglieder)')).toBeTruthy();
+  expect(await screen.findByText('Kein Haushalt')).toBeTruthy();
 }
 
 async function open(data = empty) {
   const request = vi.fn().mockResolvedValueOnce(Response.json(alex)).mockResolvedValueOnce(Response.json(data));
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', withOverview(request));
   render(<Account />);
   await overview('Alex');
   click('Mein Profil');
@@ -39,7 +40,7 @@ afterEach(() => {
 test.each([null, 'Testhaushalt'])('HOME-01 · Übersicht unabhängig vom Haushalt (%j)', async household => {
   const displayName = 'Alexandra ' + 'M'.repeat(60);
   const request = vi.fn().mockResolvedValueOnce(Response.json({ ...alex, displayName, household }));
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', withOverview(request));
   render(<Account />);
   await overview(displayName);
   expect(screen.getByRole('button', { name: 'Übersicht' }).getAttribute('aria-current')).toBe('page');
@@ -74,10 +75,9 @@ test('ACC-3 · nur die bestätigte Profiländerung übersteht einen Neustart', a
     .mockResolvedValueOnce(Response.json({ ...alex, displayName: 'Sam' }))
     .mockResolvedValueOnce(Response.json(saved))
     .mockResolvedValueOnce(new Response(null, { status: 204 }));
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', withOverview(request));
   const first = render(<Account />);
   await overview('Alex');
-  fireEvent.click(screen.getByRole('checkbox', { name: /Milch/ }));
   click('Mein Profil');
   await screen.findByLabelText('Anzeigename');
   change('Anzeigename', 'Sam');
@@ -86,7 +86,7 @@ test('ACC-3 · nur die bestätigte Profiländerung übersteht einen Neustart', a
   first.unmount();
   render(<Account />);
   await overview('Sam');
-  expect(screen.getByRole('checkbox', { name: /Milch/ }).checked).toBe(false);
+  expect(screen.queryByRole('checkbox')).toBeNull();
   click('Mein Profil');
   expect((await screen.findByLabelText('Anzeigename')).value).toBe('Sam');
   change('Anzeigename', 'Kim');
@@ -128,11 +128,10 @@ test('HOME-05a · verlorene Antwort erfordert GET und wiederholt das Speichern n
 test('HOME-06a · ein anderer Tab beendet die Übersicht samt Auswahl und Rückmeldung', async () => {
   const request = vi.fn().mockResolvedValueOnce(Response.json(alex))
     .mockResolvedValueOnce(Response.json({ ...alex, id: '550e8400-e29b-41d4-a716-446655440001', displayName: 'Bea' }));
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', withOverview(request));
   render(<Account />);
   await overview('Alex');
-  fireEvent.click(screen.getByLabelText('Eier (10er Pack)'));
-  click('Bon hochladen');
+  click('Kassenbons');
   fireEvent(window, new StorageEvent('storage', { key: 'sp-login', newValue: '1' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByRole('navigation')).toBeNull();
@@ -140,7 +139,7 @@ test('HOME-06a · ein anderer Tab beendet die Übersicht samt Auswahl und Rückm
   change('Passwort', 'synthetisches Passwort');
   click('Anmelden');
   await overview('Bea');
-  expect(screen.getAllByRole('checkbox').every(box => !box.checked)).toBe(true);
+  expect(screen.queryByRole('checkbox')).toBeNull();
 });
 
 test('Rückkehr zum Tab zeigt bei abgelaufener Sitzung keinen Entwurf', async () => {

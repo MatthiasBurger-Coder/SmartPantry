@@ -45,7 +45,7 @@
   margin-top: 1.625rem;
 }
 .demo-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.demo-cards button, .demo-previews section, .demo-notice {
+.demo-cards button, .demo-previews section, .overview-shopping, .demo-notice {
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -100,4 +100,45 @@
 }
 @container (width < 31rem) {
   .demo-cards { grid-template-columns: minmax(0, 1fr); }
+}
+
+.demo-tools { justify-content: flex-end; }
+.overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr);
+  gap: 1.25rem;
+  margin-top: 1.625rem;
+}
+.overview-grid .demo-cards { grid-template-columns: minmax(0, 1fr); margin: 0; gap: 1rem; }
+.overview-grid .demo-cards button { min-height: auto; }
+.overview-shopping { padding: 1.25rem 1.45rem .75rem; }
+.overview-shopping h2, .overview-summary { display: flex; align-items: center; gap: .75rem; }
+.overview-shopping h2 { font-size: 1.375rem; margin: 0; }
+.overview-summary { flex-wrap: wrap; padding: 1rem 0; font-size: .95rem; }
+.overview-summary strong { font-size: 1.5625rem; }
+.overview-summary small, .overview-item small {
+  padding: .3rem .6rem;
+  background: light-dark(#edf0f1, #283c34);
+  border-radius: .4rem;
+  font-size: .85rem;
+}
+.overview-summary small, .overview-item .shared { background: var(--sp-active); color: var(--sp-action-hover); }
+.overview-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(6rem, 22%);
+  align-items: center;
+  gap: .75rem;
+  padding-block: .9rem;
+  border-top: 1px solid var(--sp-border);
+}
+.overview-item strong { text-align: right; }
+.overview-shopping button { color: var(--sp-action-hover); min-height: 2.75rem; }
+.overview-shopping .demo-link { margin-top: auto; justify-content: center; font-weight: 600; }
+@container (width < 54rem) {
+  .overview-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container (width < 36rem) {
+  .overview-item { grid-template-columns: minmax(0, 1fr) minmax(4rem, 30%); gap: .3rem; }
+  .overview-item small { grid-row: 2; justify-self: start; }
+  .overview-item strong { grid-column: 2; grid-row: 1; }
 }

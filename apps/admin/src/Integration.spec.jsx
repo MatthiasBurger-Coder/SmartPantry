@@ -5,10 +5,13 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { http, HttpResponse, delay } from 'msw';
 import { setupServer } from 'msw/node';
 import { Administration } from './Administration';
+import { emptyOverview } from './overviewFixture';
 import { Account } from './Account';
 import { LoggerProvider } from './LoggerProvider';
 
-const server = setupServer();
+const server = setupServer(
+  http.get('*/api/v1/me/overview', () => HttpResponse.json(emptyOverview))
+);
 const unexpected = [];
 beforeAll(() => server.listen({ onUnhandledRequest: request => {
   unexpected.push(request.url);
@@ -32,7 +35,7 @@ test('HH-04 · fehlgeschlagene Privatliste lässt sich ohne Beispieldaten neu la
     http.get('*/api/v1/me/household', () => new HttpResponse(null,{status:204}))
   );
   render(<Account />);
-  await screen.findByText('Die Kacheln und Vorschauen zeigen Beispieldaten.');
+  await screen.findByText('0 Produkte');
   fireEvent.click(screen.getByRole('button',{name:'Einkaufsliste',exact:true}));
   expect((await screen.findByRole('alert')).textContent).toBe('Die Daten konnten nicht geladen werden.');
   expect(screen.queryByText('14 Produkte')).toBeNull();
@@ -93,4 +96,28 @@ test('LOG-11 · Fehlergrenze gibt nur den Code aus', () => {
   window.dispatchEvent(new ErrorEvent('error', {error}));
   expect(logger.log.mock.calls).toEqual([['ERROR','UI_ERROR']]);
   view.unmount();
+});
+
+test('Übersicht zeigt nach einem Ladefehler nur Daten des angemeldeten Kontos', async () => {
+  let attempts = 0;
+  server.use(
+    http.get('*/api/v1/session', () => HttpResponse.json({
+      id: '550e8400-e29b-41d4-a716-446655440000', displayName: 'Alex'
+    })),
+    http.get('*/api/v1/me/overview', () => ++attempts === 1
+      ? new HttpResponse(null, {status: 503})
+      : HttpResponse.json({
+        shopping: {total: 1, today: 1, shared: 1, preview: [{id: 'p', name: 'Kaffee', quantity: 0.5, unit: 'kg', shared: true}]},
+        household: {name: 'Zuhause', role: 'MEMBER', members: 2}, notifications: 3
+      }))
+  );
+  render(<Account />);
+  await screen.findByText('Übersicht konnte nicht geladen werden.');
+  expect(screen.queryByText('0 Produkte')).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Erneut versuchen'}));
+  await screen.findByText('1 Produkt');
+  for (const text of ['+1 neu heute', '0 privat · 1 geteilt', 'Kaffee', '0,5 kg', 'Gemeinschaftsliste', 'Zuhause', '2 Mitglieder',
+    'Rolle: Mitglied', '3 Hinweise', 'Noch nicht verfügbar']) expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.queryByText(/Beispieldaten|14 Produkte|12 Belege|Premium|REWE/)).toBeNull();
+  expect(screen.queryByRole('checkbox')).toBeNull();
 });

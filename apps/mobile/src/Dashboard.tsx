@@ -4,6 +4,8 @@ import { AccessibilityInfo, BackHandler, Pressable, ScrollView, StyleSheet, Text
 import { Icon, type IconName } from './Icon';
 import tokens from '@smartpantry/design-system/native';
 import { CommunityScreen, type CommunityModel } from './CommunityScreen';
+import { listLabel } from '@smartpantry/design-system/overview';
+import { overviewCards, useOverview } from './useOverview';
 import { Notifications } from './Notifications';
 
 const cards = [
@@ -42,7 +44,8 @@ function covered(hidden: boolean) {
 }
 
 export function Dashboard({ displayName, busy, message, onProfile, onLogout, community }: Props) {
-  const c = tokens[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  const dark = useColorScheme() === 'dark';
+  const c = tokens[dark ? 'dark' : 'light'];
   const { width, fontScale } = useWindowDimensions();
   const compact = width < 360 * fontScale;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -51,6 +54,10 @@ export function Dashboard({ displayName, busy, message, onProfile, onLogout, com
   const [notice, setNotice] = useState<string | null>(null);
   const communityOpen = community && (notice === 'Gemeinschaften' || notice === 'Einkaufsliste' ||
     notice === 'Artikel hinzufügen' || notice === 'Gemeinschaftsliste' || notice === 'Benachrichtigungen');
+  const {data,retry} = useOverview(communityOpen ? undefined : community);
+  const tiles = community ? overviewCards(data,dark) : cards;
+  const shopping = data?.shopping;
+  const more = shopping ? shopping.total-shopping.preview.length : 0;
   const targets = useRef(new Map<string, FocusTarget>());
   const trigger = useRef('');
   const returnToHousehold = useRef(false);
@@ -169,35 +176,65 @@ export function Dashboard({ displayName, busy, message, onProfile, onLogout, com
             <Text style={[accent, { textAlign: 'center' }]}>{initials}</Text>
           </Pressable>
         </View>
-        <Text style={{ alignSelf: 'flex-start', color: c['on-pending'], backgroundColor: c.pending,
-          paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, fontWeight: '600' }}>Premium</Text>
+        {!community && <Text style={{ alignSelf: 'flex-start', color: c['on-pending'], backgroundColor: c.pending,
+          paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, fontWeight: '600' }}>Premium</Text>}
         <Text accessibilityRole="header" style={[accent, { fontSize: 25 }]}>Guten Morgen, {displayName}!</Text>
-        <Text style={text}>{community ? 'Die Vorschauen zeigen Beispieldaten.' : 'Das ist deine Übersicht für heute.'}</Text>
+        {!community && <Text style={text}>Das ist deine Übersicht für heute.</Text>}
+        {data === null && <View>
+          <Text accessibilityLiveRegion="polite" style={text}>Übersicht konnte nicht geladen werden.</Text>
+          <Pressable accessibilityRole="button" onPress={retry} style={touch}><Text style={accent}>Erneut versuchen</Text></Pressable>
+        </View>}
         {!!message && <Text accessibilityLiveRegion="polite" style={text}>{message}</Text>}
-        <View style={[row, { backgroundColor: c.surface, borderRadius: 12, paddingHorizontal: 12 }]}>
+        {!community && <View style={[row, { backgroundColor: c.surface, borderRadius: 12, paddingHorizontal: 12 }]}>
           <Icon name="search" color={c.action} />
           <TextInput ref={register('Suche')} accessibilityLabel={searchLabel} accessibilityRole="search"
             returnKeyType="search" placeholder={searchLabel + '…'} placeholderTextColor={c.text}
             onSubmitEditing={show('Suche')} style={[text, touch, { flex: 1 }]} />
-        </View>
+        </View>}
         <View style={{ flexDirection: compact ? 'column' : 'row', gap: 10 }}>
-          {action('Bon hochladen', 'upload', true)}
-          {action('Artikel hinzufügen', 'plus')}
+          {!community && action('Bon hochladen', 'upload', true)}
+          {action('Artikel hinzufügen', 'plus', !!community)}
         </View>
-        {[cards.slice(0, 2), cards.slice(2)].map(pair =>
+        {community && <View style={panel}>
+          <Pressable ref={register('Einkaufsliste')} accessibilityRole="button"
+            onPress={show('Einkaufsliste')} style={[touch, { gap: 5 }]}>
+            <View style={row}>
+              <Icon name="list" color={c.action} />
+              <Text style={[heading, { flexShrink: 1 }]}>Einkaufsliste</Text>
+            </View>
+            <View style={[row, { flexWrap: 'wrap' }]}>
+              <Text style={[accent, { fontSize: 20 }]}>{tiles[0].value}</Text>
+              {!!tiles[0].detail && <Text style={text}>{tiles[0].detail}</Text>}
+            </View>
+            {!!tiles[0].status && <Text style={text}>{tiles[0].status}</Text>}
+          </Pressable>
+          {shopping?.total === 0 && <Text style={text}>Deine private Liste ist leer.</Text>}
+          {shopping?.preview.map(item => <View key={item.id}
+            style={[row, { borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10 }]}>
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={[text, { fontWeight: '600' }]}>{item.name}</Text>
+              <Text style={{ color: item.shared ? c.action : c.text }}>{listLabel(item.shared)}</Text>
+            </View>
+            <Text style={[accent, { flexShrink: 1 }]}>{item.quantity.toLocaleString('de-DE')} {item.unit}</Text>
+          </View>)}
+          {more > 0 && link(more + (more === 1 ? ' weiterer Artikel' : ' weitere Artikel'), 'Einkaufsliste', true)}
+          {link('Zur Einkaufsliste', 'Einkaufsliste')}
+        </View>}
+        {(community ? [tiles.slice(2), tiles.slice(1, 2)] : [tiles.slice(0, 2), tiles.slice(2)]).map(pair =>
           <View key={pair[0].title} style={{ flexDirection: compact ? 'column' : 'row', gap: 12 }}>
             {pair.map(({ title, value, icon, detail, status }) => {
-              const label = icon === 'settings' ? 'Einstellungen (Config)' : title;
+              const label = !community && icon === 'settings' ? 'Einstellungen (Config)' : title;
               return <Pressable key={title} ref={register(label)} accessibilityRole="button"
                 onPress={show(title, label)} style={[panel, touch, !compact && { flex: 1 }]}>
                 <Icon name={icon} color={c.action} />
                 <Text style={[text, { fontWeight: '600' }]}>{label}</Text>
                 <Text style={[accent, { fontSize: 20 }]}>{value}</Text>
-                <Text style={[text, { flexGrow: 1 }]}>{detail}</Text>
-                <Text style={{ color: c.text, borderTopColor: c.border, borderTopWidth: 1, paddingTop: 8 }}>{status}</Text>
+                {!!detail && <Text style={[text, { flexGrow: 1 }]}>{detail}</Text>}
+                {!!status && <Text style={{ color: c.text, borderTopColor: c.border, borderTopWidth: 1, paddingTop: 8 }}>{status}</Text>}
               </Pressable>;
             })}
           </View>)}
+        {!community && <>
         <View style={panel}>
           <Text accessibilityRole="header" style={heading}>Einkaufsliste (Vorschau)</Text>
           {products.map((product, index) =>
@@ -226,6 +263,7 @@ export function Dashboard({ displayName, busy, message, onProfile, onLogout, com
             </Pressable>)}
           {link('Alle Kassenbons', 'Kassenbons')}
         </View>
+        </>}
       </ScrollView>
       {tabs('Übersicht')}
     </View>
@@ -249,7 +287,14 @@ export function Dashboard({ displayName, busy, message, onProfile, onLogout, com
     {notice && <View style={styles.overlay}>
       <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={panel}>
         <Text ref={register('notice')} accessibilityRole="header" style={heading}>{notice}</Text>
-        <Text accessibilityLiveRegion="polite" style={text}>Diese Funktion ist in der Demo noch nicht verfügbar.</Text>
+        {community && notice === 'Einstellungen' ? <>
+          <Text style={text}>{dark ? 'Dunkles Design' : 'Helles Design'} · Systemeinstellung</Text>
+          <Pressable accessibilityRole="button" onPress={onProfile} style={touch}><Text style={accent}>Mein Profil</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => {setMenu(false); show('Benachrichtigungen')();}} style={touch}>
+            <Text style={accent}>Benachrichtigungen</Text>
+          </Pressable>
+        </> : <Text accessibilityLiveRegion="polite" style={text}>{community
+          ? 'Kassenbons können noch nicht erfasst werden.' : 'Diese Funktion ist in der Demo noch nicht verfügbar.'}</Text>}
         <Pressable accessibilityRole="button" style={touch} onPress={dismiss}>
           <Text style={[text, accent]}>Schließen</Text>
         </Pressable>
