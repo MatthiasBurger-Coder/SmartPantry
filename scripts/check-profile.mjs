@@ -60,8 +60,7 @@ try {
   await page.getByLabel('Passwort').fill(password);
   await button('Anmelden');
   await account('Alex');
-  const milk = page.getByRole('checkbox', { name: /Milch/ });
-  await milk.check();
+  await expect(page.getByText('Deine private Liste ist leer.')).toBeVisible();
   const responseFor = (client, method, path) => client.waitForResponse(response =>
     response.request().method() === method && response.url() === admin + '/api/v1/' + path);
   let patches = 0;
@@ -76,8 +75,7 @@ try {
   await account('Sam');
   await page.reload();
   await account('Sam');
-  await expect(milk).not.toBeChecked();
-  await expect(page.getByText('14 Produkte')).toBeVisible();
+  await expect(page.getByText('0 Produkte')).toBeVisible();
   const fresh = responseFor(page, 'GET', 'me/profile');
   await button('Mein Profil');
   const profile = await fresh;

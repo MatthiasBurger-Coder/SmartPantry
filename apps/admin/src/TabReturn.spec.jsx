@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
+import { emptyOverview } from './overviewFixture';
 import { Account } from './Account';
 
 const alex = {id:'550e8400-e29b-41d4-a716-446655440000',displayName:'Alex'};
@@ -14,6 +15,7 @@ const session = '*/api/v1/session';
 const positions = '*/h/shopping-list/sync';
 const profile = '*/me/profile';
 const server = setupServer(
+  http.get('*/me/overview', () => json(emptyOverview)),
   http.get(session, () => json(alex)),
   http.get(profile, () => json({...alex,email:'alex@example.invalid'})),
   http.get('*/me/household', () => json(home)),

@@ -205,3 +205,22 @@ test('#98 · nur ein unterbrochener Profilabruf wird beim gleichen Konto neu ges
   expect(model.snapshot()).toMatchObject({screen:'profile',profile:{displayName:'Alex'}});
   model.dispose();
 });
+
+test('Die automatische Übersicht verlängert die Sitzung nicht', async () => {
+  vi.useFakeTimers();
+  const { model, request } = setup(false);
+  try {
+    const headers = { 'X-Session-Remaining-Ms': '15000' };
+    request.mockResolvedValueOnce(Response.json({ id: crypto.randomUUID(), displayName: 'Alex' }, { headers }))
+      .mockResolvedValueOnce(Response.json({ notifications: 0 }, { headers }));
+    await model.act('start');
+    await vi.advanceTimersByTimeAsync(10000);
+    await model.getOverview();
+    expect(model.snapshot().screen).toBe('account');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(model.snapshot().screen).toBe('login');
+  } finally {
+    model.dispose();
+    vi.useRealTimers();
+  }
+});

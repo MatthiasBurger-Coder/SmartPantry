@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test';
+import { emptyOverview } from '../apps/admin/src/overviewFixture.js';
 import AxeBuilder from '@axe-core/playwright';
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/me/overview', route => route.fulfill({ json: emptyOverview }));
+});
 
 function position(name, unit, common = false) {
   const members = common ? [[null,null,'ALL']] : [['Lisa','li','MEMBER'],['Alex','al','SELF']];

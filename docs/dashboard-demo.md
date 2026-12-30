@@ -1,5 +1,17 @@
 # PC-Übersicht · Integration für #68 und Komponenten für #69
 
+## Aktueller Stand
+
+Die angemeldete [Übersicht](../apps/admin/src/Account.jsx) verwendet dieselben
+[Daten und Kacheltexte](../packages/design-system/overview.ts) wie Android.
+Eine Kachel zeigt die Gesamtzahl und bis zu vier Einträge mit Menge, Einheit
+und Zuordnung zur privaten Liste oder Gemeinschaftsliste.
+Kontohinweise, Haushalt und Darstellung folgen dem aktuellen Konto und System.
+Ohne Bonerfassung bleiben Belege und Beträge ausgeblendet. Die bisherigen
+Beispieldaten sind nur in der isolierten Komponentenvorschau sichtbar.
+
+## Historischer Stand der Demo
+
 Ausgangspunkt ist `183056f2` mit „Mein Konto“ in `Account.jsx`. Maßgeblich sind
 die Tabellen in [#67](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/67)
 und die Aktionen in [#69](https://github.com/MatthiasBurger-Coder/SmartPantry/issues/69).

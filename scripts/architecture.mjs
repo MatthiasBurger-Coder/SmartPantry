@@ -7,7 +7,8 @@ const roots = ['apps/admin/src', 'apps/mobile/index.ts', 'apps/mobile/src', 'pac
 const { output } = await cruise(roots, { ...rules.options, validate: true, ruleSet: rules, outputType: 'json' });
 const { modules, summary } = JSON.parse(output);
 for (const path of ['apps/admin/src/main.jsx', 'apps/mobile/index.ts', 'apps/mobile/src/App.tsx',
-  'apps/mobile/src/Connection.tsx', 'packages/api/index.js', 'packages/logging/index.ts', 'packages/design-system/native.json']) {
+  'apps/mobile/src/Connection.tsx', 'packages/api/index.js', 'packages/logging/index.ts', 'packages/design-system/native.json',
+  'packages/design-system/overview.ts']) {
   if (!modules.some(module => module.source === path)) throw Error('Prüfumfang fehlt – ' + path);
   console.log(path);
 }

@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { emptyOverview } from '../apps/admin/src/overviewFixture.js';
 import AxeBuilder from '@axe-core/playwright';
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/me/overview', route => route.fulfill({ json: emptyOverview }));
+});
 
 test.use({ viewport: { width: 1347, height: 756 }, deviceScaleFactor: 1, colorScheme: 'light' });
 test.describe.configure({ timeout: 30000 });
@@ -9,25 +14,26 @@ test.beforeEach(async ({ page }) => {
     id: '550e8400-e29b-41d4-a716-446655440000', displayName: 'Alex'
   } }));
   await page.goto('/');
-  await expect(page.getByText('14 Produkte')).toBeVisible();
+  await expect(page.getByText('0 Produkte')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 });
 
-test('HOME-02 · vier Kacheln über zwei gleich breiten Vorschauen', async ({ page }, testInfo) => {
-  const bounds = selector => page.locator(selector).evaluateAll(nodes =>
-    nodes.map(node => node.getBoundingClientRect().toJSON()));
-  const cards = await bounds('.demo-cards button');
-  const previews = await bounds('.demo-previews section');
-  const tools = await bounds('.demo-tools > *');
-  const centers = tools.map(tool => tool.top + tool.height / 2);
-  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
-  expect(cards).toHaveLength(4);
-  expect(previews).toHaveLength(2);
-  expect(cards.every(card => card.top === cards[0].top && card.bottom < previews[0].top)).toBe(true);
-  expect(previews[0].top).toBe(previews[1].top);
-  expect(previews[0].width).toBeCloseTo(previews[1].width, 1);
-  await expect(page.locator('.demo-cards strong')).toHaveText(['14 Produkte', '12 Belege', '1 Aktiv', 'System bereit']);
-  await expect(page.locator('.demo-previews h2')).toHaveText(['Einkaufsliste (Vorschau)', 'Kassenbons (Letzte Belege)']);
+test('HOME-02 · eine Einkaufskachel mit Listenzuordnung je Eintrag', async ({ page }, testInfo) => {
+  await page.route('**/api/v1/me/overview', route => route.fulfill({ json: {
+    ...emptyOverview,
+    household: {name: 'Zuhause', members: 2, role: 'ADMIN'},
+    shopping: {total: 2, shared: 1, today: 2, preview: [
+      {id: 'p', name: 'Kaffee', quantity: 0.5, unit: 'kg', shared: false},
+      {id: 's', name: 'Brot', quantity: 1, unit: 'Stück', shared: true}
+    ]}
+  }}));
+  await page.reload();
+  const list = page.getByRole('region', {name: 'Einkaufsliste'});
+  await expect(list.getByText('2 Produkte')).toBeVisible();
+  await expect(list.locator('.overview-item').filter({hasText: 'Kaffee'})).toContainText('Private Liste');
+  await expect(list.locator('.overview-item').filter({hasText: 'Brot'})).toContainText('Gemeinschaftsliste');
+  await expect(page.getByText('Einkaufsliste (Vorschau)')).toHaveCount(0);
+  await expect(page.locator('.demo-cards strong')).toHaveText(['Zuhause', 'Helles Design', 'Noch nicht verfügbar']);
   for (const name of ['Mein Profil', 'Einstellungen', 'Abmelden']) {
     const control = page.getByRole('button', { name, exact: true });
     await expect(control).toBeInViewport({ ratio: 1 });
@@ -42,7 +48,7 @@ test('HOME-02 · vier Kacheln über zwei gleich breiten Vorschauen', async ({ pa
   expect((await new AxeBuilder({ page }).analyze()).violations.map(item => item.id)).toEqual([]);
 });
 
-test('HOME-03/04 · Demoeinstiege zeigen Hinweise und die vier Auswahlen bleiben lokal', async ({ page }) => {
+test('HOME-03/04 · Hinweise verändern die leere Liste nicht', async ({ page }) => {
   const effects = [];
   page.on('request', request => effects.push(request.resourceType()));
   page.on('filechooser', () => effects.push('Dateiauswahl'));
@@ -70,41 +76,16 @@ test('HOME-03/04 · Demoeinstiege zeigen Hinweise und die vier Auswahlen bleiben
     await check(button(title), title);
     await check(page.locator('.demo-cards button').filter({ hasText: title }), title);
   }
-  await check(button('Alle Kassenbons'), 'Kassenbons');
   await button('Kassenbons').click();
   await button('Übersicht').click();
   await expect(dialog).toHaveCount(0);
 
-  const boxes = page.getByRole('checkbox');
-  await expect(boxes).toHaveCount(4);
-  const cards = page.locator('.demo-cards');
-  const totals = await cards.innerText();
-  for (const box of await boxes.all()) {
-    await box.check();
-    await expect(page.locator(':checked')).toHaveCount(1);
-    expect(await cards.innerText()).toBe(totals);
-    await box.uncheck();
-  }
-  await boxes.first().check();
-  await check(button('Bon hochladen'), 'Bon hochladen');
-  for (const store of ['REWE', 'ALDI Süd', 'EDEKA', 'Lidl']) {
-    await check(page.locator('.demo-receipt').filter({ hasText: store }), store);
-  }
-  const search = page.getByRole('searchbox');
-  await search.fill('Milch');
-  await search.press('Enter');
-  await expect(dialog).toHaveAccessibleName('Suche');
-  await button('Schließen').click();
-  await expect(search).toBeFocused();
-  await page.getByText('Premium').click();
-  await expect(dialog).toHaveCount(0);
-  await expect(boxes.first()).toBeChecked();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByText('Deine private Liste ist leer.')).toBeVisible();
   expect(await page.evaluate(() => window.demoEffects)).toEqual([]);
   expect(effects).toEqual([]);
   await page.reload();
-  await expect(boxes).toHaveCount(4);
-  await expect(page.locator(':checked')).toHaveCount(0);
-  expect(await cards.innerText()).toBe(totals);
+  await expect(page.getByText('0 Produkte')).toBeVisible();
 });
 
 test('HH-01/04 · die Übersicht öffnet die Haushalts- und Privatlistenwege per Tastatur', async ({ page }) => {
@@ -128,8 +109,7 @@ test('HH-01/04 · die Übersicht öffnet die Haushalts- und Privatlistenwege per
     await button('Abbrechen').click();
     await button('Übersicht').click();
   }
-  for (const trigger of [button('Einkaufsliste'), card('Einkaufsliste'), button('Zur Einkaufsliste'),
-    button('10 weitere Artikel auf der Liste')]) {
+  for (const trigger of [button('Einkaufsliste'), button('Zur Einkaufsliste')]) {
     await trigger.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'Meine Einkaufsliste' })).toBeFocused();

@@ -2,6 +2,7 @@
 import React from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { withOverview } from './overviewFixture';
 import { Account } from './Account';
 
 const user = {id:'550e8400-e29b-41d4-a716-446655440000', displayName:'Lisa'};
@@ -20,7 +21,7 @@ test('HH-05 · Einladungsabsicht bleibt bis zur Anmeldung im Arbeitsspeicher, Ab
   const request = vi.fn().mockResolvedValueOnce(new Response(null, {status:401}))
     .mockResolvedValueOnce(Response.json(user))
     .mockResolvedValueOnce(Response.json({householdName:'Zuhause',inviterDisplayName:'Alex'}));
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', withOverview(request));
   render(<Account />);
   await screen.findByRole('heading', {name:'Anmelden'});
   expect(location.hash).toBe('');
@@ -42,7 +43,7 @@ test('HH-05 · Einladungsabsicht bleibt bis zur Anmeldung im Arbeitsspeicher, Ab
 test('HH-05 · ungültige oder bereits widerrufene Einladung bietet Zurück ohne Beitritt', async () => {
   history.replaceState(null, '', inviteUrl);
   const request = vi.fn().mockResolvedValueOnce(Response.json(user)).mockResolvedValueOnce(new Response(null,{status:410}));
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', withOverview(request));
   render(<Account />);
   expect((await screen.findByRole('alert')).textContent).toContain('ungültig');
   expect(screen.queryByRole('button', {name:'Beitreten'})).toBeNull();
@@ -57,7 +58,7 @@ test('HH-03/05 · die Mitgliederansicht zeigt die freigegebenen Felder und erlau
   const request = vi.fn().mockResolvedValueOnce(Response.json(user))
     .mockResolvedValueOnce(Response.json(home)).mockResolvedValueOnce(Response.json(details))
     .mockResolvedValueOnce(Response.json({...details,personalName:'Mein Zuhause'}));
-  vi.stubGlobal('fetch',request);
+  vi.stubGlobal('fetch', withOverview(request));
   render(<Account />);
   await screen.findByRole('heading',{name:'Guten Morgen, Lisa!'});
   fireEvent.click(button('Gemeinschaften'));

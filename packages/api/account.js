@@ -194,7 +194,9 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
     if (result.status === 400) throw Object.assign(new Error('Bitte prüfe die Eingaben.'), {status: 400});
     if (![200, 201, 204].includes(result.status))
       throw new Error('Anfrage fehlgeschlagen. Bitte erneut laden.');
-    if (!arm(result.until)) throw new Error('Sitzung abgelaufen.');
+    // Die automatische Übersicht darf eine laufende Sitzungsfrist nicht verlängern.
+    const until = path === 'me/overview' && deadline !== undefined ? Math.min(deadline, result.until) : result.until;
+    if (!arm(until)) throw new Error('Sitzung abgelaufen.');
     if (result.status === 204 && (path === householdPath || path.startsWith(householdPath + '/membership/') ||
       path === householdPath + '/dissolution')) {
       if (android) await storage.remove(shoppingScope);
@@ -439,6 +441,7 @@ export function createAccount({ request, storage, uuid, android = false, onHouse
         && Number.isFinite(saved.until) && saved.until > Date.now() ? saved.owner ?? null : null;
     },
     getHousehold: () => resource(householdPath, 'GET', revision),
+    getOverview: () => resource('me/overview', 'GET', revision),
     getNotifications: () => resource('me/notifications', 'GET', revision),
     householdCreation: name => writeIntent(householdPath, 'POST', { name }),
     getHouseholdMembers: () => resource(householdPath + '/details', 'GET', revision),

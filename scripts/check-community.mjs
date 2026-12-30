@@ -98,7 +98,7 @@ async function checkCommunity(browser) {
   await page.goto(web + '/diagnose?test=1#status');
   await button('Zurück zur Anmeldung');
   await expect(page).toHaveURL(web + '/');
-  await expect(page.getByText('Die Kacheln und Vorschauen zeigen Beispieldaten.')).toBeVisible();
+  await expect(page.getByText('0 Produkte')).toBeVisible();
   await button('Artikel hinzufügen');
   await field('Artikelname', 'Kaffee');
   await field('Menge', '0.5');

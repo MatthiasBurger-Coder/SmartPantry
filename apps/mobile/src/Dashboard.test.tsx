@@ -101,3 +101,37 @@ test('B4 · Acht Demoaktionen und lokale Auswahl ändern weder Konto noch Summen
   await render(dashboard);
   for (const box of screen.getAllByRole('checkbox')) expect(box).not.toBeChecked();
 });
+
+const empty = { shopping: { total: 0, today: 0, shared: 0, preview: [] }, household: null, notifications: 0 };
+function live(getOverview: jest.Mock) {
+  const community = { getOverview } as unknown as import('./CommunityScreen').CommunityModel;
+  return render(<Dashboard displayName="Sam" busy={false} onLogout={onLogout} onProfile={onProfile} community={community} />);
+}
+
+test('Die Übersicht aktualisiert persönliche Artikel, Haushalt und Hinweise ohne Beispieldaten', async () => {
+  jest.useFakeTimers();
+  try {
+    const load = jest.fn().mockResolvedValueOnce(empty).mockResolvedValueOnce({
+      shopping: { total: 1, today: 1, shared: 1, preview: [{ id: 'a', name: 'Kaffee', quantity: 2, unit: 'kg', shared: true }] },
+      household: { name: 'Wohnung', members: 2, role: 'MEMBER' }, notifications: 1
+    });
+    await live(load);
+    for (const text of ['0 Produkte', 'Deine private Liste ist leer.', 'Kein Haushalt', '0 Hinweise', 'Noch nicht verfügbar'])
+      expect(screen.getByText(text)).toBeVisible();
+    for (const text of ['14 Produkte', '12 Belege', 'Premium', 'System bereit'])
+      expect(screen.queryByText(text)).toBeNull();
+    expect(screen.queryByText('Einkaufsliste (Vorschau)')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await act(async () => { jest.advanceTimersByTime(10000); });
+    for (const text of ['1 Produkt', '+1 neu heute', '0 privat · 1 geteilt', 'Kaffee', '2 kg', 'Gemeinschaftsliste', 'Wohnung', '2 Mitglieder', '1 Hinweis'])
+      expect(screen.getByText(text)).toBeVisible();
+    expect(screen.queryByText('Deine private Liste ist leer.')).toBeNull();
+  } finally { jest.useRealTimers(); }
+});
+
+test('Ladefehler erscheinen nicht als leere Liste', async () => {
+  await live(jest.fn().mockRejectedValueOnce(new Error()).mockResolvedValueOnce(empty));
+  expect(screen.queryByText('0 Produkte')).toBeNull();
+  await press('Erneut versuchen');
+  expect(screen.getByText('0 Produkte')).toBeVisible();
+});

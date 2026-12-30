@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { listLabel, observeOverview, overviewCards } from '@smartpantry/design-system/overview';
 import './dashboard-demo.css';
 
 const cards = [
@@ -43,8 +44,8 @@ export function Icon({ name }) {
 
 const Demo = createContext(null);
 
-// Im Kontorahmen je Sitzung neu einhängen. Die Demo benötigt keine Kontodaten.
-export function DashboardDemo({ children, page, onHousehold, onList, onNotifications }) {
+// Ohne Kontomodell bleibt die isolierte Designvorschau verfügbar.
+export function DashboardDemo({ children, model, onProfile, page, onHousehold, onList, onNotifications }) {
   const [notice, setNotice] = useState(null);
   const closeButton = useRef(null);
   useEffect(() => { setNotice(null); }, [page]);
@@ -72,11 +73,17 @@ export function DashboardDemo({ children, page, onHousehold, onList, onNotificat
     return event => setNotice({ title, trigger: event.currentTarget });
   }
 
-  return <Demo.Provider value={{ show, overview: () => setNotice(null) }}>
+  return <Demo.Provider value={{ show, model, overview: () => setNotice(null) }}>
     {children}
     {notice && <div role="dialog" aria-label={notice.title} aria-describedby="demo-description" className="demo-notice">
       <strong>{notice.title}</strong>
-      <span id="demo-description">Diese Funktion ist in der Demo noch nicht verfügbar.</span>
+      <span id="demo-description">{!model ? 'Diese Funktion ist in der Demo noch nicht verfügbar.'
+        : notice.title === 'Einstellungen' ? 'Das Design folgt der Systemeinstellung.'
+        : 'Kassenbons können noch nicht erfasst werden.'}</span>
+      {model && notice.title === 'Einstellungen' && page !== 'profile' && <>
+        <button type="button" className="sp-button" onClick={onProfile}>Mein Profil öffnen</button>
+        <button type="button" className="sp-button" onClick={onNotifications}>Benachrichtigungen öffnen</button>
+      </>}
       <button type="button" className="sp-button" ref={closeButton} onClick={dismiss}>Schließen</button>
     </div>}
   </Demo.Provider>;
@@ -100,9 +107,9 @@ export function DemoSettings() {
 }
 
 export function DemoTools() {
-  const { show } = useContext(Demo);
+  const { show, model } = useContext(Demo);
   return <div className="demo-tools">
-    <label><Icon name="search" />
+    {!model && <label><Icon name="search" />
       <input type="search" aria-label="Suche in Einkaufsliste & Kassenbons" autoComplete="off"
         placeholder="Suche in Einkaufsliste & Kassenbons…" onKeyDown={event => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
@@ -110,29 +117,69 @@ export function DemoTools() {
             show('Suche')(event);
           }
         }} />
-    </label>
+    </label>}
     <button type="button" aria-label="Benachrichtigungen" onClick={show('Benachrichtigungen')}><Icon name="bell" /></button>
-    <span>Premium</span>
+    {!model && <span>Premium</span>}
   </div>;
 }
 
 export function DemoContent() {
-  const { show } = useContext(Demo);
+  const { show, model } = useContext(Demo);
+  const [data, setData] = useState();
+  const [attempt, setAttempt] = useState(0);
+  const [theme] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)'));
+  const [dark, setDark] = useState(theme?.matches ?? false);
+  useEffect(() => {
+    const change = event => setDark(event.matches);
+    theme?.addEventListener('change', change);
+    return () => theme?.removeEventListener('change', change);
+  }, [theme]);
+  useEffect(() => {
+    if (model) return observeOverview(model, setData);
+  }, [model, attempt]);
+  const tiles = model ? overviewCards(data, dark) : cards;
+  const [list, receipt, home, settings] = tiles;
+  const shopping = data?.shopping;
+  const more = shopping ? shopping.total - shopping.preview.length : 0;
   return <div className="demo-content">
     <div className="demo-actions">
-      <button type="button" onClick={show('Bon hochladen')}><Icon name="upload" />Bon hochladen</button>
+      {!model && <button type="button" onClick={show('Bon hochladen')}><Icon name="upload" />Bon hochladen</button>}
       <button type="button" onClick={show('Artikel hinzufügen')}><Icon name="plus" />Artikel hinzufügen</button>
     </div>
+    <div className={model ? 'overview-grid' : undefined}>
+    {model && <section className="overview-shopping" aria-labelledby="shopping-title">
+      <h2 id="shopping-title"><Icon name="list" />{list.title}</h2>
+      <div className="overview-summary">
+        <strong>{list.value}</strong>
+        {list.detail && <span>{list.detail}</span>}
+        {list.status && <small>{list.status}</small>}
+      </div>
+      {data === null && <>
+        <p role="alert">Übersicht konnte nicht geladen werden.</p>
+        <button type="button" onClick={() => { setData(undefined); setAttempt(n => n + 1); }}>Erneut versuchen</button>
+      </>}
+      {shopping?.total === 0 && <p>Deine private Liste ist leer.</p>}
+      {shopping?.preview.map(item => <div key={item.id} className="overview-item">
+        <span>{item.name}</span>
+        <small className={item.shared ? 'shared' : undefined}>{listLabel(item.shared)}</small>
+        <strong>{item.quantity.toLocaleString('de-DE')} {item.unit}</strong>
+      </div>)}
+      {more > 0 && <button type="button" onClick={show('Einkaufsliste')}><Icon name="plus" />
+        {more} {more === 1 ? 'weiterer Artikel' : 'weitere Artikel'}
+      </button>}
+      <button type="button" className="demo-link" onClick={show('Einkaufsliste')}>Zur Einkaufsliste<Icon name="arrow" /></button>
+    </section>}
     <div className="demo-cards">
-      {cards.map(({ title, value, icon, detail, status }) =>
+      {(model ? [home, settings, receipt] : tiles).map(({ title, value, icon, detail, status }) =>
         <button type="button" key={title} onClick={show(title)}>
-          <span>{title}{icon === 'settings' && ' (Config)'}<Icon name={icon} /></span>
+          <span>{title}{!model && icon === 'settings' && ' (Config)'}<Icon name={icon} /></span>
           <strong>{value}</strong>
-          <span>{detail}</span>
-          <small>{status}</small>
+          {detail && <span>{detail}</span>}
+          {status && <small>{status}</small>}
         </button>)}
     </div>
-    <div className="demo-previews">
+    </div>
+    {!model && <div className="demo-previews">
       <section>
         <h2>Einkaufsliste (Vorschau)</h2>
         {products.map(product => <label key={product}>
@@ -150,6 +197,6 @@ export function DemoContent() {
           </button>)}
         <button type="button" className="demo-link" onClick={show('Kassenbons')}>Alle Kassenbons<Icon name="arrow" /></button>
       </section>
-    </div>
+    </div>}
   </div>;
 }

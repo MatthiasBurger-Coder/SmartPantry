@@ -220,6 +220,38 @@ abstract class PrivateShoppingListCases {
                 JsonInput.JSON.writeValueAsString(java.util.Map.of("name", name, "quantity", quantity, "unit", "Stück", "recipient", "SELF"))), 201));
     }
 
+    @Test void overviewShowsOnlyMyRowsAndCountsBeyondPreview() throws Exception {
+        var s=shoppers();
+        String path="/api/v1/me/overview";
+        s.mvc.perform(get(path).secure(true)).andExpect(status().isUnauthorized());
+        item(s,s.alex,"Apfel",1);
+        call(s.mvc,s.alex,post(ITEMS).content(COFFEE),201);
+        var mixed=JsonInput.JSON.readTree(call(s.mvc,s.alex,get(path),200).getContentAsByteArray());
+        assertEquals(2,mixed.at("/shopping/preview").size());
+        for (var entry : mixed.at("/shopping/preview")) {
+            assertEquals("Apfel".equals(entry.get("name").asString()),entry.required("shared").asBoolean());
+        }
+        for(int i=0;i<4;i++) call(s.mvc,s.alex,post(ITEMS).content(COFFEE),201);
+        item(s,s.lisa,"Brot",1);
+        var response=call(s.mvc,s.alex,get(path),200);
+        OpenApiResponse.assertMatches(path,"get",response);
+        var view=JsonInput.JSON.readTree(response.getContentAsByteArray());
+        assertEquals(6,view.at("/shopping/total").asInt());
+        assertEquals(6,view.at("/shopping/today").asInt());
+        assertEquals(1,view.at("/shopping/shared").asInt());
+        assertEquals(4,view.at("/shopping/preview").size());
+        assertEquals(2,view.at("/household/members").asInt());
+        assertEquals("ADMIN",view.at("/household/role").asString());
+        assertFalse(view.toString().contains("Nur für Alex"));
+        var single=login(s.mvc,"Toni");
+        var empty=call(s.mvc,single,get(path),200);
+        OpenApiResponse.assertMatches(path,"get",empty);
+        var other=JsonInput.JSON.readTree(empty.getContentAsByteArray());
+        assertTrue(other.at("/household").isNull());
+        assertEquals(0,other.at("/shopping/total").asInt());
+        assertTrue(other.at("/shopping/preview").isEmpty());
+    }
+
     private static final String CARDS = TRIPS + "/cards";
 
     private tools.jackson.databind.node.ObjectNode take(Shoppers s,String actor) throws Exception {

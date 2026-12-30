@@ -1,6 +1,11 @@
 import { expect, test } from '@playwright/test';
+import { emptyOverview } from '../apps/admin/src/overviewFixture.js';
 import AxeBuilder from '@axe-core/playwright';
 import { findings } from './accessibility.mjs';
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/me/overview', route => route.fulfill({ json: emptyOverview }));
+});
 
 test.describe.configure({ timeout: 45000 });
 
@@ -18,7 +23,7 @@ test('HOME-06 · nach Abmeldung bleibt ein verspätetes Profil auch über Zurüc
   const pending = Promise.withResolvers();
   await page.route('**/api/v1/me/profile', route => pending.resolve(route));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Mein Profil' }).click();
+  await page.getByRole('button', { name: 'Mein Profil', exact: true }).click();
   const profile = await pending.promise;
   await page.getByRole('button', { name: 'Abmelden' }).click();
   const login = page.getByRole('heading', { name: 'Anmelden' });
@@ -33,14 +38,14 @@ test('HOME-06 · nach Abmeldung bleibt ein verspätetes Profil auch über Zurüc
   await expect(page.getByLabel('Anzeigename')).toHaveCount(0);
 });
 
-test('HOME-06 · der Sitzungsablauf entfernt auch einen offenen Demohinweis', async ({ page }) => {
+test('HOME-06 · der Sitzungsablauf entfernt auch einen offenen Hinweis', async ({ page }) => {
   await page.clock.install();
   await page.route('**/api/v1/session', route => route.fulfill({
     headers: { 'X-Session-Remaining-Ms': '60000' },
     json: { id: '550e8400-e29b-41d4-a716-446655440000', displayName: 'Alex' }
   }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Bon hochladen' }).click();
+  await page.getByRole('button', { name: 'Kassenbons', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.clock.fastForward(60000);
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeFocused();
@@ -59,7 +64,7 @@ test('AUTHUI-3 · die letzte Sitzungsminute endet auch ohne weitere Eingabe', as
     lastName: null, phoneNumber: null, address: null
   } }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Mein Profil' }).click();
+  await page.getByRole('button', { name: 'Mein Profil', exact: true }).click();
   await page.getByLabel('Vorname').fill('Entwurf');
   await page.clock.fastForward(60000);
   await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible();

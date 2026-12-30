@@ -2,6 +2,7 @@
 import React from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { withOverview } from './overviewFixture';
 import { Account } from './Account';
 
 const alex = { id: '550e8400-e29b-41d4-a716-446655440000', displayName: 'Alex' };
@@ -11,7 +12,7 @@ const change = (label, value) => fireEvent.change(screen.getByLabelText(label), 
 
 async function overview() {
   const request = vi.fn().mockResolvedValueOnce(Response.json(alex));
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', withOverview(request));
   render(<Account />);
   await screen.findByRole('heading', { name: 'Guten Morgen, Alex!' });
   return request;

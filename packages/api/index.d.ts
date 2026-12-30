@@ -10,6 +10,11 @@ export type ProfileField = 'displayName' | 'firstName' | 'lastName' | 'phoneNumb
   'street' | 'houseNumber' | 'postalCode' | 'city' | 'countryCode' | 'addressAddition';
 export const profileLabels: Record<ProfileField, string>;
 export type Household = { id: string; name: string; role: 'ADMIN' | 'MEMBER' };
+export type DashboardOverview = {
+  shopping: {total: number; today: number; shared: number; preview: (Pick<PrivateItem,'id'|'name'|'quantity'|'unit'> & {shared: boolean})[]};
+  household: {name: string; role: Household['role']; members: number} | null;
+  notifications: number;
+};
 export type AccountNotification = {
   discardedValue?: string;
   id: string; kind: 'REVIEW_OPEN_QUANTITIES' | 'SHOPPING_CONFLICT' | 'PURCHASE_BOUGHT' | 'PURCHASE_RELEASED' | 'PURCHASE_PARTLY_BOUGHT'; createdAt: string; householdId: string | null;
@@ -66,6 +71,7 @@ export function createAccount(options: {
   restoreShoppingSession(scope: LocalShoppingScope): Promise<boolean>;
   unverifiedCartOwner(): Promise<string | null>;
   getHousehold(): Promise<Household | null>;
+  getOverview(): Promise<DashboardOverview>;
   getNotifications(): Promise<AccountNotification[]>;
   householdCreation(name: string): () => Promise<Household>;
   getHouseholdMembers(): Promise<HouseholdDetails>;

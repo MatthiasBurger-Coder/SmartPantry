@@ -22,23 +22,23 @@ const json = (body: object, status = 200) => new Response(JSON.stringify(body), 
 const press = async (name: string) => fireEvent.press(await screen.findByRole('button', { name }));
 const fill = async (name: string, value: string) => fireEvent.changeText(screen.getByLabelText(name), value);
 
+function withOverview(request: typeof fetch): typeof fetch {
+  return (url,options) => String(url).endsWith('/me/overview')
+    ? Promise.resolve(json({shopping:{total:0,shared:0,today:0,preview:[]},household:null,notifications:0}))
+    : request(url,options);
+}
+
 async function overview() {
   mockStorage.clear();
   mockStorage.set('sp-token', 'test-session');
   const request = jest.fn().mockResolvedValueOnce(json(alex));
-  await render(<Account request={request} diagnose={jest.fn()} />);
+  await render(<Account request={withOverview(request)} diagnose={jest.fn()} />);
   expect(await screen.findByText('Guten Morgen, Alex!')).toBeVisible();
   return request;
 }
 
-async function selectMilk() {
-  await fireEvent.press(screen.getByRole('checkbox', { name: /Milch/ }));
-  expect(screen.getByRole('checkbox', { name: /Milch/ })).toBeChecked();
-}
-
-async function open(profile: object | Promise<Response> = empty, selectItem = false) {
+async function open(profile: object | Promise<Response> = empty) {
   const request = await overview();
-  if (selectItem) await selectMilk();
   request.mockReturnValueOnce(profile instanceof Promise ? profile : Promise.resolve(json(profile)));
   await press('Benutzerkonto');
   expect(screen.getByText('Alex')).toBeVisible();
@@ -163,7 +163,7 @@ test('P55-2 · Eine Teilanschrift blockiert den Versand, die vollständige bleib
     displayName: 'Alex Neu', address, phoneNumber: complete.phoneNumber
   });
   expect(await screen.findByText('Guten Morgen, Alex bestätigt!')).toBeVisible();
-  expect(screen.getByText('Familie Alex (3 Mitglieder)')).toBeVisible();
+  expect(await screen.findByText('Kein Haushalt')).toBeVisible();
   await press('Benutzerkonto');
   expect(screen.getByText('Alex bestätigt')).toBeVisible();
 });
@@ -216,7 +216,7 @@ test('P55-3 · 401 entfernt Profil, Entwurf und Sitzung', async () => {
 
 test.each(['GET', 'PATCH'])('P55-3 · Verspätetes %s nach Abmeldung und Kontowechsel ignorieren', async method => {
   const late = Promise.withResolvers<Response>();
-  const request = await open(method === 'GET' ? late.promise : complete, true);
+  const request = await open(method === 'GET' ? late.promise : complete);
   if (method === 'PATCH') {
     await fill('Vorname', 'Entwurf');
     request.mockReturnValueOnce(late.promise);
@@ -230,7 +230,7 @@ test.each(['GET', 'PATCH'])('P55-3 · Verspätetes %s nach Abmeldung und Kontowe
   await press('Anmelden');
   await act(() => late.resolve(json(complete)));
   expect(screen.getByText('Guten Morgen, Bea!')).toBeVisible();
-  expect(screen.getByRole('checkbox', { name: /Milch/ })).not.toBeChecked();
+  expect(screen.queryByText(/Milch/)).toBeNull();
   await press('Benutzerkonto');
   expect(screen.getByText('Bea')).toBeVisible();
   expect(screen.queryByText('Alex')).toBeNull();
@@ -261,7 +261,7 @@ test('A2 · Android-Zurück schützt laufendes Speichern und verwirft danach nur
   expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET', 'PATCH', 'GET']);
 });
 
-test('C3 · Neustart stellt Sam aus der Sitzung wieder her und löscht die Demoauswahl', async () => {
+test('C3 · Neustart stellt Sam aus der Sitzung wieder her und lädt die echte Vorschau', async () => {
   const request = await open();
   const saved = { ...empty, displayName: 'Sam' };
   request.mockResolvedValueOnce(json(saved))
@@ -269,12 +269,10 @@ test('C3 · Neustart stellt Sam aus der Sitzung wieder her und löscht die Demoa
     .mockResolvedValueOnce(json(saved));
   await fill('Anzeigename', 'Sam');
   await press('Speichern');
-  await selectMilk();
   await screen.unmount();
-  await render(<Account request={request} diagnose={jest.fn()} />);
+  await render(<Account request={withOverview(request)} diagnose={jest.fn()} />);
   expect(await screen.findByText('Guten Morgen, Sam!')).toBeVisible();
-  expect(screen.getAllByRole('checkbox')).toHaveLength(4);
-  for (const box of screen.getAllByRole('checkbox')) expect(box).not.toBeChecked();
+  expect(await screen.findByText('Deine private Liste ist leer.')).toBeVisible();
   await press('Benutzerkonto');
   expect(screen.getByText('Sam')).toBeVisible();
   await press('Mein Profil');
@@ -287,7 +285,6 @@ test('C3 · Neustart stellt Sam aus der Sitzung wieder her und löscht die Demoa
 
 test('A3 · Ausstehende Abmeldung sperrt das Konto bis zur Wiederholung', async () => {
   const request = await overview();
-  await selectMilk();
   await press('Benutzerkonto');
   request.mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce(new Response(null, { status: 204 }));
   await press('Abmelden');
